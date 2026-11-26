@@ -24,6 +24,7 @@ class GoogleSignInButton extends StatelessWidget {
           backgroundColor: Colors.white,
           disabledBackgroundColor: Colors.white70,
           foregroundColor: const Color(0xFF1F1F1F),
+          disabledForegroundColor: const Color(0xFF5F5F5F),
           elevation: 0,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(16),
