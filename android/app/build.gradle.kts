@@ -31,6 +31,7 @@ android {
         ndk {
             abiFilters.clear()
             abiFilters.add("arm64-v8a")
+            abiFilters.add("armeabi-v7a")
         }
     }
 
@@ -41,7 +42,6 @@ android {
             // Force-drop non-arm64 natives from plugins (WebRTC, etc.)
             excludes += listOf(
                 "**/armeabi/**",
-                "**/armeabi-v7a/**",
                 "**/x86/**",
                 "**/x86_64/**",
             )
