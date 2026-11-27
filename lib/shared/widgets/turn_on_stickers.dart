@@ -14,12 +14,14 @@ class TurnOnStickerCard extends StatelessWidget {
     this.selected = false,
     this.onTap,
     this.compact = false,
+    this.cardColor,
   });
 
   final TurnOnItem item;
   final bool selected;
   final VoidCallback? onTap;
   final bool compact;
+  final Color? cardColor;
 
   @override
   Widget build(BuildContext context) {
@@ -29,7 +31,7 @@ class TurnOnStickerCard extends StatelessWidget {
     final card = AnimatedContainer(
       duration: const Duration(milliseconds: 160),
       decoration: BoxDecoration(
-        color: SpyceColors.paper,
+        color: cardColor ?? SpyceColors.paper,
         borderRadius: BorderRadius.circular(radius),
         border: Border.all(
           color: selected
@@ -181,6 +183,7 @@ class TurnOnStickerGrid extends StatelessWidget {
     this.shrinkWrap = true,
     this.physics = const NeverScrollableScrollPhysics(),
     this.aspectRatio = 1.05,
+    this.cardColor,
   });
 
   final List<TurnOnItem> items;
@@ -188,6 +191,7 @@ class TurnOnStickerGrid extends StatelessWidget {
   final bool shrinkWrap;
   final ScrollPhysics? physics;
   final double aspectRatio;
+  final Color? cardColor;
 
   @override
   Widget build(BuildContext context) {
@@ -203,7 +207,8 @@ class TurnOnStickerGrid extends StatelessWidget {
         crossAxisSpacing: 12,
         childAspectRatio: aspectRatio,
       ),
-      itemBuilder: (context, i) => TurnOnStickerCard(item: shown[i]),
+      itemBuilder: (context, i) =>
+          TurnOnStickerCard(item: shown[i], cardColor: cardColor),
     );
   }
 }

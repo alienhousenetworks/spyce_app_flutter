@@ -1376,6 +1376,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
       if (!mounted) return null;
       try {
         final status = await repo.getImageUploadStatus(jobId);
+        debugPrint('UPLOAD_POLL attempt=$attempt status=$status');
         final s = (status['status'] ?? '').toString().toLowerCase();
         if (s == 'ok' || s == 'success' || s == 'failed') {
           return status;
@@ -3051,12 +3052,12 @@ class _ThemePickerSheetState extends State<_ThemePickerSheet> {
 
   void _selectBackground(ThemeBackgroundOption bg) {
     if (theme?.bgId == bg.bgId) return;
-    final first = bg.variants.isNotEmpty ? bg.variants.first : null;
-    if (first == null) {
+    final variantId = _previewVariantFor(bg);
+    if (variantId == null) {
       _apply({'bg_id': bg.bgId});
       return;
     }
-    _apply({'bg_id': bg.bgId, 'bg_variant_id': first.bgVariantId});
+    _apply({'bg_id': bg.bgId, 'bg_variant_id': variantId});
   }
 
   void _selectVariant(String bgId, String bgVariantId) {
@@ -3072,6 +3073,24 @@ class _ThemePickerSheetState extends State<_ThemePickerSheet> {
                     : v.bgVariantId))
             .toLowerCase();
     return SpyceColors.variantAccents[token] ?? SpyceColors.pink;
+  }
+
+  /// 'B01-blue' -> 'blue'. Used to compare colors across different backgrounds.
+  String _tokenOfVariantId(String id) =>
+      (id.contains('-') ? id.split('-').last : id).toLowerCase();
+
+  /// Picks the variant of [bg] that matches the color the user selected.
+  /// Falls back to the first variant if that background has no such color.
+  String? _previewVariantFor(ThemeBackgroundOption bg) {
+    if (bg.variants.isEmpty) return null;
+    final selectedId = theme?.bgVariantId;
+    if (selectedId != null && selectedId.isNotEmpty) {
+      final wanted = _tokenOfVariantId(selectedId);
+      for (final v in bg.variants) {
+        if (_tokenOfVariantId(v.bgVariantId) == wanted) return v.bgVariantId;
+      }
+    }
+    return bg.variants.first.bgVariantId;
   }
 
   List<Widget> _buildVariantSection(ThemeBackgroundOption? bg) {
@@ -3391,9 +3410,7 @@ class _ThemePickerSheetState extends State<_ThemePickerSheet> {
                     const SizedBox(height: 8),
                     ...backgrounds.map((bg) {
                       final selected = theme?.bgId == bg.bgId;
-                      final previewVariant = bg.variants.isNotEmpty
-                          ? bg.variants.first.bgVariantId
-                          : null;
+                      final previewVariant = _previewVariantFor(bg);
                       final asset = FeedBackgrounds.resolve(
                         bgId: bg.bgId,
                         bgVariantId: previewVariant,

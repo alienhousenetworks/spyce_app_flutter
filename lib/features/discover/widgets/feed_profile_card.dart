@@ -101,20 +101,22 @@ class _FeedProfileCardState extends ConsumerState<FeedProfileCard> {
                     onPageChanged: (i) => setState(() => _page = i),
                     itemBuilder: (context, index) {
                       return switch (pages[index]) {
-                        _FeedPage.hero => _HeroPage(
-                          profile: p,
-                          liked: widget.liked,
-                          onLike: widget.onLike,
-                          onMessage: widget.onMessage,
-                          viewerUsername: viewerUsername,
-                        ),
-                        _FeedPage.photos => _PhotosPage(
-                          images: p.galleryImages,
-                          selected: _photoIdx,
-                          onSelect: (i) => setState(() => _photoIdx = i),
-                          username: viewerUsername,
-                          intent: p.intent,
-                        ),
+                        _FeedPage.hero =>
+                            _HeroPage(
+                              profile: p,
+                              liked: widget.liked,
+                              onLike: widget.onLike,
+                              onMessage: widget.onMessage,
+                              viewerUsername: viewerUsername,
+                            ),
+                        _FeedPage.photos =>
+                            _PhotosPage(
+                              images: p.galleryImages,
+                              selected: _photoIdx,
+                              onSelect: (i) => setState(() => _photoIdx = i),
+                              username: viewerUsername,
+                              intent: p.intent,
+                            ),
                         _FeedPage.details => _DetailsPage(profile: p),
                         _FeedPage.turnOns => _TurnOnsPage(profile: p),
                       };
@@ -144,7 +146,10 @@ class _MoodChips extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final shown = moods.where((m) => m.trim().isNotEmpty).take(3).toList();
+    final shown = moods.where((m) =>
+    m
+        .trim()
+        .isNotEmpty).take(3).toList();
     if (shown.isEmpty) return const SizedBox.shrink();
 
     return Column(
@@ -354,16 +359,17 @@ class _HeroPage extends StatelessWidget {
                                     width: photoW,
                                     height: h,
                                     memCacheWidth:
-                                        (photoW *
-                                                MediaQuery.devicePixelRatioOf(
-                                                  context,
-                                                ))
-                                            .round()
-                                            .clamp(200, 1600),
+                                    (photoW *
+                                        MediaQuery.devicePixelRatioOf(
+                                          context,
+                                        ))
+                                        .round()
+                                        .clamp(200, 1600),
                                     fadeInDuration: const Duration(
                                       milliseconds: 150,
                                     ),
-                                    placeholder: (_, _) => const Center(
+                                    placeholder: (_, _) =>
+                                    const Center(
                                       child: SizedBox(
                                         width: 28,
                                         height: 28,
@@ -424,7 +430,7 @@ class _HeroPage extends StatelessWidget {
                               const SizedBox(width: 4),
                               Flexible(
                                 child: Text(
-                                  () {
+                                      () {
                                     final dist = generalizedDistanceLabel(
                                       p.distanceKm,
                                     );
@@ -631,11 +637,11 @@ class _PresenceStatusChip extends StatelessWidget {
                   : SpyceColors.white.withValues(alpha: 0.45),
               boxShadow: online
                   ? [
-                      BoxShadow(
-                        color: SpyceColors.online.withValues(alpha: 0.55),
-                        blurRadius: 6,
-                      ),
-                    ]
+                BoxShadow(
+                  color: SpyceColors.online.withValues(alpha: 0.55),
+                  blurRadius: 6,
+                ),
+              ]
                   : null,
             ),
           ),
@@ -804,14 +810,14 @@ class _PhotosPage extends StatelessWidget {
                 username: username,
                 child: CachedNetworkImage(
                   imageUrl:
-                      resolveMediaUrl(current.imageUrl) ?? current.imageUrl,
+                  resolveMediaUrl(current.imageUrl) ?? current.imageUrl,
                   fit: BoxFit.cover,
                   width: double.infinity,
                   height: double.infinity,
                   placeholder: (_, _) =>
-                      const ColoredBox(color: SpyceColors.dark700),
+                  const ColoredBox(color: SpyceColors.dark700),
                   errorWidget: (_, _, _) =>
-                      const ColoredBox(color: SpyceColors.dark600),
+                  const ColoredBox(color: SpyceColors.dark600),
                 ),
               ),
             ),
@@ -841,13 +847,13 @@ class _PhotosPage extends StatelessWidget {
                     // Thumbnails: no watermark (keep overlays only on main media)
                     child: CachedNetworkImage(
                       imageUrl:
-                          resolveMediaUrl(images[i].imageUrl) ??
+                      resolveMediaUrl(images[i].imageUrl) ??
                           images[i].imageUrl,
                       fit: BoxFit.cover,
                       width: 72,
                       height: 72,
                       errorWidget: (_, _, _) =>
-                          const ColoredBox(color: SpyceColors.dark600),
+                      const ColoredBox(color: SpyceColors.dark600),
                     ),
                   ),
                 );
@@ -884,87 +890,47 @@ class _DetailsPage extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 28, 20, 16),
       children: [
-        if (p.intent != null && p.intent!.trim().isNotEmpty) ...[
-          Align(
-            alignment: Alignment.centerLeft,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+        _GenderOrientationBox(
+          gender: p.gender ?? 'Someone',
+          pronouns: p.pronouns,
+          orientation: p.sexuality,
+        ),
+        const SizedBox(height: 12),
+        if (p.locationSummary.isNotEmpty || p.languages.isNotEmpty) ...[
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  'Intent',
-                  style: GoogleFonts.dmSans(
-                    color: SpyceColors.white.withValues(alpha: 0.7),
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: 0.4,
+                if (p.locationSummary.isNotEmpty)
+                  Expanded(
+                    flex: 5,
+                    child: _LocationBox(
+                      location: p.locationSummary,
+                      distance: generalizedDistanceLabel(p.distanceKm),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 6),
-                _IntentChip(intent: p.intent!.trim(), onDark: true),
+                if (p.locationSummary.isNotEmpty && p.languages.isNotEmpty)
+                  const SizedBox(width: 12),
+                if (p.languages.isNotEmpty)
+                  Expanded(
+                    flex: 4,
+                    child: _LanguagesBox(languages: p.languages),
+                  ),
               ],
             ),
           ),
           const SizedBox(height: 12),
         ],
-        _CreamCard(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '${p.gender ?? 'Someone'}${p.pronouns != null ? ' (${p.pronouns})' : ''}',
-                      style: GoogleFonts.dmSans(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 16,
-                        color: SpyceColors.dark900,
-                      ),
-                    ),
-
-                    if (p.height != null) ...[
-                      const SizedBox(height: 6),
-                      Text(
-                        p.height!,
-                        style: const TextStyle(
-                          color: SpyceColors.dark500,
-                          fontSize: 15,
-                        ),
-                      ),
-                    ],
-                    if (p.locationSummary.isNotEmpty) ...[
-                      const SizedBox(height: 6),
-                      Text(
-                        p.locationSummary,
-                        style: const TextStyle(
-                          color: SpyceColors.dark500,
-                          fontSize: 15,
-                        ),
-                      ),
-                    ],
-                    if (p.sexuality != null) ...[
-                      const SizedBox(height: 6),
-                      Text(
-                        p.sexuality!,
-                        style: const TextStyle(
-                          color: SpyceColors.dark500,
-                          fontSize: 15,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              Icon(
-                Icons.inventory_2_outlined,
-                color: SpyceColors.dark300,
-                size: 40,
-              ),
-            ],
-          ),
-        ),
-        if (p.moods.where((m) => m.trim().isNotEmpty).isNotEmpty) ...[
+        if (p.intent != null && p.intent!.trim().isNotEmpty) ...[
+          _SeekingPill(intent: p.intent!.trim()),
+          const SizedBox(height: 12),
+        ],
+        if (p.moods
+            .where((m) =>
+        m
+            .trim()
+            .isNotEmpty)
+            .isNotEmpty) ...[
           const SizedBox(height: 12),
           _CreamCard(
             child: Column(
@@ -984,7 +950,9 @@ class _DetailsPage extends StatelessWidget {
                   runSpacing: 8,
                   children: [
                     for (final mood in p.moods.take(3))
-                      if (mood.trim().isNotEmpty)
+                      if (mood
+                          .trim()
+                          .isNotEmpty)
                         Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 10,
@@ -1076,51 +1044,7 @@ class _DetailsPage extends StatelessWidget {
             ),
           ),
         ],
-        if (p.languages.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          _CreamCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Languages Spoken',
-                  style: GoogleFonts.dmSans(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 15,
-                    color: SpyceColors.dark900,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: p.languages
-                      .map(
-                        (lang) => Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 7,
-                          ),
-                          decoration: BoxDecoration(
-                            color: SpyceColors.paperChip,
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Text(
-                            lang,
-                            style: const TextStyle(
-                              color: SpyceColors.paperChipText,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ),
-                      )
-                      .toList(),
-                ),
-              ],
-            ),
-          ),
-        ],
+
         if (p.interests.isNotEmpty) ...[
           const SizedBox(height: 12),
           _CreamCard(
@@ -1141,7 +1065,8 @@ class _DetailsPage extends StatelessWidget {
                   runSpacing: 8,
                   children: p.interests
                       .map(
-                        (i) => Container(
+                        (i) =>
+                        Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 12,
                             vertical: 7,
@@ -1159,7 +1084,7 @@ class _DetailsPage extends StatelessWidget {
                             ),
                           ),
                         ),
-                      )
+                  )
                       .toList(),
                 ),
               ],
@@ -1189,8 +1114,8 @@ class _TurnOnsPage extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 28, 20, 16),
       children: [
-        // ── Turn-ons (R2 stickers + name from backend) ────────
-        _CreamCard(
+        _WhiteBox(
+          radius: 28,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1229,10 +1154,13 @@ class _TurnOnsPage extends StatelessWidget {
             ],
           ),
         ),
-
         if (stickerItems.isNotEmpty) ...[
           const SizedBox(height: 16),
-          TurnOnStickerGrid(items: stickerItems, maxItems: 8),
+          TurnOnStickerGrid(
+            items: stickerItems,
+            maxItems: 8,
+            cardColor: SpyceColors.white.withValues(alpha: 0.9),
+          ),
         ],
       ],
     );
@@ -1306,6 +1234,232 @@ class _CreamCard extends StatelessWidget {
         ],
       ),
       child: child,
+    );
+  }
+}
+
+/// White pill: "Seeking : Long-term relationship"
+class _SeekingPill extends StatelessWidget {
+  const _SeekingPill({required this.intent});
+
+  final String intent;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      decoration: BoxDecoration(
+        color: SpyceColors.white.withValues(alpha: 0.9),
+        borderRadius: BorderRadius.circular(30),
+      ),
+      child: Text.rich(
+        TextSpan(
+          style: GoogleFonts.dmSans(fontSize: 16, color: SpyceColors.dark900),
+          children: [
+            const TextSpan(text: 'Seeking : '),
+            TextSpan(
+              text: intent,
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+          ],
+        ),
+        textAlign: TextAlign.center,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+      ),
+    );
+  }
+}
+
+/// Rounded white box shared by the new details-page layout.
+class _WhiteBox extends StatelessWidget {
+  const _WhiteBox({
+    required this.child,
+    this.radius = 24,
+    this.padding = const EdgeInsets.all(16),
+  });
+
+  final Widget child;
+  final double radius;
+  final EdgeInsetsGeometry padding;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: padding,
+      decoration: BoxDecoration(
+        color: SpyceColors.white.withValues(alpha: 0.9),
+        borderRadius: BorderRadius.circular(radius),
+      ),
+      child: child,
+    );
+  }
+}
+
+/// Top box: gender (+ pronouns) on the left, orientation on the right.
+class _GenderOrientationBox extends StatelessWidget {
+  const _GenderOrientationBox({
+    required this.gender,
+    this.pronouns,
+    this.orientation,
+  });
+
+  final String gender;
+  final String? pronouns;
+  final String? orientation;
+
+  @override
+  Widget build(BuildContext context) {
+    final hasPronouns = pronouns != null && pronouns!.trim().isNotEmpty;
+    final hasOrientation =
+        orientation != null && orientation!.trim().isNotEmpty;
+
+    return _WhiteBox(
+      radius: 28,
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  gender,
+                  style: GoogleFonts.dmSans(
+                    fontSize: 24,
+                    fontWeight: FontWeight.w700,
+                    color: SpyceColors.dark900,
+                  ),
+                ),
+                if (hasPronouns)
+                  Text(
+                    '( ${pronouns!.trim()} )',
+                    style: GoogleFonts.dmSans(
+                      fontSize: 14,
+                      color: SpyceColors.dark500,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          if (hasOrientation)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'Orientation',
+                  style: GoogleFonts.dmSans(
+                    fontSize: 14,
+                    color: SpyceColors.dark500,
+                  ),
+                ),
+                Text(
+                  orientation!.trim(),
+                  style: GoogleFonts.dmSans(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                    color: SpyceColors.dark900,
+                  ),
+                ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// "Lives in" box with pin icon, place and distance.
+class _LocationBox extends StatelessWidget {
+  const _LocationBox({required this.location, this.distance});
+
+  final String location;
+  final String? distance;
+
+  @override
+  Widget build(BuildContext context) {
+    return _WhiteBox(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.location_on, size: 24, color: SpyceColors.dark900),
+          const SizedBox(height: 10),
+          Text(
+            'Lives in',
+            style: GoogleFonts.dmSans(fontSize: 14, color: SpyceColors.dark500),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            location,
+            style: GoogleFonts.dmSans(
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+              color: SpyceColors.dark900,
+            ),
+          ),
+          if (distance != null) ...[
+            const SizedBox(height: 12),
+            Text(
+              distance!,
+              style: GoogleFonts.dmSans(
+                fontSize: 14,
+                color: SpyceColors.dark500,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// "Speaks" box: up to 4 languages, centered.
+class _LanguagesBox extends StatelessWidget {
+  const _LanguagesBox({required this.languages});
+
+  final List<String> languages;
+
+  @override
+  Widget build(BuildContext context) {
+    final shown = languages.take(4).toList();
+    final extra = languages.length - shown.length;
+
+    return _WhiteBox(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            'Speaks',
+            style: GoogleFonts.dmSans(fontSize: 14, color: SpyceColors.dark500),
+          ),
+          const SizedBox(height: 10),
+          for (final lang in shown)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                lang,
+                textAlign: TextAlign.center,
+                style: GoogleFonts.dmSans(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: SpyceColors.dark900,
+                ),
+              ),
+            ),
+          if (extra > 0)
+            Text(
+              '+$extra more',
+              style: GoogleFonts.dmSans(
+                fontSize: 12,
+                color: SpyceColors.dark500,
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
