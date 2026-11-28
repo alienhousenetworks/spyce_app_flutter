@@ -1297,6 +1297,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
         var ready = false;
         String? processError;
         if (jobId.isNotEmpty) {
+          debugPrint('UPLOAD_JOB_ID=$jobId');
           final job = await _pollUploadJob(jobId);
           if (!mounted) return;
           if (job != null) {
