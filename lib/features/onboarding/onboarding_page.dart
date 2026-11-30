@@ -11,6 +11,7 @@ import '../../core/utils/image_compressor.dart';
 import '../../core/utils/image_pick.dart';
 import '../../core/utils/language_labels.dart';
 import '../../core/utils/onboarding.dart';
+import '../../core/utils/photo_upload_result.dart';
 import '../../data/models/user_models.dart';
 import '../../data/repositories/api_repositories.dart';
 import '../../shared/widgets/onboarding_widgets.dart';
@@ -298,6 +299,7 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
   }
 
   Future<void> _addPhoto() async {
+    if (isUploadingPhoto) return;
     if (uploadedPhotos.length >= _maxPhotos) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -320,37 +322,29 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
       if (!mounted) return;
 
       await _ensureIdentitySaved();
-      final res = await ref
-          .read(profileRepositoryProvider)
-          .uploadImage(compressedFile.path);
-      final status = (res['status'] ?? '').toString().toLowerCase();
+      if (!mounted) return;
+      final repo = ref.read(profileRepositoryProvider);
+      final initial = await repo.uploadImage(compressedFile.path);
+      final res = await waitForPhotoUpload(
+        initial: initial,
+        fetchStatus: repo.getImageUploadStatus,
+        isActive: () => mounted,
+      );
+      if (!mounted || res == null) return;
       final imgUrl =
           res['image_url']?.toString() ?? res['url']?.toString() ?? '';
       final imgId = res['id']?.toString() ?? '';
-      if (imgId.isEmpty &&
-          imgUrl.isEmpty &&
-          status != 'ok' &&
-          status != 'success') {
-        throw Exception(
-          res['error'] ?? 'Photo is still processing. Try again in a moment.',
-        );
-      }
       setState(() {
-        uploadedPhotos.add(
-          ProfileImage(
-            id: imgId.isEmpty
-                ? DateTime.now().millisecondsSinceEpoch.toString()
-                : imgId,
-            imageUrl: imgUrl.isEmpty ? file.path : imgUrl,
-          ),
-        );
+        uploadedPhotos.add(ProfileImage(id: imgId, imageUrl: imgUrl));
         isUploadingPhoto = false;
       });
     } catch (e) {
       if (!mounted) return;
       setState(() => isUploadingPhoto = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not upload photo: ${ApiException.describe(e)}')),
+        SnackBar(
+          content: Text('Could not upload photo: ${ApiException.describe(e)}'),
+        ),
       );
     }
   }
