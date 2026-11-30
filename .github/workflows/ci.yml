@@ -20,6 +20,8 @@ jobs:
 
       - uses: subosito/flutter-action@v2
         with:
+          # Keep CI compatible with the app's Gradle 8.14 / AGP 8.11 setup.
+          flutter-version: '3.44.0'
           channel: stable
           cache: true
 
