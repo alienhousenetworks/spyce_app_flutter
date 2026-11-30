@@ -126,7 +126,7 @@ Future<XFile?> pickProfileImage(
   }
 
   try {
-    return ImagePicker().pickImage(
+    return await ImagePicker().pickImage(
       source: chosen,
       maxWidth: 1080,
       maxHeight: 1350,

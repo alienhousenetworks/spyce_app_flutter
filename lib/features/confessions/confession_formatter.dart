@@ -275,7 +275,6 @@ class ConfessionFormattedBody extends StatelessWidget {
         );
 
       case ConfessionBlockType.paragraph:
-      default:
         return Text(
           block.content,
           style: GoogleFonts.dmSans(

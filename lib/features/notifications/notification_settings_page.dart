@@ -23,7 +23,6 @@ class _NotificationSettingsPageState
   bool _callAlerts = true;
   bool _confessionAlerts = true;
   bool _permissionGranted = false;
-  bool _checkingPermission = true;
 
   @override
   void initState() {
@@ -33,7 +32,6 @@ class _NotificationSettingsPageState
 
   Future<void> _checkPermissionStatus() async {
     if (kIsWeb) {
-      if (mounted) setState(() => _checkingPermission = false);
       return;
     }
     try {
@@ -44,11 +42,9 @@ class _NotificationSettingsPageState
           _permissionGranted =
               settings.authorizationStatus == AuthorizationStatus.authorized ||
               settings.authorizationStatus == AuthorizationStatus.provisional;
-          _checkingPermission = false;
         });
       }
     } catch (_) {
-      if (mounted) setState(() => _checkingPermission = false);
     }
   }
 

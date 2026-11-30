@@ -416,7 +416,7 @@ class AuthController extends StateNotifier<AuthState> {
         );
         return false;
       }
-      return _handleAuthSuccess(result.data);
+      return await _handleAuthSuccess(result.data);
     } on ApiException catch (e) {
       debugPrint('🔴 [AuthController] verifyOtp ApiException: ${e.fullDetail}');
       state = state.copyWith(loading: false, error: e.message);
@@ -474,7 +474,7 @@ class AuthController extends StateNotifier<AuthState> {
         );
         return false;
       }
-      return _handleAuthSuccess(result.data);
+      return await _handleAuthSuccess(result.data);
     } on ApiException catch (e) {
       debugPrint('🔴 [AuthController] registerWithPassword ApiException: ${e.fullDetail}');
       state = state.copyWith(loading: false, error: e.message);
@@ -534,7 +534,7 @@ class AuthController extends StateNotifier<AuthState> {
         );
         return false;
       }
-      return _handleAuthSuccess(result.data);
+      return await _handleAuthSuccess(result.data);
     } on ApiException catch (e) {
       debugPrint('🔴 [AuthController] Backend loginWithPassword ApiException: ${e.fullDetail}');
       if (e.data is Map && (e.data as Map)['requires_otp'] == true) {
@@ -553,7 +553,7 @@ class AuthController extends StateNotifier<AuthState> {
           email: trimmedEmail,
           password: password,
         );
-        return signInWithFirebaseToken(session.idToken);
+        return await signInWithFirebaseToken(session.idToken);
       } catch (_) {
         state = state.copyWith(loading: false, error: e.message);
         return false;
@@ -639,7 +639,7 @@ class AuthController extends StateNotifier<AuthState> {
         );
         return false;
       }
-      return _handleAuthSuccess(result.data);
+      return await _handleAuthSuccess(result.data);
     } on ApiException catch (e) {
       state = state.copyWith(loading: false, error: e.message);
       return false;
@@ -664,7 +664,7 @@ class AuthController extends StateNotifier<AuthState> {
         state = state.copyWith(email: session.email);
       }
       // Omit intent (pass null) so the backend automatically signs in existing users OR provisions new accounts without 404/409 conflicts.
-      return signInWithFirebaseToken(session.idToken, intent: null);
+      return await signInWithFirebaseToken(session.idToken, intent: null);
     } on ApiException catch (e) {
       debugPrint('🔴 [AuthController] Google sign-in ApiException: ${e.fullDetail}');
       state = state.copyWith(loading: false, error: e.message);
@@ -702,7 +702,7 @@ class AuthController extends StateNotifier<AuthState> {
         );
         return false;
       }
-      return _handleAuthSuccess(result.data);
+      return await _handleAuthSuccess(result.data);
     } on ApiException catch (e) {
       debugPrint('🔴 [AuthController] signInWithFirebaseToken ApiException: ${e.fullDetail}');
       if (e.data is Map && (e.data as Map)['requires_otp'] == true) {
