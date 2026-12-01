@@ -206,55 +206,6 @@ class _MoodChips extends StatelessWidget {
   }
 }
 
-/// Intent chip (used on photos / details pages).
-class _IntentChip extends StatelessWidget {
-  const _IntentChip({required this.intent, this.onDark = true});
-
-  final String intent;
-  final bool onDark;
-
-  @override
-  Widget build(BuildContext context) {
-    final text = intent.trim();
-    if (text.isEmpty) return const SizedBox.shrink();
-    final bg = onDark
-        ? SpyceColors.white.withValues(alpha: 0.16)
-        : SpyceColors.feedFlame.withValues(alpha: 0.12);
-    final fg = onDark ? SpyceColors.white : SpyceColors.dark900;
-    final border = onDark
-        ? SpyceColors.white.withValues(alpha: 0.35)
-        : SpyceColors.feedFlame.withValues(alpha: 0.35);
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: border),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.flag_outlined, size: 14, color: fg),
-          const SizedBox(width: 6),
-          Flexible(
-            child: Text(
-              text,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: GoogleFonts.dmSans(
-                color: fg,
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _PageDots extends StatelessWidget {
   const _PageDots({required this.count, required this.index});
 
@@ -1277,18 +1228,16 @@ class _WhiteBox extends StatelessWidget {
   const _WhiteBox({
     required this.child,
     this.radius = 24,
-    this.padding = const EdgeInsets.all(16),
   });
 
   final Widget child;
   final double radius;
-  final EdgeInsetsGeometry padding;
 
   @override
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
-      padding: padding,
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: SpyceColors.white.withValues(alpha: 0.9),
         borderRadius: BorderRadius.circular(radius),

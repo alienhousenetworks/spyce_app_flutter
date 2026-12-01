@@ -157,7 +157,7 @@ class FirebaseAuthService {
         debugPrint('ℹ️ [FirebaseAuthService] Google Sign-In returned null account (user dismissed/unavailable).');
         return null;
       }
-      return _exchangeGoogleAccount(account);
+      return await _exchangeGoogleAccount(account);
     } on GoogleSignInException catch (e) {
       debugPrint('🔴 [FirebaseAuthService] GoogleSignInException: code=${e.code}, description=${e.description}');
       if (e.code == GoogleSignInExceptionCode.canceled) return null;
