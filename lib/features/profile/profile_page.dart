@@ -82,6 +82,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
       final langs = results[5] as List<CatalogOption>;
       LanguageLabels.setCatalog(langs);
       final loaded = results[0] as UserProfile;
+      debugPrint('THEME_DEBUG profile/me -> layout=${loaded.layoutId} bg=${loaded.bgId} variant=${loaded.bgVariantId}');
       final fixedLangs = LanguageLabels.resolveAll([
         ...loaded.languageLabels,
         ...loaded.languageIds,
@@ -105,7 +106,8 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
         _detectAndSaveLocation(silent: true);
       }
       _loadPremiumStatus();
-    } catch (_) {
+    } catch (e, st) {
+      debugPrint('THEME_DEBUG _load FAILED: $e\n$st');
       final user = ref.read(authControllerProvider).user;
       if (!mounted) return;
       setState(() {
