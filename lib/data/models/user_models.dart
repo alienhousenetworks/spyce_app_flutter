@@ -4,6 +4,7 @@ import '../../core/utils/num_parse.dart';
 import '../../core/utils/presence_labels.dart';
 
 double? _parseDouble(dynamic v) => parseDouble(v);
+
 int? _parseInt(dynamic v) => parseInt(v);
 
 /// http(s), app-relative /media, or a local file. Not an R2 object key.
@@ -84,11 +85,12 @@ class AuthUser {
       id: (json['id'] ?? json['user_id'] ?? '').toString(),
       email: json['email']?.toString(),
       username: (json['username'] ?? profile?['username'])?.toString(),
-      firstName: (json['first_name'] ??
-              json['name'] ??
-              profile?['first_name'] ??
-              profile?['name'])
-          ?.toString(),
+      firstName:
+          (json['first_name'] ??
+                  json['name'] ??
+                  profile?['first_name'] ??
+                  profile?['name'])
+              ?.toString(),
       // Backend verify payload uses is_new_user; older clients used is_new
       isNew: json['is_new_user'] == true || json['is_new'] == true,
     );
@@ -111,7 +113,8 @@ class AuthSession {
   factory AuthSession.fromJson(Map<String, dynamic> json) {
     return AuthSession(
       userId: (json['user_id'] ?? json['id'] ?? '').toString(),
-      onboardingComplete: json['onboarding_complete'] == true ||
+      onboardingComplete:
+          json['onboarding_complete'] == true ||
           json['is_discoverable'] == true,
       isIdentityVerified: json['is_identity_verified'] == true,
       isEmailVerified: json['is_email_verified'] == true,
@@ -139,6 +142,7 @@ class CitySuggestion {
   final String? displayName;
   final int profileCount;
   final String? source;
+
   /// GeoNames / resolved center for nearby feed fallback.
   final double? lat;
   final double? lon;
@@ -217,6 +221,7 @@ class ProfileImage {
 
 class HotTake {
   const HotTake({required this.label, required this.text});
+
   final String label;
   final String text;
 }
@@ -277,23 +282,29 @@ class FeedProfile {
   final String? height;
   final String? intent;
   final List<ProfileImage> images;
+
   /// Admin gender+sexuality avatar pool URL (`avatar_detail.image`).
   final String? avatarUrl;
+
   /// Backend: `CUSTOM` = user uploads, `AVATAR` = admin pool.
   final String? photoStatus;
   final String? layoutId;
   final String? bgId;
   final String? bgVariantId;
   final bool isOnline;
+
   /// Human label from API (`Online`, `Last seen recently`, …).
   final String? lastSeen;
+
   /// Optional raw timestamp if API sends `last_active`.
   final DateTime? lastActiveAt;
   final bool isBoosted;
   final bool canDirectMessage;
   final bool canSeeIncomingLikes;
+
   /// Display names (legacy / chips). Prefer [turnOnItems] for stickers.
   final List<String> turnOns;
+
   /// Full turn-on stickers from API (`id`, `name`, `image_url`).
   final List<TurnOnItem> turnOnItems;
   final List<String> interests;
@@ -301,8 +312,10 @@ class FeedProfile {
   final List<HotTake> hotTakes;
   final List<String> moods;
   final String? favouriteTrack;
+
   /// Viewer already liked this profile within LIKE_TTL (backend ~36h).
   final bool isLiked;
+
   /// Profile returned as liked fallback when organic feed is exhausted.
   final bool isFallbackLiked;
 
@@ -359,9 +372,7 @@ class FeedProfile {
   }
 
   bool get isUsingAdminAvatar =>
-      !hasUserPhotos &&
-      avatarUrl != null &&
-      avatarUrl!.isNotEmpty;
+      !hasUserPhotos && avatarUrl != null && avatarUrl!.isNotEmpty;
 
   /// Display image for feed/cards:
   /// 1) user-uploaded images (`images[]`) when present / CUSTOM
@@ -383,8 +394,7 @@ class FeedProfile {
   }
 
   /// Gallery page only for real uploads (admin pool is a single hero image).
-  List<ProfileImage> get galleryImages =>
-      hasUserPhotos ? images : const [];
+  List<ProfileImage> get galleryImages => hasUserPhotos ? images : const [];
 
   /// Prefer display name (`name` / first_name); username is a locked handle.
   String get displayName {
@@ -419,8 +429,7 @@ class FeedProfile {
     if (imagesRaw is List) {
       for (final item in imagesRaw) {
         if (item is Map) {
-          final img =
-              ProfileImage.fromJson(Map<String, dynamic>.from(item));
+          final img = ProfileImage.fromJson(Map<String, dynamic>.from(item));
           if (img.imageUrl.isNotEmpty) images.add(img);
         }
       }
@@ -432,19 +441,21 @@ class FeedProfile {
     final avatarDetail = json['avatar_detail'] ?? json['avatar'];
     String? avatarUrl;
     if (avatarDetail is Map) {
-      avatarUrl = (avatarDetail['image'] ??
-              avatarDetail['image_url'] ??
-              avatarDetail['url'])
-          ?.toString();
+      avatarUrl =
+          (avatarDetail['image'] ??
+                  avatarDetail['image_url'] ??
+                  avatarDetail['url'])
+              ?.toString();
     }
-    avatarUrl ??= (json['avatar_url'] ??
-            json['pool_avatar_url'] ??
-            json['default_avatar_url'] ??
-            json['placeholder_image_url'])
-        ?.toString();
+    avatarUrl ??=
+        (json['avatar_url'] ??
+                json['pool_avatar_url'] ??
+                json['default_avatar_url'] ??
+                json['placeholder_image_url'])
+            ?.toString();
 
-    final photoStatus =
-        (json['photo_status'] ?? json['photoStatus'])?.toString();
+    final photoStatus = (json['photo_status'] ?? json['photoStatus'])
+        ?.toString();
 
     final turnOnItems = TurnOnItem.listFrom(
       json['turn_ons_detail'] ?? json['turn_ons'] ?? json['turnOns'],
@@ -487,13 +498,15 @@ class FeedProfile {
       distanceKm: _parseDouble(json['distance_km'] ?? json['distance']),
       gender: gender,
       sexuality: sexuality,
-      pronouns: json['pronouns']?.toString() ??
+      pronouns:
+          json['pronouns']?.toString() ??
           (gender?.toLowerCase() == 'female'
               ? 'she/her'
               : gender?.toLowerCase() == 'male'
-                  ? 'he/him'
-                  : null),
-      height: json['height']?.toString() ??
+              ? 'he/him'
+              : null),
+      height:
+          json['height']?.toString() ??
           (json['height_cm'] != null ? "${json['height_cm']} cm" : null),
       intent: _label(json['intent'] ?? json['intent_detail']),
       images: images,
@@ -501,8 +514,8 @@ class FeedProfile {
       photoStatus: photoStatus,
       layoutId: (json['layout_id'] ?? theme['layout_id'])?.toString(),
       bgId: (json['bg_id'] ?? theme['bg_id'])?.toString(),
-      bgVariantId:
-          (json['bg_variant_id'] ?? theme['bg_variant_id'])?.toString(),
+      bgVariantId: (json['bg_variant_id'] ?? theme['bg_variant_id'])
+          ?.toString(),
       isOnline: json['is_online'] == true,
       lastSeen: json['last_seen']?.toString(),
       lastActiveAt: PresenceLabels.parseLastActive(
@@ -510,7 +523,8 @@ class FeedProfile {
       ),
       isBoosted: json['is_boosted'] == true,
       canDirectMessage: json['can_direct_message'] == true,
-      canSeeIncomingLikes: json['can_see_incoming_likes'] == true ||
+      canSeeIncomingLikes:
+          json['can_see_incoming_likes'] == true ||
           json['can_view_likes'] == true,
       turnOns: turnOns,
       turnOnItems: turnOnItems,
@@ -518,10 +532,11 @@ class FeedProfile {
       languages: languages,
       hotTakes: hotTakes,
       moods: moods,
-      favouriteTrack: (json['favourite_track'] ??
-              json['favorite_track'] ??
-              json['spotify_track'])
-          ?.toString(),
+      favouriteTrack:
+          (json['favourite_track'] ??
+                  json['favorite_track'] ??
+                  json['spotify_track'])
+              ?.toString(),
       isLiked: _truthy(json['is_liked']) || _truthy(json['already_liked']),
       isFallbackLiked: _truthy(json['is_fallback_liked']),
     );
@@ -545,7 +560,8 @@ class FeedProfile {
     map['last_active'] =
         map['last_active'] ?? r['last_active'] ?? map['last_active_at'];
     // Distance often set on feed envelope after cache merge
-    map['distance_km'] = map['distance_km'] ?? r['distance_km'] ?? r['distance'];
+    map['distance_km'] =
+        map['distance_km'] ?? r['distance_km'] ?? r['distance'];
     if (r['theme'] != null) map['theme'] = r['theme'];
     // Images / avatar may sit on envelope when profile_card is sparse
     map['images'] ??= r['images'];
@@ -602,11 +618,7 @@ class FeedProfile {
 
   static List<String> _moodLabels(Map<String, dynamic> json) {
     final merged = <String>[];
-    for (final key in [
-      'current_moods_detail',
-      'current_moods',
-      'moods',
-    ]) {
+    for (final key in ['current_moods_detail', 'current_moods', 'moods']) {
       for (final s in _stringList(json[key])) {
         final t = s.trim();
         if (t.isEmpty || _uuidRe.hasMatch(t)) continue;
@@ -630,12 +642,14 @@ class FeedProfile {
       final t = text.trim();
       if (t.isEmpty) return;
       final n = (index ?? out.length) + 1;
-      out.add(HotTake(
-        label: (label != null && label.trim().isNotEmpty)
-            ? label.trim()
-            : 'Hot take #$n',
-        text: t,
-      ));
+      out.add(
+        HotTake(
+          label: (label != null && label.trim().isNotEmpty)
+              ? label.trim()
+              : 'Hot take #$n',
+          text: t,
+        ),
+      );
     }
 
     if (raw is String && raw.trim().isNotEmpty) {
@@ -658,18 +672,20 @@ class FeedProfile {
       for (var i = 0; i < raw.length && out.length < 3; i++) {
         final item = raw[i];
         if (item is Map) {
-          final text = (item['text'] ??
-                  item['answer'] ??
-                  item['value'] ??
-                  item['content'] ??
-                  item['take'] ??
-                  '')
-              .toString();
-          final label = (item['label'] ??
-                  item['title'] ??
-                  item['prompt'] ??
-                  'Hot take #${i + 1}')
-              .toString();
+          final text =
+              (item['text'] ??
+                      item['answer'] ??
+                      item['value'] ??
+                      item['content'] ??
+                      item['take'] ??
+                      '')
+                  .toString();
+          final label =
+              (item['label'] ??
+                      item['title'] ??
+                      item['prompt'] ??
+                      'Hot take #${i + 1}')
+                  .toString();
           addTake(text, label: label, index: i);
         } else if (item != null) {
           addTake(item.toString(), index: i);
@@ -700,11 +716,11 @@ class FeedResponse {
   final bool profileIncomplete;
   final String? message;
   final List<String> missingFields;
+
   /// City search polish: exact | nearby | empty
   final Map<String, dynamic>? locationContext;
 
-  String? get locationMessage =>
-      locationContext?['message']?.toString();
+  String? get locationMessage => locationContext?['message']?.toString();
 
   factory FeedResponse.fromJson(Map<String, dynamic> json) {
     final resultsRaw = json['results'] ?? json['data'] ?? [];
@@ -750,9 +766,11 @@ class CatalogOption {
     this.emoji,
     this.imageUrl,
   });
+
   final String id;
   final String name;
   final String? emoji;
+
   /// CDN/R2 sticker for turn-ons (`image_url` from GET /turn_ons/).
   final String? imageUrl;
 
@@ -767,20 +785,13 @@ class CatalogOption {
     );
   }
 
-  TurnOnItem toTurnOnItem() => TurnOnItem(
-        id: id,
-        name: name,
-        imageUrl: imageUrl,
-      );
+  TurnOnItem toTurnOnItem() =>
+      TurnOnItem(id: id, name: name, imageUrl: imageUrl);
 }
 
 /// Single turn-on sticker: id + display name + optional R2 image.
 class TurnOnItem {
-  const TurnOnItem({
-    required this.id,
-    required this.name,
-    this.imageUrl,
-  });
+  const TurnOnItem({required this.id, required this.name, this.imageUrl});
 
   final String id;
   final String name;
@@ -791,8 +802,8 @@ class TurnOnItem {
       final m = Map<String, dynamic>.from(raw);
       final name = (m['name'] ?? m['label'] ?? m['title'] ?? '').toString();
       final id = (m['id'] ?? name).toString();
-      final imageUrl =
-          (m['image_url'] ?? m['image'] ?? m['sticker_url'])?.toString();
+      final imageUrl = (m['image_url'] ?? m['image'] ?? m['sticker_url'])
+          ?.toString();
       return TurnOnItem(
         id: id,
         name: name.isNotEmpty ? name : id,
@@ -1020,7 +1031,8 @@ class MatchItem {
   }
 
   factory MatchItem.fromJson(Map<String, dynamic> json) {
-    final other = json['other_user'] ??
+    final other =
+        json['other_user'] ??
         json['matched_user'] ??
         json['profile'] ??
         json['profile_card'] ??
@@ -1035,9 +1047,12 @@ class MatchItem {
     String? imageUrl;
     final hasCustom =
         photoStatus == null || photoStatus.toUpperCase() != 'AVATAR';
-    if (hasCustom && images is List && images.isNotEmpty && images.first is Map) {
-      final raw =
-          (images.first['image_url'] ?? images.first['url'])?.toString();
+    if (hasCustom &&
+        images is List &&
+        images.isNotEmpty &&
+        images.first is Map) {
+      final raw = (images.first['image_url'] ?? images.first['url'])
+          ?.toString();
       if (raw != null && _isLoadableMediaRef(raw.trim())) {
         imageUrl = raw.trim();
       }
@@ -1045,15 +1060,13 @@ class MatchItem {
     if (imageUrl == null || imageUrl.isEmpty) {
       final avatar = o['avatar_detail'] ?? o['avatar'] ?? json['avatar_detail'];
       if (avatar is Map) {
-        imageUrl =
-            (avatar['image'] ?? avatar['image_url'] ?? avatar['url'])?.toString();
+        imageUrl = (avatar['image'] ?? avatar['image_url'] ?? avatar['url'])
+            ?.toString();
       }
     }
-    imageUrl ??= (o['image_url'] ??
-            o['avatar_url'] ??
-            o['photo'] ??
-            json['image_url'])
-        ?.toString();
+    imageUrl ??=
+        (o['image_url'] ?? o['avatar_url'] ?? o['photo'] ?? json['image_url'])
+            ?.toString();
     if (imageUrl != null && !_isLoadableMediaRef(imageUrl.trim())) {
       imageUrl = null;
     } else {
@@ -1070,8 +1083,8 @@ class MatchItem {
       firstName: o['first_name']?.toString(),
       imageUrl: imageUrl,
       matchedAt: matchedAt,
-      conversationId:
-          (json['conversation_id'] ?? json['conversation'])?.toString(),
+      conversationId: (json['conversation_id'] ?? json['conversation'])
+          ?.toString(),
       isOnline: o['is_online'] == true || json['is_online'] == true,
     );
   }
@@ -1092,6 +1105,7 @@ class ConversationItem {
   });
 
   final String id;
+
   /// Display label for list (prefer @username).
   final String? peerName;
   final String? peerUsername;
@@ -1166,27 +1180,26 @@ class ConversationItem {
     if (other != null) {
       peerUserId = (other['id'] ?? other['user_id'])?.toString();
       peerUsername = other['username']?.toString();
-      peerName = (other['username'] ??
-              other['first_name'] ??
-              other['name'] ??
-              other['display_name'])
-          ?.toString();
+      peerName =
+          (other['username'] ??
+                  other['first_name'] ??
+                  other['name'] ??
+                  other['display_name'])
+              ?.toString();
       isOnline = other['is_online'] == true;
       lastSeen = other['last_seen']?.toString();
 
       // Nested profile_card / profile on other_user (if present)
       final nested = other['profile_card'] ?? other['profile'];
-      final nestMap = nested is Map
-          ? Map<String, dynamic>.from(nested)
-          : other;
+      final nestMap = nested is Map ? Map<String, dynamic>.from(nested) : other;
 
       peerImage = resolveDisplayImageUrl(
         images: nestMap['images'] is List ? nestMap['images'] as List : null,
         avatarDetail: nestMap['avatar_detail'] is Map
             ? Map<String, dynamic>.from(nestMap['avatar_detail'] as Map)
             : (other['avatar_detail'] is Map
-                ? Map<String, dynamic>.from(other['avatar_detail'] as Map)
-                : null),
+                  ? Map<String, dynamic>.from(other['avatar_detail'] as Map)
+                  : null),
         photoStatus: (nestMap['photo_status'] ?? other['photo_status'])
             ?.toString(),
         avatarUrl: (nestMap['avatar_url'] ?? other['avatar_url'])?.toString(),
@@ -1214,8 +1227,8 @@ class ConversationItem {
       if (peer != null) {
         peerUserId = (peer['id'] ?? peer['user_id'])?.toString();
         peerUsername ??= peer['username']?.toString();
-        peerName ??=
-            (peer['username'] ?? peer['first_name'] ?? peer['name'])?.toString();
+        peerName ??= (peer['username'] ?? peer['first_name'] ?? peer['name'])
+            ?.toString();
         peerImage ??= resolveDisplayImageUrl(
           images: peer['images'] is List ? peer['images'] as List : null,
           avatarDetail: peer['avatar_detail'] is Map
@@ -1233,8 +1246,13 @@ class ConversationItem {
     final last = json['last_message'];
     String? lastText;
     if (last is Map) {
+      final type = last['message_type']?.toString().toLowerCase();
       final content = last['content'];
-      if (content is Map) {
+      if (type == 'image') {
+        lastText = '📷 Photo';
+      } else if (type == 'video') {
+        lastText = '🎥 Video';
+      } else if (content is Map) {
         lastText = content['text']?.toString();
       } else {
         lastText = last['text']?.toString() ?? last['content']?.toString();
@@ -1244,7 +1262,8 @@ class ConversationItem {
     }
 
     DateTime? updatedAt;
-    final raw = json['updated_at'] ?? json['last_message_at'] ?? json['created_at'];
+    final raw =
+        json['updated_at'] ?? json['last_message_at'] ?? json['created_at'];
     if (raw != null) updatedAt = DateTime.tryParse(raw.toString());
 
     return ConversationItem(
@@ -1284,6 +1303,7 @@ class ChatMessage {
   final String senderId;
   final String text;
   final String messageType;
+
   /// Presigned / absolute media URL for image/video messages.
   final String? mediaUrl;
   final DateTime? createdAt;
@@ -1292,6 +1312,7 @@ class ChatMessage {
   final bool isSeen;
   final DateTime? deliveredAt;
   final bool isDeleted;
+
   /// Client-side send pipeline for optimistic UI (sending → sent).
   final ChatSendStatus localStatus;
 
@@ -1305,8 +1326,7 @@ class ChatMessage {
   bool get isVideo =>
       messageType == 'video' || messageType == 'view_once_video';
 
-  bool get isImage =>
-      messageType == 'image' || messageType == 'view_once';
+  bool get isImage => messageType == 'image' || messageType == 'view_once';
 
   /// Tick state for own messages: sending / sent / delivered / read.
   ChatDeliveryStatus get deliveryStatus {
@@ -1328,8 +1348,9 @@ class ChatMessage {
     String? mediaUrl;
     if (content is Map) {
       text = (content['text'] ?? '').toString();
-      mediaUrl = (content['url'] ?? content['media_url'] ?? content['image_url'])
-          ?.toString();
+      mediaUrl =
+          (content['url'] ?? content['media_url'] ?? content['image_url'])
+              ?.toString();
       if (text.isEmpty && mediaUrl != null) {
         final mt = (json['message_type'] ?? 'text').toString().toLowerCase();
         if (mt.contains('video')) {
@@ -1350,10 +1371,9 @@ class ChatMessage {
     mediaUrl = resolveChatMediaUrl(mediaUrl);
 
     final sender = json['sender'];
-    final senderId = (sender is Map
-            ? sender['id']
-            : json['sender_id'] ?? sender)
-        ?.toString() ??
+    final senderId =
+        (sender is Map ? sender['id'] : json['sender_id'] ?? sender)
+            ?.toString() ??
         '';
 
     DateTime? createdAt;
@@ -1364,17 +1384,19 @@ class ChatMessage {
     final dRaw = json['delivered_at'];
     if (dRaw != null) deliveredAt = DateTime.tryParse(dRaw.toString());
 
-    final isMe = json['is_me'] == true ||
+    final isMe =
+        json['is_me'] == true ||
         (myId != null && myId.isNotEmpty && senderId == myId);
 
-    final isDeleted = json['is_deleted'] == true ||
+    final isDeleted =
+        json['is_deleted'] == true ||
         text == '[Media Deleted]' ||
         text == '[Message Expired]';
 
     return ChatMessage(
       id: (json['id'] ?? json['client_message_id'] ?? '').toString(),
-      conversationId:
-          (json['conversation'] ?? json['conversation_id'] ?? '').toString(),
+      conversationId: (json['conversation'] ?? json['conversation_id'] ?? '')
+          .toString(),
       senderId: senderId,
       text: text,
       messageType: (json['message_type'] ?? 'text').toString().toLowerCase(),
@@ -1399,22 +1421,21 @@ class ChatMessage {
     String? id,
     bool? isDeleted,
     String? messageType,
-  }) =>
-      ChatMessage(
-        id: id ?? this.id,
-        conversationId: conversationId,
-        senderId: senderId,
-        text: text ?? this.text,
-        messageType: messageType ?? this.messageType,
-        mediaUrl: mediaUrl ?? this.mediaUrl,
-        createdAt: createdAt,
-        isMe: isMe ?? this.isMe,
-        clientMessageId: clientMessageId,
-        isSeen: isSeen ?? this.isSeen,
-        deliveredAt: deliveredAt ?? this.deliveredAt,
-        isDeleted: isDeleted ?? this.isDeleted,
-        localStatus: localStatus ?? this.localStatus,
-      );
+  }) => ChatMessage(
+    id: id ?? this.id,
+    conversationId: conversationId,
+    senderId: senderId,
+    text: text ?? this.text,
+    messageType: messageType ?? this.messageType,
+    mediaUrl: mediaUrl ?? this.mediaUrl,
+    createdAt: createdAt,
+    isMe: isMe ?? this.isMe,
+    clientMessageId: clientMessageId,
+    isSeen: isSeen ?? this.isSeen,
+    deliveredAt: deliveredAt ?? this.deliveredAt,
+    isDeleted: isDeleted ?? this.isDeleted,
+    localStatus: localStatus ?? this.localStatus,
+  );
 }
 
 enum ChatSendStatus { sending, sent, failed }
@@ -1446,7 +1467,8 @@ class SubscriptionStatus {
 
   factory SubscriptionStatus.fromJson(Map<String, dynamic> json) {
     final isFree = json['is_free'] == true;
-    final hasAccess = isFree ||
+    final hasAccess =
+        isFree ||
         json['has_access'] == true ||
         json['is_active'] == true ||
         json['subscribed'] == true ||
@@ -1456,10 +1478,12 @@ class SubscriptionStatus {
 
     return SubscriptionStatus(
       hasAccess: hasAccess,
-      requiresSubscription: !isFree &&
+      requiresSubscription:
+          !isFree &&
           (json['requires_subscription'] == true ||
               json['code'] == 'subscription_required'),
-      isTrial: json['is_trial'] == true ||
+      isTrial:
+          json['is_trial'] == true ||
           (json['trial_days_remaining'] != null &&
               (json['trial_days_remaining'] as num) > 0),
       trialDaysRemaining: (json['trial_days_remaining'] as num?)?.toInt(),
@@ -1468,8 +1492,12 @@ class SubscriptionStatus {
           : (num.tryParse(json['price']?.toString() ?? '')),
       currency: json['currency']?.toString(),
       durationDays: (json['subscription_duration_days'] as num?)?.toInt(),
-      entitlements: json['entitlements'] != null && json['entitlements'] is Map<String, dynamic>
-          ? UserEntitlements.fromJson(json['entitlements'] as Map<String, dynamic>)
+      entitlements:
+          json['entitlements'] != null &&
+              json['entitlements'] is Map<String, dynamic>
+          ? UserEntitlements.fromJson(
+              json['entitlements'] as Map<String, dynamic>,
+            )
           : null,
     );
   }
@@ -1546,12 +1574,17 @@ class SubscriptionTierPlan {
       appleProductId: json['apple_product_id']?.toString(),
       description: json['description']?.toString(),
       dailyLikesLimit: (json['daily_likes_limit'] as num?)?.toInt() ?? 50,
-      dailySuperLikesLimit: (json['daily_super_likes_limit'] as num?)?.toInt() ?? 2,
+      dailySuperLikesLimit:
+          (json['daily_super_likes_limit'] as num?)?.toInt() ?? 2,
       dailyRewindsLimit: (json['daily_rewinds_limit'] as num?)?.toInt() ?? 5,
-      dailyConfessionPostsLimit: (json['daily_confession_posts_limit'] as num?)?.toInt() ?? 5,
-      dailyConversationRequestsLimit: (json['daily_conversation_requests_limit'] as num?)?.toInt() ?? 10,
-      inChatAudioMinutesPerDay: (json['in_chat_audio_minutes_per_day'] as num?)?.toInt() ?? 120,
-      inChatVideoMinutesPerDay: (json['in_chat_video_minutes_per_day'] as num?)?.toInt() ?? 60,
+      dailyConfessionPostsLimit:
+          (json['daily_confession_posts_limit'] as num?)?.toInt() ?? 5,
+      dailyConversationRequestsLimit:
+          (json['daily_conversation_requests_limit'] as num?)?.toInt() ?? 10,
+      inChatAudioMinutesPerDay:
+          (json['in_chat_audio_minutes_per_day'] as num?)?.toInt() ?? 120,
+      inChatVideoMinutesPerDay:
+          (json['in_chat_video_minutes_per_day'] as num?)?.toInt() ?? 60,
       canSeeWhoLiked: json['can_see_who_liked'] == true,
       canHideAge: json['can_hide_age'] == true,
       canHideDistance: json['can_hide_distance'] == true,
@@ -1621,12 +1654,18 @@ class UserEntitlements {
     final quotas = (json['quotas'] as Map<String, dynamic>?) ?? {};
 
     final likesQuota = (quotas['daily_likes'] as Map<String, dynamic>?) ?? {};
-    final superLikesQuota = (quotas['daily_super_likes'] as Map<String, dynamic>?) ?? {};
-    final rewindsQuota = (quotas['daily_rewinds'] as Map<String, dynamic>?) ?? {};
-    final confessionsQuota = (quotas['daily_confessions'] as Map<String, dynamic>?) ?? {};
-    final requestsQuota = (quotas['daily_conversation_requests'] as Map<String, dynamic>?) ?? {};
-    final audioQuota = (quotas['in_chat_audio_minutes'] as Map<String, dynamic>?) ?? {};
-    final videoQuota = (quotas['in_chat_video_minutes'] as Map<String, dynamic>?) ?? {};
+    final superLikesQuota =
+        (quotas['daily_super_likes'] as Map<String, dynamic>?) ?? {};
+    final rewindsQuota =
+        (quotas['daily_rewinds'] as Map<String, dynamic>?) ?? {};
+    final confessionsQuota =
+        (quotas['daily_confessions'] as Map<String, dynamic>?) ?? {};
+    final requestsQuota =
+        (quotas['daily_conversation_requests'] as Map<String, dynamic>?) ?? {};
+    final audioQuota =
+        (quotas['in_chat_audio_minutes'] as Map<String, dynamic>?) ?? {};
+    final videoQuota =
+        (quotas['in_chat_video_minutes'] as Map<String, dynamic>?) ?? {};
 
     return UserEntitlements(
       tierLevel: (json['tier_level'] as num?)?.toInt() ?? 0,
@@ -1646,10 +1685,13 @@ class UserEntitlements {
       dailyLikesRemaining: (likesQuota['remaining'] as num?)?.toInt() ?? 25,
       dailyLikesUsed: (likesQuota['used'] as num?)?.toInt() ?? 0,
       likesUnlimited: likesQuota['is_unlimited'] == true,
-      dailySuperLikesRemaining: (superLikesQuota['remaining'] as num?)?.toInt() ?? 0,
+      dailySuperLikesRemaining:
+          (superLikesQuota['remaining'] as num?)?.toInt() ?? 0,
       dailyRewindsRemaining: (rewindsQuota['remaining'] as num?)?.toInt() ?? 0,
-      dailyConfessionsRemaining: (confessionsQuota['remaining'] as num?)?.toInt() ?? 5,
-      dailyRequestsRemaining: (requestsQuota['remaining'] as num?)?.toInt() ?? 10,
+      dailyConfessionsRemaining:
+          (confessionsQuota['remaining'] as num?)?.toInt() ?? 5,
+      dailyRequestsRemaining:
+          (requestsQuota['remaining'] as num?)?.toInt() ?? 10,
       inChatAudioMinutes: (audioQuota['limit'] as num?)?.toInt() ?? 0,
       inChatVideoMinutes: (videoQuota['limit'] as num?)?.toInt() ?? 0,
       resetsInSeconds: (json['resets_in_seconds'] as num?)?.toInt() ?? 86400,
@@ -1700,29 +1742,28 @@ class OriginalConfessionMeta {
       moodTag: (json['mood_tag'] ?? json['mood'])?.toString(),
       stylePreset: (json['style_preset'] ?? json['style'])?.toString(),
       bgTheme: (json['bg_theme'] ?? json['theme'])?.toString(),
-      gender: (json['user_gender'] ??
-              (json['gender'] is Map
-                  ? json['gender']['name']
-                  : json['gender']))
-          ?.toString(),
-      sexuality: (json['user_sexuality'] ??
-              (json['sexuality'] is Map
-                  ? json['sexuality']['name']
-                  : json['sexuality']))
-          ?.toString(),
-      age: (json['user_age'] as num?)?.toInt() ??
-          (json['age'] as num?)?.toInt(),
+      gender:
+          (json['user_gender'] ??
+                  (json['gender'] is Map
+                      ? json['gender']['name']
+                      : json['gender']))
+              ?.toString(),
+      sexuality:
+          (json['user_sexuality'] ??
+                  (json['sexuality'] is Map
+                      ? json['sexuality']['name']
+                      : json['sexuality']))
+              ?.toString(),
+      age:
+          (json['user_age'] as num?)?.toInt() ?? (json['age'] as num?)?.toInt(),
       createdAt: createdAt,
     );
   }
 }
 
 class ConfessionSenderMeta {
-  const ConfessionSenderMeta({
-    this.gender,
-    this.sexuality,
-    this.age,
-  });
+  const ConfessionSenderMeta({this.gender, this.sexuality, this.age});
+
   final String? gender;
   final String? sexuality;
   final int? age;
@@ -1751,11 +1792,15 @@ class ConfessionNoteRequest {
   final DateTime? expiresAt;
 
   bool get isPending => status == 'PENDING';
+
   bool get isAccepted => status == 'ACCEPTED';
+
   bool get isRejected => status == 'REJECTED';
 
   String? get gender => senderMeta.gender;
+
   String? get sexuality => senderMeta.sexuality;
+
   int? get age => senderMeta.age;
 
   String get anonMeta {
@@ -1784,8 +1829,8 @@ class ConfessionNoteRequest {
       final t = conf['text']?.toString();
       if (t != null && t.isNotEmpty) confessionText = t;
     } else {
-      confessionId =
-          (json['confession_id'] ?? json['confession'] ?? '').toString();
+      confessionId = (json['confession_id'] ?? json['confession'] ?? '')
+          .toString();
     }
 
     final senderJson = json['sender_meta'] is Map
@@ -1850,37 +1895,43 @@ class ConfessionPost {
   final String? sexuality;
   final int? age;
   final bool hasRequestedChat;
+
   /// Mutual preferred genders — may send "message me first" note.
   final bool canRequestChat;
+
   /// True when current user wrote this confession (from API `is_author`).
   final bool isAuthor;
+
   /// Tumblr-style plain repost of another confession.
   final bool isRepost;
   final String? parentId;
   final OriginalConfessionMeta? original;
+
   /// Viewer already reposted this root original.
   final bool hasReposted;
 
-  bool get isPoetry =>
-      (effectiveStylePreset).toUpperCase() == 'POETRY';
-  bool get isNumbered =>
-      (effectiveStylePreset).toUpperCase() == 'NUMBERED';
-  bool get isLetter =>
-      (effectiveStylePreset).toUpperCase() == 'LETTER';
+  bool get isPoetry => (effectiveStylePreset).toUpperCase() == 'POETRY';
+
+  bool get isNumbered => (effectiveStylePreset).toUpperCase() == 'NUMBERED';
+
+  bool get isLetter => (effectiveStylePreset).toUpperCase() == 'LETTER';
+
   bool get isDarkSecret =>
       (effectiveStylePreset).toUpperCase() == 'DARK_SECRET';
-  bool get isMidnight =>
-      (effectiveStylePreset).toUpperCase() == 'MIDNIGHT';
+
+  bool get isMidnight => (effectiveStylePreset).toUpperCase() == 'MIDNIGHT';
 
   String get effectiveStylePreset =>
-      (isRepost && original?.stylePreset != null && original!.stylePreset!.isNotEmpty)
-          ? original!.stylePreset!
-          : (stylePreset ?? 'STANDARD');
+      (isRepost &&
+          original?.stylePreset != null &&
+          original!.stylePreset!.isNotEmpty)
+      ? original!.stylePreset!
+      : (stylePreset ?? 'STANDARD');
 
   String get effectiveBgTheme =>
       (isRepost && original?.bgTheme != null && original!.bgTheme!.isNotEmpty)
-          ? original!.bgTheme!
-          : (bgTheme ?? 'OBSIDIAN');
+      ? original!.bgTheme!
+      : (bgTheme ?? 'OBSIDIAN');
 
   String get anonMeta {
     final parts = <String>[
@@ -1894,41 +1945,46 @@ class ConfessionPost {
   /// Body text preferred for display (nested original when present).
   String get displayText =>
       (isRepost && original != null && original!.text.isNotEmpty)
-          ? original!.text
-          : text;
+      ? original!.text
+      : text;
 
   factory ConfessionPost.fromJson(Map<String, dynamic> json) {
     DateTime? createdAt;
     final raw = json['created_at'];
     if (raw != null) createdAt = DateTime.tryParse(raw.toString());
 
-    final author = json['author_meta'] ?? json['anonymous_meta'] ?? json['user_meta'];
+    final author =
+        json['author_meta'] ?? json['anonymous_meta'] ?? json['user_meta'];
     String? gender;
     String? sexuality;
     int? age;
     if (author is Map) {
-      gender = (author['gender'] is Map
-              ? author['gender']['name']
-              : author['gender'])
-          ?.toString();
-      sexuality = (author['sexuality'] is Map
-              ? author['sexuality']['name']
-              : author['sexuality'])
-          ?.toString();
+      gender =
+          (author['gender'] is Map
+                  ? author['gender']['name']
+                  : author['gender'])
+              ?.toString();
+      sexuality =
+          (author['sexuality'] is Map
+                  ? author['sexuality']['name']
+                  : author['sexuality'])
+              ?.toString();
       age = (author['age'] as num?)?.toInt();
     } else {
-      gender = (json['user_gender'] ??
-              (json['gender'] is Map
-                  ? json['gender']['name']
-                  : json['gender']))
-          ?.toString();
-      sexuality = (json['user_sexuality'] ??
-              (json['sexuality'] is Map
-                  ? json['sexuality']['name']
-                  : json['sexuality']))
-          ?.toString();
-      age = (json['user_age'] as num?)?.toInt() ??
-          (json['age'] as num?)?.toInt();
+      gender =
+          (json['user_gender'] ??
+                  (json['gender'] is Map
+                      ? json['gender']['name']
+                      : json['gender']))
+              ?.toString();
+      sexuality =
+          (json['user_sexuality'] ??
+                  (json['sexuality'] is Map
+                      ? json['sexuality']['name']
+                      : json['sexuality']))
+              ?.toString();
+      age =
+          (json['user_age'] as num?)?.toInt() ?? (json['age'] as num?)?.toInt();
     }
 
     OriginalConfessionMeta? original;
@@ -1940,7 +1996,8 @@ class ConfessionPost {
     }
 
     final parentId = json['parent_id']?.toString();
-    final isRepost = json['is_repost'] == true ||
+    final isRepost =
+        json['is_repost'] == true ||
         (parentId != null && parentId.isNotEmpty && parentId != 'null');
 
     return ConfessionPost(
@@ -1949,10 +2006,12 @@ class ConfessionPost {
       moodTag: (json['mood_tag'] ?? json['mood'])?.toString(),
       stylePreset: (json['style_preset'] ?? json['style'])?.toString(),
       bgTheme: (json['bg_theme'] ?? json['theme'])?.toString(),
-      relateCount: (json['relate_count'] as num?)?.toInt() ??
+      relateCount:
+          (json['relate_count'] as num?)?.toInt() ??
           (json['relates'] as num?)?.toInt() ??
           0,
-      commentCount: (json['comment_count'] as num?)?.toInt() ??
+      commentCount:
+          (json['comment_count'] as num?)?.toInt() ??
           (json['whispers_count'] as num?)?.toInt() ??
           0,
       repostCount: (json['repost_count'] as num?)?.toInt() ?? 0,
@@ -2084,6 +2143,7 @@ class UserProfile {
   final List<String> preferredGenderIds;
   final List<String> turnOnIds;
   final List<String> turnOnLabels;
+
   /// Stickers with optional R2 `image_url` from turn_ons_detail.
   final List<TurnOnItem> turnOnItems;
   final List<String> languageIds;
@@ -2091,8 +2151,10 @@ class UserProfile {
   final dynamic hottakes;
   final int? agePreferenceMin;
   final int? agePreferenceMax;
+
   /// null / 0 = Anywhere (worldwide). 1–1000 = max radius in km.
   final int? distancePreferenceKm;
+
   /// GLOBAL | DISTANCE | CITY | STATE | COUNTRY — default GLOBAL (Anywhere).
   final String? discoveryRadiusType;
   final bool isPaused;
@@ -2109,6 +2171,7 @@ class UserProfile {
   final bool canSeeIncomingLikes;
   final String? avatarUrl;
   final String? photoStatus;
+
   /// Active mood labels (empty when TTL expired).
   final List<String> moods;
   final bool isOnline;
@@ -2155,8 +2218,7 @@ class UserProfile {
 
   bool get isProfileComplete => missingFields.isEmpty;
 
-  String get displayName =>
-      username ?? name ?? firstName ?? 'you';
+  String get displayName => username ?? name ?? firstName ?? 'you';
 
   /// Hot takes for peer/feed-style display (max 3).
   List<HotTake> get hotTakeList {
@@ -2190,16 +2252,16 @@ class UserProfile {
       turnOnItems: turnOnItems.isNotEmpty
           ? turnOnItems
           : (turnOnLabels.isNotEmpty
-              ? [
-                  for (var i = 0; i < turnOnLabels.length; i++)
-                    TurnOnItem(
-                      id: i < turnOnIds.length ? turnOnIds[i] : turnOnLabels[i],
-                      name: turnOnLabels[i],
-                    ),
-                ]
-              : [
-                  for (final id in turnOnIds) TurnOnItem(id: id, name: id),
-                ]),
+                ? [
+                    for (var i = 0; i < turnOnLabels.length; i++)
+                      TurnOnItem(
+                        id: i < turnOnIds.length
+                            ? turnOnIds[i]
+                            : turnOnLabels[i],
+                        name: turnOnLabels[i],
+                      ),
+                  ]
+                : [for (final id in turnOnIds) TurnOnItem(id: id, name: id)]),
       languages: languageLabels.isNotEmpty ? languageLabels : languageIds,
       hotTakes: hotTakeList,
       moods: moods,
@@ -2325,9 +2387,11 @@ class UserProfile {
     List<String> labelList(dynamic v) {
       if (v is! List) return const [];
       return v
-          .map((e) => e is Map
-              ? (e['name'] ?? e['label'] ?? '').toString()
-              : e.toString())
+          .map(
+            (e) => e is Map
+                ? (e['name'] ?? e['label'] ?? '').toString()
+                : e.toString(),
+          )
           .where((s) => s.isNotEmpty)
           .toList();
     }
@@ -2384,9 +2448,10 @@ class UserProfile {
       images: images,
       layoutId: (json['layout_id'] ?? themeMap['layout_id'])?.toString(),
       bgId: (json['bg_id'] ?? themeMap['bg_id'])?.toString(),
-      bgVariantId:
-          (json['bg_variant_id'] ?? themeMap['bg_variant_id'])?.toString(),
-      canSeeIncomingLikes: json['can_see_incoming_likes'] == true ||
+      bgVariantId: (json['bg_variant_id'] ?? themeMap['bg_variant_id'])
+          ?.toString(),
+      canSeeIncomingLikes:
+          json['can_see_incoming_likes'] == true ||
           json['can_view_likes'] == true,
       avatarUrl: () {
         final ad = json['avatar_detail'] ?? json['avatar'];
@@ -2469,8 +2534,7 @@ class UserProfile {
       images: images ?? this.images,
       layoutId: clearLayoutId ? null : (layoutId ?? this.layoutId),
       bgId: clearBgId ? null : (bgId ?? this.bgId),
-      bgVariantId:
-          clearBgVariantId ? null : (bgVariantId ?? this.bgVariantId),
+      bgVariantId: clearBgVariantId ? null : (bgVariantId ?? this.bgVariantId),
       canSeeIncomingLikes: canSeeIncomingLikes,
       avatarUrl: avatarUrl ?? this.avatarUrl,
       photoStatus: photoStatus ?? this.photoStatus,
@@ -2495,16 +2559,18 @@ String? resolveDisplayImageUrl({
   if (images != null) {
     for (final item in images) {
       if (item is Map) {
-        final u = (item['image_url'] ?? item['url'] ?? item['image'])?.toString();
+        final u = (item['image_url'] ?? item['url'] ?? item['image'])
+            ?.toString();
         if (u != null && _isLoadableMediaRef(u.trim())) return u.trim();
       }
     }
   }
   if (avatarDetail != null) {
-    final u = (avatarDetail['image'] ??
-            avatarDetail['image_url'] ??
-            avatarDetail['url'])
-        ?.toString();
+    final u =
+        (avatarDetail['image'] ??
+                avatarDetail['image_url'] ??
+                avatarDetail['url'])
+            ?.toString();
     if (u != null && _isLoadableMediaRef(u.trim())) return u.trim();
   }
   if (avatarUrl != null && _isLoadableMediaRef(avatarUrl.trim())) {
@@ -2531,12 +2597,14 @@ class IncomingLike {
   final String? imageUrl;
   final int? age;
   final bool blurred;
+
   /// Admin-permitted combos can like back to match (always true when unblurred).
   final bool canLikeBack;
 
   factory IncomingLike.fromJson(Map<String, dynamic> json) {
     // DiscoveryUserSerializer uses profile_card; older payloads may use profile.
-    final profile = (json['profile_card'] is Map
+    final profile =
+        (json['profile_card'] is Map
             ? Map<String, dynamic>.from(json['profile_card'] as Map)
             : null) ??
         (json['profile'] is Map
@@ -2551,35 +2619,36 @@ class IncomingLike {
               (json['avatar_detail'] ?? profile?['avatar_detail']) as Map,
             )
           : null,
-      photoStatus:
-          (json['photo_status'] ?? profile?['photo_status'])?.toString(),
+      photoStatus: (json['photo_status'] ?? profile?['photo_status'])
+          ?.toString(),
       avatarUrl: (json['avatar_url'] ?? profile?['avatar_url'])?.toString(),
       imageUrl: (json['image_url'] ?? profile?['image_url'])?.toString(),
     );
-    final name = (json['username'] ??
-            profile?['username'] ??
-            json['name'] ??
-            profile?['name'])
-        ?.toString();
+    final name =
+        (json['username'] ??
+                profile?['username'] ??
+                json['name'] ??
+                profile?['name'])
+            ?.toString();
     // Trust server blurred flag; only fall back to stub detection when omitted.
     final hasBlurKey =
         json.containsKey('blurred') || json.containsKey('is_blurred');
     final explicitBlur = json['blurred'] == true || json['is_blurred'] == true;
-    final looksLikeStub = (name == null || name.isEmpty) &&
+    final looksLikeStub =
+        (name == null || name.isEmpty) &&
         (imageUrl == null || imageUrl.isEmpty);
-    final blurred =
-        hasBlurKey ? explicitBlur : looksLikeStub;
+    final blurred = hasBlurKey ? explicitBlur : looksLikeStub;
     return IncomingLike(
-      id: (json['id'] ??
-              json['user_id'] ??
-              profile?['id'] ??
-              profile?['user_id'] ??
-              '')
-          .toString(),
+      id:
+          (json['id'] ??
+                  json['user_id'] ??
+                  profile?['id'] ??
+                  profile?['user_id'] ??
+                  '')
+              .toString(),
       username: name,
       imageUrl: imageUrl,
-      age: (json['age'] as num?)?.toInt() ??
-          (profile?['age'] as num?)?.toInt(),
+      age: (json['age'] as num?)?.toInt() ?? (profile?['age'] as num?)?.toInt(),
       blurred: blurred,
       canLikeBack: json['can_like_back'] != false && !blurred,
     );
@@ -2600,9 +2669,9 @@ class IncomingLikesResult {
   final bool canSee;
   final int count;
   final bool isPremium;
+
   /// True when admin gender+sexuality matrix allows clear faces + full profile.
   final bool canViewFullProfiles;
   final bool canLikeBack;
   final List<IncomingLike> users;
 }
-
