@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui';
 
@@ -10,7 +12,9 @@ import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
 
+import '../../core/config/env.dart';
 import '../../core/network/api_exception.dart';
 import '../../core/storage/chat_local_store.dart';
 import '../../core/theme/spyce_colors.dart';
@@ -23,6 +27,7 @@ import '../../shared/widgets/spyce_loaders.dart';
 import '../../shared/widgets/spyce_widgets.dart';
 import '../auth/auth_controller.dart';
 import '../call/call_controller.dart';
+import '../premium/subscription_paywall.dart';
 
 /// Chat tab: WhatsApp-style horizontal matches on top + conversation list.
 class ConversationsPage extends ConsumerStatefulWidget {
@@ -39,6 +44,8 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage> {
   int likesCount = 0;
   bool likesPremium = false;
   bool loading = true;
+  bool _subscriptionRequired = false;
+  SubscriptionStatus? _paywallStatus;
 
   /// True only for gender+sexuality combos allowed to see incoming likes.
   bool canSeeLikes = false;
@@ -88,11 +95,35 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage> {
       final feed = ref.read(feedRepositoryProvider);
       final profile = ref.read(profileRepositoryProvider);
 
+      ApiException? subError;
       final results = await Future.wait([
-        chat.getConversations().catchError((_) => <ConversationItem>[]),
+        chat.getConversations().catchError((Object e) {
+          if (e is ApiException && e.isSubscriptionRequired) {
+            subError = e;
+          }
+          return <ConversationItem>[];
+        }),
         match.getMatches().catchError((_) => <MatchItem>[]),
         profile.getMyProfile().catchError((_) => const UserProfile(id: 'me')),
       ]);
+
+      if (subError != null) {
+        if (!mounted) return;
+        setState(() {
+          _subscriptionRequired = true;
+          _paywallStatus = SubscriptionStatus(
+            hasAccess: false,
+            requiresSubscription: true,
+            price: subError!.data?['price'] as num?,
+            currency: subError!.data?['currency']?.toString(),
+            durationDays:
+                (subError!.data?['subscription_duration_days'] as num?)
+                    ?.toInt(),
+          );
+          loading = false;
+        });
+        return;
+      }
 
       var convos = results[0] as List<ConversationItem>;
       final m = results[1] as List<MatchItem>;
@@ -146,6 +177,8 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage> {
 
       if (!mounted) return;
       setState(() {
+        _subscriptionRequired = false;
+        _paywallStatus = null;
         items = convos;
         matches = m;
         likes = incoming;
@@ -315,9 +348,26 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage> {
       await _load();
     } on ApiException catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(e.fullDetail)));
+      if (e.isSubscriptionRequired) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: SpyceColors.dark800,
+            content: const Text(
+              'You need a subscription to use this feature.',
+              style: TextStyle(color: SpyceColors.white),
+            ),
+            action: SnackBarAction(
+              label: 'Upgrade',
+              textColor: SpyceColors.flameSoft,
+              onPressed: () => context.push('/app/premium'),
+            ),
+          ),
+        );
+      } else {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(e.fullDetail)));
+      }
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(
@@ -583,6 +633,14 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (_subscriptionRequired) {
+      return SubscriptionPaywall(
+        status: _paywallStatus,
+        allowClose: false,
+        subtitle: 'You need a subscription to use chat and messaging.',
+      );
+    }
+
     // Active chats vs first-time matches (no messages exchanged yet)
     final chattedUserIds = <String>{
       for (final c in items)
@@ -1040,6 +1098,11 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
   final Set<String> _markedSeen = {};
   late bool _isOnline;
   String? _lastSeen;
+  WebSocketChannel? _ws;
+  StreamSubscription<dynamic>? _wsSub;
+  Timer? _wsHeartbeat;
+  Timer? _wsReconnect;
+  bool _disposed = false;
 
   @override
   void initState() {
@@ -1048,6 +1111,111 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
     _lastSeen = widget.lastSeen;
     _load();
     _refreshPeerPresence();
+    _connectChatWs();
+  }
+
+  Future<void> _connectChatWs() async {
+    if (_disposed || _ws != null) return;
+    try {
+      final ticket = await ref.read(authRepositoryProvider).getWsTicket();
+      if (_disposed || ticket == null || ticket.isEmpty) return;
+      final url = Env.chatWs(widget.conversationId, ticket);
+      final channel = WebSocketChannel.connect(Uri.parse(url));
+      _ws = channel;
+      await channel.ready.timeout(const Duration(seconds: 10));
+      if (_disposed) {
+        channel.sink.close();
+        return;
+      }
+      await _wsSub?.cancel();
+      _wsSub = channel.stream.listen(
+        _onWsFrame,
+        onError: (_) => _scheduleWsReconnect(),
+        onDone: _scheduleWsReconnect,
+      );
+      _wsHeartbeat?.cancel();
+      _wsHeartbeat = Timer.periodic(const Duration(seconds: 25), (_) {
+        try {
+          _ws?.sink.add(jsonEncode({'type': 'heartbeat'}));
+        } catch (_) {}
+      });
+    } catch (_) {
+      _scheduleWsReconnect();
+    }
+  }
+
+  void _scheduleWsReconnect() {
+    _ws = null;
+    _wsSub = null;
+    _wsHeartbeat?.cancel();
+    _wsHeartbeat = null;
+    if (_disposed) return;
+    _wsReconnect?.cancel();
+    _wsReconnect = Timer(const Duration(seconds: 2), () {
+      if (!_disposed && _ws == null) {
+        unawaited(_connectChatWs());
+      }
+    });
+  }
+
+  void _onWsFrame(dynamic raw) {
+    if (!mounted || raw is! String) return;
+    Map<String, dynamic> data;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return;
+      data = Map<String, dynamic>.from(decoded);
+    } catch (_) {
+      return;
+    }
+
+    final type = data['type']?.toString();
+    if (type == 'message') {
+      final myId = ref.read(authControllerProvider).user?.id;
+      final incoming = ChatMessage.fromJson(data, myId: myId);
+      if (incoming.id.isEmpty) return;
+
+      final alreadyExists = messages.any((m) => m.id == incoming.id);
+      if (alreadyExists) return;
+
+      setState(() {
+        if (incoming.isMe) {
+          final idx = messages.indexWhere(
+            (m) => m.id.startsWith('local-') && m.text == incoming.text,
+          );
+          if (idx >= 0) {
+            final updated = [...messages];
+            updated[idx] = incoming.copyWith(
+              isMe: true,
+              localStatus: ChatSendStatus.sent,
+            );
+            messages = updated;
+          } else {
+            messages = [...messages, incoming];
+          }
+        } else {
+          messages = [...messages, incoming];
+        }
+      });
+      unawaited(ChatLocalStore.instance.save(widget.conversationId, messages));
+      _jumpBottom();
+      if (!incoming.isMe && !incoming.isMedia) {
+        unawaited(_markIncomingSeen([incoming]));
+      }
+    } else if (type == 'message_update') {
+      final msgId = data['message_id']?.toString();
+      if (msgId == null || msgId.isEmpty) return;
+      final isSeen = data['is_seen'] as bool?;
+      if (isSeen == null) return;
+      final idx = messages.indexWhere((m) => m.id == msgId);
+      if (idx < 0) return;
+      setState(() {
+        final updated = [...messages];
+        updated[idx] = updated[idx].copyWith(isSeen: isSeen);
+        messages = updated;
+      });
+      unawaited(ChatLocalStore.instance.save(widget.conversationId, messages));
+    }
   }
 
   /// Re-fetch conversation list presence for this peer (fresh online/last_seen).
@@ -1073,6 +1241,14 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
 
   @override
   void dispose() {
+    _disposed = true;
+    _wsHeartbeat?.cancel();
+    _wsReconnect?.cancel();
+    _wsSub?.cancel();
+    try {
+      _ws?.sink.close();
+    } catch (_) {}
+    _ws = null;
     _textCtrl.dispose();
     _scrollCtrl.dispose();
     super.dispose();
@@ -1110,6 +1286,32 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
       });
       _jumpBottom();
       _markIncomingSeen(merged);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      if (e.isSubscriptionRequired) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: SpyceColors.dark800,
+            content: const Text(
+              'You need a subscription to use this feature.',
+              style: TextStyle(color: SpyceColors.white),
+            ),
+            action: SnackBarAction(
+              label: 'Upgrade',
+              textColor: SpyceColors.flameSoft,
+              onPressed: () => context.push('/app/premium'),
+            ),
+          ),
+        );
+      }
+      if (cached.isEmpty) {
+        setState(() {
+          messages = [];
+          loading = false;
+        });
+      } else {
+        setState(() => loading = false);
+      }
     } catch (_) {
       if (!mounted) return;
       if (cached.isEmpty) {
@@ -1219,13 +1421,13 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
           SnackBar(
             backgroundColor: SpyceColors.dark800,
             content: const Text(
-              'Premium subscription required to send messages.',
+              'You need a subscription to use this feature.',
               style: TextStyle(color: SpyceColors.white),
             ),
             action: SnackBarAction(
               label: 'Upgrade',
               textColor: SpyceColors.flameSoft,
-              onPressed: () => context.push('/app/profile'),
+              onPressed: () => context.push('/app/premium'),
             ),
           ),
         );
