@@ -1201,7 +1201,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
         sending = false;
       });
       await ChatLocalStore.instance.save(widget.conversationId, messages);
-    } catch (_) {
+    } catch (e) {
       if (!mounted) return;
       setState(() {
         messages = messages
@@ -1214,6 +1214,22 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
         sending = false;
       });
       await ChatLocalStore.instance.save(widget.conversationId, messages);
+      if (e is ApiException && (e.isSubscriptionRequired || e.isForbidden)) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: SpyceColors.dark800,
+            content: const Text(
+              'Premium subscription required to send messages.',
+              style: TextStyle(color: SpyceColors.white),
+            ),
+            action: SnackBarAction(
+              label: 'Upgrade',
+              textColor: SpyceColors.flameSoft,
+              onPressed: () => context.push('/app/profile'),
+            ),
+          ),
+        );
+      }
     }
   }
 
