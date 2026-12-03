@@ -47,14 +47,41 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage> {
   bool canViewFullLikeProfiles = false;
   bool canLikeBackIncoming = false;
 
+  /// Newest message known on this phone, shown until the server catches up.
+  final Map<String, ({String text, DateTime at})> _localPreview = {};
+
+  Future<void> _rememberLocalPreview(String conversationId) async {
+    final myId = ref.read(authControllerProvider).user?.id;
+    final msgs = await ChatLocalStore.instance.load(conversationId, myId: myId);
+    if (msgs.isEmpty) return;
+    final last = msgs.last;
+    final at = last.createdAt;
+    if (at == null) return;
+    final text = last.isMedia
+        ? (last.isVideo ? '🎥 Video' : '📷 Photo')
+        : last.text;
+    if (text.isEmpty) return;
+    _localPreview[conversationId] = (text: text, at: at);
+  }
+
+  List<ConversationItem> _applyLocalPreview(List<ConversationItem> list) {
+    return list.map((c) {
+      final p = _localPreview[c.id];
+      if (p == null) return c;
+      final serverAt = c.updatedAt;
+      if (serverAt != null && !serverAt.isBefore(p.at)) return c;
+      return c.copyWith(lastMessage: p.text, updatedAt: p.at);
+    }).toList();
+  }
+
   @override
   void initState() {
     super.initState();
     _load();
   }
 
-  Future<void> _load() async {
-    setState(() => loading = true);
+  Future<void> _load({bool silent = false}) async {
+    if (!silent) setState(() => loading = true);
     try {
       final chat = ref.read(chatRepositoryProvider);
       final match = ref.read(matchRepositoryProvider);
@@ -92,6 +119,7 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage> {
 
       // Enrich missing avatars from public profile (uploaded OR admin pool)
       convos = await _enrichConversationAvatars(convos, profile);
+      convos = _applyLocalPreview(convos);
 
       // Permission: profile gender+sexuality flag AND /received/ API flag.
       // Button is hidden for combos that cannot see incoming likes.
@@ -227,14 +255,21 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage> {
                 onPressed: () {
                   Navigator.pop(ctx);
                   if (m.conversationId != null) {
-                    context.push(
-                      '/app/chat/${m.conversationId}',
-                      extra: {
-                        'title': m.displayName,
-                        'peerUserId': m.userId,
-                        'peerImage': m.imageUrl,
-                      },
-                    );
+                    context
+                        .push(
+                          '/app/chat/${m.conversationId}',
+                          extra: {
+                            'title': m.displayName,
+                            'peerUserId': m.userId,
+                            'peerImage': m.imageUrl,
+                          },
+                        )
+                        .then((_) async {
+                          await _rememberLocalPreview(m.conversationId!);
+                          if (!mounted) return;
+                          setState(() => items = _applyLocalPreview(items));
+                          _load(silent: true);
+                        });
                   } else {
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(
@@ -404,7 +439,8 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage> {
                                                 sigmaY: 0,
                                               ),
                                         child: CachedNetworkImage(
-                                          imageUrl: resolveMediaUrl(l.imageUrl) ??
+                                          imageUrl:
+                                              resolveMediaUrl(l.imageUrl) ??
                                               l.imageUrl!,
                                           fit: BoxFit.cover,
                                           errorWidget: (_, _, _) =>
@@ -730,16 +766,24 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage> {
                         borderRadius: BorderRadius.circular(18),
                         child: InkWell(
                           borderRadius: BorderRadius.circular(18),
-                          onTap: () => context.push(
-                            '/app/chat/${c.id}',
-                            extra: {
-                              'title': displayName,
-                              'peerUserId': c.peerUserId,
-                              'peerImage': c.peerImage,
-                              'isOnline': c.isOnline,
-                              'lastSeen': c.lastSeen,
-                            },
-                          ),
+                          onTap: () async {
+                            await context.push(
+                              '/app/chat/${c.id}',
+                              extra: {
+                                'title': displayName,
+                                'peerUserId': c.peerUserId,
+                                'peerImage': c.peerImage,
+                                'isOnline': c.isOnline,
+                                'lastSeen': c.lastSeen,
+                              },
+                            );
+
+                            if (!mounted) return;
+                            await _rememberLocalPreview(c.id);
+                            if (!mounted) return;
+                            setState(() => items = _applyLocalPreview(items));
+                            _load(silent: true);
+                          },
                           child: Padding(
                             padding: const EdgeInsets.fromLTRB(12, 12, 14, 12),
                             child: Row(
@@ -823,7 +867,9 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage> {
                                         ),
                                         decoration: BoxDecoration(
                                           color: SpyceColors.flame,
-                                          borderRadius: BorderRadius.circular(10),
+                                          borderRadius: BorderRadius.circular(
+                                            10,
+                                          ),
                                         ),
                                         child: Text(
                                           '${c.unreadCount}',
@@ -1292,13 +1338,6 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
         });
         _jumpBottom();
         _markIncomingSeen(list);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              messageType == 'video' ? 'Video sent ✓' : 'Photo sent ✓',
-            ),
-          ),
-        );
       } else {
         // Upload accepted but processing never produced a message
         final status = uploadRes['status']?.toString() ?? 'unknown';
