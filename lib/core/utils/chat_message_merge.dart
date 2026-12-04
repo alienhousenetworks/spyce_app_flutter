@@ -156,6 +156,36 @@ List<ChatMessage> reconcileSentMessage(
   return dedupeChatMessages(updated);
 }
 
+/// Apply a WebSocket `message_update` / `message_deleted` event cleanly across
+/// any matching message ID and ensure no duplicates remain.
+///
+/// For one-time media soft-deleted after viewing (`isDeleted == true`), also
+/// marks `isSeen = true` so the sender gets blue ticks alongside "Photo opened".
+List<ChatMessage> applyMessageUpdate(
+  List<ChatMessage> current, {
+  required String messageId,
+  bool? isSeen,
+  bool? isDeleted,
+}) {
+  if (messageId.isEmpty || (isSeen == null && isDeleted == null)) {
+    return current;
+  }
+  var changed = false;
+  final updated = current.map((m) {
+    if (m.id != messageId) return m;
+    final nextDeleted = isDeleted == null ? m.isDeleted : (m.isDeleted || isDeleted);
+    final mediaOpened = m.isMedia && isDeleted == true;
+    final nextSeen = isSeen != null
+        ? (m.isSeen || isSeen)
+        : (mediaOpened ? true : m.isSeen);
+    if (nextSeen == m.isSeen && nextDeleted == m.isDeleted) return m;
+    changed = true;
+    return m.copyWith(isSeen: nextSeen, isDeleted: nextDeleted);
+  }).toList();
+  if (!changed) return current;
+  return dedupeChatMessages(updated);
+}
+
 /// Apply a WebSocket `message_update` (e.g. `is_seen`) cleanly across any
 /// matching message ID and ensure no duplicates remain.
 List<ChatMessage> applyMessageSeenUpdate(
@@ -163,13 +193,5 @@ List<ChatMessage> applyMessageSeenUpdate(
   required String messageId,
   required bool isSeen,
 }) {
-  if (messageId.isEmpty) return current;
-  var changed = false;
-  final updated = current.map((m) {
-    if (m.id != messageId) return m;
-    changed = true;
-    return m.copyWith(isSeen: isSeen);
-  }).toList();
-  if (!changed) return current;
-  return dedupeChatMessages(updated);
+  return applyMessageUpdate(current, messageId: messageId, isSeen: isSeen);
 }
