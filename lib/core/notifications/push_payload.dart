@@ -33,6 +33,7 @@ class PushPayload {
     if (v.isNotEmpty) return v;
     return switch (type) {
       'NEW_MATCH' => 'New Match!',
+      'NEW_LIKE' || 'LIKE' || 'INCOMING_LIKE' => 'New Like!',
       'NEW_MESSAGE' => peerName ?? 'New message',
       'INCOMING_CALL' => 'Incoming call',
       'PROFILE_VERIFIED' => 'Profile verified',
@@ -47,6 +48,9 @@ class PushPayload {
       'NEW_MATCH' => peerName == null
           ? 'You have a new match'
           : 'You matched with $peerName',
+      'NEW_LIKE' || 'LIKE' || 'INCOMING_LIKE' => peerName == null
+          ? 'Someone liked your profile'
+          : '$peerName liked your profile',
       'NEW_MESSAGE' => 'Sent you a new message',
       'INCOMING_CALL' => '${callerName ?? 'Someone'} is calling you',
       'PROFILE_VERIFIED' => 'Your face verification is complete',
@@ -80,7 +84,11 @@ class PushPayload {
     if (conversationId != null && conversationId!.isNotEmpty) {
       return '/app/chat/$conversationId';
     }
-    if (type == 'NEW_MATCH' || type == 'NEW_MESSAGE') {
+    if (type == 'NEW_MATCH' ||
+        type == 'NEW_MESSAGE' ||
+        type == 'NEW_LIKE' ||
+        type == 'LIKE' ||
+        type == 'INCOMING_LIKE') {
       return '/app/chat';
     }
     if (type == 'PROFILE_VERIFIED') return '/app/settings/verification';
