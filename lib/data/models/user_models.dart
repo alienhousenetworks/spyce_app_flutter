@@ -16,15 +16,23 @@ bool _isLoadableMediaRef(String raw) {
       raw.startsWith('file:');
 }
 
-/// Turn relative `/media/...` paths into absolute API URLs.
-/// Leaves http(s), local device paths, and storage keys as-is.
+/// Turn relative `/media/...` paths into absolute API URLs and upgrade
+/// cleartext HTTP on our own API domain to HTTPS.
+/// Leaves external http(s), local device paths, and storage keys as-is.
 String? resolveChatMediaUrl(String? url) {
   if (url == null) return null;
   final u = url.trim();
   if (u.isEmpty) return null;
-  if (u.startsWith('http://') ||
-      u.startsWith('https://') ||
-      u.startsWith('file://')) {
+  if (u.startsWith('http://') || u.startsWith('https://')) {
+    final apiUri = Uri.tryParse(Env.apiBaseUrl);
+    if (u.startsWith('http://') &&
+        (u.contains('spycenow.com') ||
+            (apiUri != null && apiUri.host.isNotEmpty && u.contains(apiUri.host)))) {
+      return u.replaceFirst('http://', 'https://');
+    }
+    return u;
+  }
+  if (u.startsWith('file://')) {
     return u;
   }
   // Server-relative media only (not device paths like /data/user/0/...)
@@ -1388,23 +1396,41 @@ class ChatMessage {
         json['is_me'] == true ||
         (myId != null && myId.isNotEmpty && senderId == myId);
 
+    final messageType = (json['message_type'] ?? 'text')
+        .toString()
+        .toLowerCase();
+    final isMediaType =
+        messageType == 'image' ||
+        messageType == 'video' ||
+        messageType == 'view_once' ||
+        messageType == 'view_once_video' ||
+        messageType == 'audio';
+
     final isDeleted =
         json['is_deleted'] == true ||
         text == '[Media Deleted]' ||
         text == '[Message Expired]';
 
+    final isSeen =
+        json['is_seen'] == true ||
+        json['seen'] == true ||
+        json['seen_at'] != null ||
+        json['read_at'] != null ||
+        (isMediaType && isDeleted && text != '[Message Expired]');
+
     return ChatMessage(
-      id: (json['id'] ?? json['client_message_id'] ?? '').toString(),
+      id: (json['id'] ?? json['message_id'] ?? json['client_message_id'] ?? '')
+          .toString(),
       conversationId: (json['conversation'] ?? json['conversation_id'] ?? '')
           .toString(),
       senderId: senderId,
       text: text,
-      messageType: (json['message_type'] ?? 'text').toString().toLowerCase(),
+      messageType: messageType,
       mediaUrl: mediaUrl,
       createdAt: createdAt,
       isMe: isMe,
       clientMessageId: json['client_message_id']?.toString(),
-      isSeen: json['is_seen'] == true,
+      isSeen: isSeen,
       deliveredAt: deliveredAt,
       isDeleted: isDeleted,
       localStatus: ChatSendStatus.sent,
