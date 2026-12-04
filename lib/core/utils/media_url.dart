@@ -75,3 +75,41 @@ String? resolveMediaUrl(String? raw) {
   return '$hostRoot/$url';
 }
 
+/// Returns `true` when [raw] is an HTTP(S) URL pointing at a private/internal
+/// network host (e.g. Podman/Docker MinIO `10.88.0.2:9000`, `localhost`,
+/// `minio`) that mobile devices on the internet cannot reach.
+bool isUnreachablePrivateMediaUrl(String? raw) {
+  if (raw == null) return false;
+  final u = raw.trim();
+  if (!u.startsWith('http://') && !u.startsWith('https://')) return false;
+  final uri = Uri.tryParse(u);
+  if (uri == null || uri.host.isEmpty) return false;
+  final host = uri.host.toLowerCase();
+
+  if (host == 'localhost' ||
+      host == '::1' ||
+      host == '0.0.0.0' ||
+      host == 'minio' ||
+      host == 'fastapi' ||
+      host == 'fastapi_ws' ||
+      host == 'backend') {
+    return true;
+  }
+
+  final parts = host.split('.');
+  if (parts.length == 4) {
+    final octets = parts.map(int.tryParse).toList();
+    if (octets.every((o) => o != null && o >= 0 && o <= 255)) {
+      final a = octets[0]!;
+      final b = octets[1]!;
+      if (a == 10) return true; // 10.0.0.0/8 (Podman/WireGuard/private)
+      if (a == 127) return true; // 127.0.0.0/8 (loopback)
+      if (a == 169 && b == 254) return true; // 169.254.0.0/16 (link-local)
+      if (a == 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12
+      if (a == 192 && b == 168) return true; // 192.168.0.0/16
+    }
+  }
+  return false;
+}
+
+
