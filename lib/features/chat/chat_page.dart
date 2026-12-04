@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui';
 
@@ -10,7 +12,9 @@ import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
 
+import '../../core/config/env.dart';
 import '../../core/network/api_exception.dart';
 import '../../core/storage/chat_local_store.dart';
 import '../../core/theme/spyce_colors.dart';
@@ -23,6 +27,7 @@ import '../../shared/widgets/spyce_loaders.dart';
 import '../../shared/widgets/spyce_widgets.dart';
 import '../auth/auth_controller.dart';
 import '../call/call_controller.dart';
+import '../premium/subscription_paywall.dart';
 
 /// Chat tab: WhatsApp-style horizontal matches on top + conversation list.
 class ConversationsPage extends ConsumerStatefulWidget {
@@ -39,6 +44,8 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage> {
   int likesCount = 0;
   bool likesPremium = false;
   bool loading = true;
+  bool _subscriptionRequired = false;
+  SubscriptionStatus? _paywallStatus;
 
   /// True only for gender+sexuality combos allowed to see incoming likes.
   bool canSeeLikes = false;
@@ -88,11 +95,35 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage> {
       final feed = ref.read(feedRepositoryProvider);
       final profile = ref.read(profileRepositoryProvider);
 
+      ApiException? subError;
       final results = await Future.wait([
-        chat.getConversations().catchError((_) => <ConversationItem>[]),
+        chat.getConversations().catchError((Object e) {
+          if (e is ApiException && e.isSubscriptionRequired) {
+            subError = e;
+          }
+          return <ConversationItem>[];
+        }),
         match.getMatches().catchError((_) => <MatchItem>[]),
         profile.getMyProfile().catchError((_) => const UserProfile(id: 'me')),
       ]);
+
+      if (subError != null) {
+        if (!mounted) return;
+        setState(() {
+          _subscriptionRequired = true;
+          _paywallStatus = SubscriptionStatus(
+            hasAccess: false,
+            requiresSubscription: true,
+            price: subError!.data?['price'] as num?,
+            currency: subError!.data?['currency']?.toString(),
+            durationDays:
+                (subError!.data?['subscription_duration_days'] as num?)
+                    ?.toInt(),
+          );
+          loading = false;
+        });
+        return;
+      }
 
       var convos = results[0] as List<ConversationItem>;
       final m = results[1] as List<MatchItem>;
@@ -146,6 +177,8 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage> {
 
       if (!mounted) return;
       setState(() {
+        _subscriptionRequired = false;
+        _paywallStatus = null;
         items = convos;
         matches = m;
         likes = incoming;
@@ -315,9 +348,26 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage> {
       await _load();
     } on ApiException catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(e.fullDetail)));
+      if (e.isSubscriptionRequired) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: SpyceColors.dark800,
+            content: const Text(
+              'You need a subscription to use this feature.',
+              style: TextStyle(color: SpyceColors.white),
+            ),
+            action: SnackBarAction(
+              label: 'Upgrade',
+              textColor: SpyceColors.flameSoft,
+              onPressed: () => context.push('/app/premium'),
+            ),
+          ),
+        );
+      } else {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(e.fullDetail)));
+      }
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(
@@ -571,13 +621,44 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage> {
     );
   }
 
+  String _formatWhatsAppTime(DateTime? dt) {
+    if (dt == null) return '';
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final date = DateTime(dt.year, dt.month, dt.day);
+    if (date == today) return DateFormat.jm().format(dt);
+    if (today.difference(date).inDays == 1) return 'Yesterday';
+    return DateFormat.MMMd().format(dt);
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (_subscriptionRequired) {
+      return SubscriptionPaywall(
+        status: _paywallStatus,
+        allowClose: false,
+        subtitle: 'You need a subscription to use chat and messaging.',
+      );
+    }
+
+    // Active chats vs first-time matches (no messages exchanged yet)
+    final chattedUserIds = <String>{
+      for (final c in items)
+        if (c.peerUserId != null && (c.lastMessage?.trim().isNotEmpty ?? false))
+          c.peerUserId!,
+    };
+    final newMatches = matches
+        .where((m) => m.userId == null || !chattedUserIds.contains(m.userId))
+        .toList();
+    final upcomingMatches = newMatches.isNotEmpty ? newMatches : matches;
+    final hasUpcomingSection =
+        !loading && (upcomingMatches.isNotEmpty || (canSeeLikes && likesCount > 0));
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SpycePageHeader(
-          title: 'Chat',
+          title: 'Chats',
           actions: [
             if (canSeeLikes)
               Padding(
@@ -619,104 +700,171 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage> {
           ],
         ),
 
-        // Prominent likes entry under header (same permission gate)
-        if (!loading && canSeeLikes)
+        // Upper section: Upcoming new matches & pending chat/like requests
+        if (hasUpcomingSection) ...[
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
-            child: Material(
-              color: SpyceColors.dark800,
-              borderRadius: BorderRadius.circular(16),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(16),
-                onTap: _showIncomingLikes,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 12,
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 44,
-                        height: 44,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          gradient: LinearGradient(
-                            colors: [
-                              SpyceColors.pink.withValues(alpha: 0.9),
-                              SpyceColors.gold.withValues(alpha: 0.75),
-                            ],
-                          ),
-                        ),
-                        child: const Icon(
-                          Icons.favorite,
-                          color: Colors.white,
-                          size: 22,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              likesCount > 0
-                                  ? '$likesCount people liked you'
-                                  : 'Who liked you',
-                              style: GoogleFonts.dmSans(
-                                fontWeight: FontWeight.w700,
-                                fontSize: 15,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              likesCount > 0
-                                  ? (canViewFullLikeProfiles
-                                        ? 'See full profiles · like back to match'
-                                        : 'Tap to see them')
-                                  : 'You’ll see likes here when you get them',
-                              style: const TextStyle(
-                                color: SpyceColors.dark100,
-                                fontSize: 12,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const Icon(
-                        Icons.chevron_right,
-                        color: SpyceColors.dark200,
-                      ),
-                    ],
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
+            child: Row(
+              children: [
+                Text(
+                  'New Matches & Requests',
+                  style: GoogleFonts.dmSans(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: SpyceColors.dark100,
+                    letterSpacing: 0.2,
                   ),
                 ),
-              ),
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: SpyceColors.flameDim,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    '${upcomingMatches.length + (canSeeLikes ? likesCount : 0)}',
+                    style: GoogleFonts.dmSans(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: SpyceColors.flameSoft,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
-
-        // WhatsApp-style matches strip
-        if (!loading && matches.isNotEmpty)
           SizedBox(
-            height: 108,
+            height: 112,
             child: ListView.separated(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
               scrollDirection: Axis.horizontal,
-              itemCount: matches.length,
+              itemCount:
+                  upcomingMatches.length + (canSeeLikes && likesCount > 0 ? 1 : 0),
               separatorBuilder: (_, _) => const SizedBox(width: 14),
               itemBuilder: (context, i) {
-                final m = matches[i];
+                final hasLikesTile = canSeeLikes && likesCount > 0;
+                if (hasLikesTile && i == 0) {
+                  return GestureDetector(
+                    onTap: _showIncomingLikes,
+                    child: SizedBox(
+                      width: 72,
+                      child: Column(
+                        children: [
+                          Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              Container(
+                                width: 60,
+                                height: 60,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  gradient: LinearGradient(
+                                    colors: [
+                                      SpyceColors.pink.withValues(alpha: 0.9),
+                                      SpyceColors.gold.withValues(alpha: 0.8),
+                                    ],
+                                  ),
+                                ),
+                                child: const Icon(
+                                  Icons.favorite_rounded,
+                                  color: Colors.white,
+                                  size: 26,
+                                ),
+                              ),
+                              Positioned(
+                                right: -2,
+                                bottom: -2,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: SpyceColors.flame,
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(
+                                      color: SpyceColors.dark950,
+                                      width: 2,
+                                    ),
+                                  ),
+                                  child: Text(
+                                    '$likesCount',
+                                    style: const TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w800,
+                                      color: SpyceColors.white,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'Accept',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.dmSans(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: SpyceColors.flameSoft,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }
+
+                final m = upcomingMatches[hasLikesTile ? i - 1 : i];
+                final isFirstTime =
+                    m.userId == null || !chattedUserIds.contains(m.userId);
                 return GestureDetector(
                   onTap: () => _openMatch(m),
                   child: SizedBox(
                     width: 72,
                     child: Column(
                       children: [
-                        NetworkAvatar(
-                          url: m.imageUrl,
-                          name: m.shortOrName,
-                          size: 58,
-                          online: m.isOnline,
-                          ring: true,
+                        Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            NetworkAvatar(
+                              url: m.imageUrl,
+                              name: m.shortOrName,
+                              size: 60,
+                              online: m.isOnline,
+                              ring: true,
+                            ),
+                            if (isFirstTime)
+                              Positioned(
+                                right: -2,
+                                bottom: -2,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 5,
+                                    vertical: 1.5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: SpyceColors.flame,
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(
+                                      color: SpyceColors.dark950,
+                                      width: 1.5,
+                                    ),
+                                  ),
+                                  child: const Text(
+                                    'NEW',
+                                    style: TextStyle(
+                                      fontSize: 8.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: SpyceColors.white,
+                                      letterSpacing: 0.3,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
                         const SizedBox(height: 6),
                         Text(
@@ -736,156 +884,175 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage> {
               },
             ),
           ),
+          Divider(
+            height: 1,
+            color: SpyceColors.dark700.withValues(alpha: 0.7),
+          ),
+        ],
 
-        const Divider(height: 1),
-
+        // WhatsApp-style conversation list
         Expanded(
           child: loading
               ? const SpyceChatLoader()
               : items.isEmpty
               ? const EmptyState(
                   icon: Icons.chat_bubble_outline,
-                  title: 'No conversations',
-                  subtitle: 'Matches appear on top — tap one to say hi.',
+                  title: 'No chats yet',
+                  subtitle: 'Tap a new match above to start a conversation.',
                 )
               : RefreshIndicator(
                   color: SpyceColors.pink,
                   onRefresh: _load,
                   child: ListView.separated(
-                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
+                    padding: const EdgeInsets.only(top: 4, bottom: 24),
                     itemCount: items.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 8),
+                    separatorBuilder: (_, _) => Divider(
+                      height: 1,
+                      indent: 82,
+                      endIndent: 16,
+                      color: SpyceColors.dark700.withValues(alpha: 0.55),
+                    ),
                     itemBuilder: (context, i) {
                       final c = items[i];
-                      final time = c.updatedAt != null
-                          ? DateFormat.jm().format(c.updatedAt!)
-                          : '';
+                      final time = _formatWhatsAppTime(c.updatedAt);
                       final displayName = c.displayUsername;
-                      return Material(
-                        color: SpyceColors.dark800,
-                        borderRadius: BorderRadius.circular(18),
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(18),
-                          onTap: () async {
-                            await context.push(
-                              '/app/chat/${c.id}',
-                              extra: {
-                                'title': displayName,
-                                'peerUserId': c.peerUserId,
-                                'peerImage': c.peerImage,
-                                'isOnline': c.isOnline,
-                                'lastSeen': c.lastSeen,
-                              },
-                            );
+                      final hasMsg = c.lastMessage?.isNotEmpty == true;
+                      return InkWell(
+                        onTap: () async {
+                          await context.push(
+                            '/app/chat/${c.id}',
+                            extra: {
+                              'title': displayName,
+                              'peerUserId': c.peerUserId,
+                              'peerImage': c.peerImage,
+                              'isOnline': c.isOnline,
+                              'lastSeen': c.lastSeen,
+                            },
+                          );
 
-                            if (!mounted) return;
-                            await _rememberLocalPreview(c.id);
-                            if (!mounted) return;
-                            setState(() => items = _applyLocalPreview(items));
-                            _load(silent: true);
-                          },
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(12, 12, 14, 12),
-                            child: Row(
-                              children: [
-                                GestureDetector(
-                                  onTap: () {
-                                    final id = c.peerUserId;
-                                    if (id == null || id.isEmpty) return;
-                                    context.push(
-                                      '/app/user/$id',
-                                      extra: {
-                                        'title': displayName,
-                                        'image': c.peerImage,
-                                      },
-                                    );
-                                  },
-                                  child: NetworkAvatar(
-                                    url: c.peerImage,
-                                    name: displayName,
-                                    size: 54,
-                                    online: c.isOnline,
-                                    ring: true,
-                                  ),
+                          if (!mounted) return;
+                          await _rememberLocalPreview(c.id);
+                          if (!mounted) return;
+                          setState(() => items = _applyLocalPreview(items));
+                          _load(silent: true);
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 11,
+                          ),
+                          child: Row(
+                            children: [
+                              GestureDetector(
+                                onTap: () {
+                                  final id = c.peerUserId;
+                                  if (id == null || id.isEmpty) return;
+                                  context.push(
+                                    '/app/user/$id',
+                                    extra: {
+                                      'title': displayName,
+                                      'image': c.peerImage,
+                                    },
+                                  );
+                                },
+                                child: NetworkAvatar(
+                                  url: c.peerImage,
+                                  name: displayName,
+                                  size: 54,
+                                  online: c.isOnline,
+                                  ring: c.unreadCount > 0,
                                 ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        displayName,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: GoogleFonts.dmSans(
-                                          fontWeight: FontWeight.w700,
-                                          fontSize: 16,
-                                          color: SpyceColors.white,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 4),
-                                      Text(
-                                        c.lastMessage?.isNotEmpty == true
-                                            ? c.lastMessage!
-                                            : 'Say hi…',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          color: c.unreadCount > 0
-                                              ? SpyceColors.white
-                                              : SpyceColors.dark100,
-                                          fontSize: 13,
-                                          fontWeight: c.unreadCount > 0
-                                              ? FontWeight.w600
-                                              : FontWeight.w400,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                const SizedBox(width: 10),
-                                Column(
-                                  crossAxisAlignment: CrossAxisAlignment.end,
+                              ),
+                              const SizedBox(width: 14),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text(
-                                      time,
-                                      style: TextStyle(
-                                        color: c.unreadCount > 0
-                                            ? SpyceColors.flameSoft
-                                            : SpyceColors.dark200,
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w600,
-                                      ),
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            displayName,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: GoogleFonts.dmSans(
+                                              fontWeight: FontWeight.w700,
+                                              fontSize: 16,
+                                              color: SpyceColors.white,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Text(
+                                          time,
+                                          style: TextStyle(
+                                            color: c.unreadCount > 0
+                                                ? SpyceColors.flameSoft
+                                                : SpyceColors.dark200,
+                                            fontSize: 12,
+                                            fontWeight: c.unreadCount > 0
+                                                ? FontWeight.w600
+                                                : FontWeight.w400,
+                                          ),
+                                        ),
+                                      ],
                                     ),
-                                    if (c.unreadCount > 0) ...[
-                                      const SizedBox(height: 8),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 7,
-                                          vertical: 2,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: SpyceColors.flame,
-                                          borderRadius: BorderRadius.circular(
-                                            10,
+                                    const SizedBox(height: 4),
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            hasMsg
+                                                ? c.lastMessage!
+                                                : 'New match · Tap to say hi',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              color: c.unreadCount > 0
+                                                  ? SpyceColors.white
+                                                  : hasMsg
+                                                  ? SpyceColors.dark100
+                                                  : SpyceColors.flameSoft,
+                                              fontSize: 13.5,
+                                              fontWeight: c.unreadCount > 0
+                                                  ? FontWeight.w600
+                                                  : FontWeight.w400,
+                                            ),
                                           ),
                                         ),
-                                        child: Text(
-                                          '${c.unreadCount}',
-                                          textAlign: TextAlign.center,
-                                          style: const TextStyle(
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.w700,
-                                            color: SpyceColors.white,
+                                        if (c.unreadCount > 0) ...[
+                                          const SizedBox(width: 8),
+                                          Container(
+                                            constraints: const BoxConstraints(
+                                              minWidth: 20,
+                                              minHeight: 20,
+                                            ),
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 6,
+                                              vertical: 2,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: SpyceColors.flame,
+                                              borderRadius:
+                                                  BorderRadius.circular(10),
+                                            ),
+                                            child: Text(
+                                              '${c.unreadCount}',
+                                              textAlign: TextAlign.center,
+                                              style: const TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w700,
+                                                color: SpyceColors.white,
+                                              ),
+                                            ),
                                           ),
-                                        ),
-                                      ),
-                                    ],
+                                        ],
+                                      ],
+                                    ),
                                   ],
                                 ),
-                              ],
-                            ),
+                              ),
+                            ],
                           ),
                         ),
                       );
@@ -931,6 +1098,11 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
   final Set<String> _markedSeen = {};
   late bool _isOnline;
   String? _lastSeen;
+  WebSocketChannel? _ws;
+  StreamSubscription<dynamic>? _wsSub;
+  Timer? _wsHeartbeat;
+  Timer? _wsReconnect;
+  bool _disposed = false;
 
   @override
   void initState() {
@@ -939,6 +1111,111 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
     _lastSeen = widget.lastSeen;
     _load();
     _refreshPeerPresence();
+    _connectChatWs();
+  }
+
+  Future<void> _connectChatWs() async {
+    if (_disposed || _ws != null) return;
+    try {
+      final ticket = await ref.read(authRepositoryProvider).getWsTicket();
+      if (_disposed || ticket == null || ticket.isEmpty) return;
+      final url = Env.chatWs(widget.conversationId, ticket);
+      final channel = WebSocketChannel.connect(Uri.parse(url));
+      _ws = channel;
+      await channel.ready.timeout(const Duration(seconds: 10));
+      if (_disposed) {
+        channel.sink.close();
+        return;
+      }
+      await _wsSub?.cancel();
+      _wsSub = channel.stream.listen(
+        _onWsFrame,
+        onError: (_) => _scheduleWsReconnect(),
+        onDone: _scheduleWsReconnect,
+      );
+      _wsHeartbeat?.cancel();
+      _wsHeartbeat = Timer.periodic(const Duration(seconds: 25), (_) {
+        try {
+          _ws?.sink.add(jsonEncode({'type': 'heartbeat'}));
+        } catch (_) {}
+      });
+    } catch (_) {
+      _scheduleWsReconnect();
+    }
+  }
+
+  void _scheduleWsReconnect() {
+    _ws = null;
+    _wsSub = null;
+    _wsHeartbeat?.cancel();
+    _wsHeartbeat = null;
+    if (_disposed) return;
+    _wsReconnect?.cancel();
+    _wsReconnect = Timer(const Duration(seconds: 2), () {
+      if (!_disposed && _ws == null) {
+        unawaited(_connectChatWs());
+      }
+    });
+  }
+
+  void _onWsFrame(dynamic raw) {
+    if (!mounted || raw is! String) return;
+    Map<String, dynamic> data;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return;
+      data = Map<String, dynamic>.from(decoded);
+    } catch (_) {
+      return;
+    }
+
+    final type = data['type']?.toString();
+    if (type == 'message') {
+      final myId = ref.read(authControllerProvider).user?.id;
+      final incoming = ChatMessage.fromJson(data, myId: myId);
+      if (incoming.id.isEmpty) return;
+
+      final alreadyExists = messages.any((m) => m.id == incoming.id);
+      if (alreadyExists) return;
+
+      setState(() {
+        if (incoming.isMe) {
+          final idx = messages.indexWhere(
+            (m) => m.id.startsWith('local-') && m.text == incoming.text,
+          );
+          if (idx >= 0) {
+            final updated = [...messages];
+            updated[idx] = incoming.copyWith(
+              isMe: true,
+              localStatus: ChatSendStatus.sent,
+            );
+            messages = updated;
+          } else {
+            messages = [...messages, incoming];
+          }
+        } else {
+          messages = [...messages, incoming];
+        }
+      });
+      unawaited(ChatLocalStore.instance.save(widget.conversationId, messages));
+      _jumpBottom();
+      if (!incoming.isMe && !incoming.isMedia) {
+        unawaited(_markIncomingSeen([incoming]));
+      }
+    } else if (type == 'message_update') {
+      final msgId = data['message_id']?.toString();
+      if (msgId == null || msgId.isEmpty) return;
+      final isSeen = data['is_seen'] as bool?;
+      if (isSeen == null) return;
+      final idx = messages.indexWhere((m) => m.id == msgId);
+      if (idx < 0) return;
+      setState(() {
+        final updated = [...messages];
+        updated[idx] = updated[idx].copyWith(isSeen: isSeen);
+        messages = updated;
+      });
+      unawaited(ChatLocalStore.instance.save(widget.conversationId, messages));
+    }
   }
 
   /// Re-fetch conversation list presence for this peer (fresh online/last_seen).
@@ -964,6 +1241,14 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
 
   @override
   void dispose() {
+    _disposed = true;
+    _wsHeartbeat?.cancel();
+    _wsReconnect?.cancel();
+    _wsSub?.cancel();
+    try {
+      _ws?.sink.close();
+    } catch (_) {}
+    _ws = null;
     _textCtrl.dispose();
     _scrollCtrl.dispose();
     super.dispose();
@@ -1001,6 +1286,32 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
       });
       _jumpBottom();
       _markIncomingSeen(merged);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      if (e.isSubscriptionRequired) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: SpyceColors.dark800,
+            content: const Text(
+              'You need a subscription to use this feature.',
+              style: TextStyle(color: SpyceColors.white),
+            ),
+            action: SnackBarAction(
+              label: 'Upgrade',
+              textColor: SpyceColors.flameSoft,
+              onPressed: () => context.push('/app/premium'),
+            ),
+          ),
+        );
+      }
+      if (cached.isEmpty) {
+        setState(() {
+          messages = [];
+          loading = false;
+        });
+      } else {
+        setState(() => loading = false);
+      }
     } catch (_) {
       if (!mounted) return;
       if (cached.isEmpty) {
@@ -1092,7 +1403,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
         sending = false;
       });
       await ChatLocalStore.instance.save(widget.conversationId, messages);
-    } catch (_) {
+    } catch (e) {
       if (!mounted) return;
       setState(() {
         messages = messages
@@ -1105,6 +1416,22 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
         sending = false;
       });
       await ChatLocalStore.instance.save(widget.conversationId, messages);
+      if (e is ApiException && (e.isSubscriptionRequired || e.isForbidden)) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: SpyceColors.dark800,
+            content: const Text(
+              'You need a subscription to use this feature.',
+              style: TextStyle(color: SpyceColors.white),
+            ),
+            action: SnackBarAction(
+              label: 'Upgrade',
+              textColor: SpyceColors.flameSoft,
+              onPressed: () => context.push('/app/premium'),
+            ),
+          ),
+        );
+      }
     }
   }
 

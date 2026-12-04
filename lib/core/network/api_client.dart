@@ -26,9 +26,9 @@ class ApiClient {
     _dio = Dio(
       BaseOptions(
         baseUrl: Env.apiV1,
-        connectTimeout: const Duration(seconds: 20),
-        receiveTimeout: const Duration(seconds: 30),
-        sendTimeout: const Duration(seconds: 20),
+        connectTimeout: const Duration(seconds: 10),
+        receiveTimeout: const Duration(seconds: 15),
+        sendTimeout: const Duration(seconds: 15),
         headers: {
           'Content-Type': 'application/json',
           'Accept': 'application/json',
@@ -41,7 +41,7 @@ class ApiClient {
       _dio.httpClientAdapter = IOHttpClientAdapter(
         createHttpClient: () {
           final client = HttpClient();
-          client.connectionTimeout = const Duration(seconds: 20);
+          client.connectionTimeout = const Duration(seconds: 10);
           // Short idle timeout so Android does not reuse a half-dead socket
           // (errno 103 Software caused connection abort).
           client.idleTimeout = const Duration(seconds: 8);
@@ -73,8 +73,13 @@ class ApiClient {
           handler.next(options);
         },
         onError: (error, handler) async {
+          final isTimeout = error.type == DioExceptionType.connectionTimeout ||
+              error.type == DioExceptionType.sendTimeout ||
+              error.type == DioExceptionType.receiveTimeout;
+          final maxRetries = isTimeout ? 1 : 2;
           if (_isTransient(error) &&
-              (error.requestOptions.extra['netRetries'] as int? ?? 0) < 3) {
+              (error.requestOptions.extra['netRetries'] as int? ?? 0) <
+                  maxRetries) {
             final opts = error.requestOptions;
             final n = (opts.extra['netRetries'] as int? ?? 0) + 1;
             opts.extra['netRetries'] = n;

@@ -304,13 +304,19 @@ class AuthController extends StateNotifier<AuthState> {
       if (user != null) {
         bool? sessionFlag;
         UserProfile? profile;
-        try {
-          final session = await _auth.getSession();
-          sessionFlag = session?.onboardingComplete;
-        } catch (_) {}
-        try {
-          profile = await _profile.getMyProfile();
-        } catch (_) {}
+        await Future.wait([
+          () async {
+            try {
+              final session = await _auth.getSession();
+              sessionFlag = session?.onboardingComplete;
+            } catch (_) {}
+          }(),
+          () async {
+            try {
+              profile = await _profile.getMyProfile();
+            } catch (_) {}
+          }(),
+        ]);
 
         final onboarding = await _resolveOnboardingComplete(
           sessionFlag: sessionFlag,
@@ -319,16 +325,16 @@ class AuthController extends StateNotifier<AuthState> {
 
         final enriched = profile != null
             ? user.copyWith(
-                username: (profile.username?.trim().isNotEmpty == true)
-                    ? profile.username!.trim()
+                username: (profile!.username?.trim().isNotEmpty == true)
+                    ? profile!.username!.trim()
                     : user.username,
                 firstName:
-                    ((profile.firstName ?? profile.name)?.trim().isNotEmpty ==
+                    ((profile!.firstName ?? profile!.name)?.trim().isNotEmpty ==
                         true)
-                    ? (profile.firstName ?? profile.name)!.trim()
+                    ? (profile!.firstName ?? profile!.name)!.trim()
                     : user.firstName,
               )
-            : await _withProfileIdentity(user);
+            : user;
         state = state.copyWith(
           user: enriched,
           onboardingComplete: onboarding,

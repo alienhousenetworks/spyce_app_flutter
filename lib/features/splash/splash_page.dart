@@ -80,23 +80,29 @@ class _SplashPageState extends ConsumerState<SplashPage> {
   Future<void> _preloadLoggedIn() async {
     FeedResponse? feed;
     UserProfile? profile;
-    try {
-      profile = await ref.read(profileRepositoryProvider).getMyProfile();
-    } catch (_) {}
-    try {
-      feed = await ref
-          .read(feedRepositoryProvider)
-          .getFeed(
-            cursor: 0,
-            refresh: true,
-            filters: const {
-              'min_age': 18,
-              'max_age': 100,
-              'distance': 0,
-              'location_mode': 'distance',
-            },
-          );
-    } catch (_) {}
+    await Future.wait([
+      () async {
+        try {
+          profile = await ref.read(profileRepositoryProvider).getMyProfile();
+        } catch (_) {}
+      }(),
+      () async {
+        try {
+          feed = await ref
+              .read(feedRepositoryProvider)
+              .getFeed(
+                cursor: 0,
+                refresh: true,
+                filters: const {
+                  'min_age': 18,
+                  'max_age': 100,
+                  'distance': 0,
+                  'location_mode': 'distance',
+                },
+              );
+        } catch (_) {}
+      }(),
+    ]);
     if (!mounted) return;
     ref.read(appPreloadProvider.notifier).state = AppPreloadData(
       feed: feed,
