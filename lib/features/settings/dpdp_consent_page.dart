@@ -240,7 +240,7 @@ class _DpdpConsentPageState extends ConsumerState<DpdpConsentPage> {
       trailing: SpyceToggle(
         value: value,
         onChanged: onChanged,
-        activeColor: const Color(0xFFE07F3F),
+        activeColor: SpyceColors.flame,
       ),
     );
   }
