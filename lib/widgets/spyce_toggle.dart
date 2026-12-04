@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../core/theme/spyce_colors.dart';
+
 class SpyceToggle extends StatelessWidget {
   final bool value;
   final ValueChanged<bool>? onChanged;
@@ -9,7 +11,7 @@ class SpyceToggle extends StatelessWidget {
     super.key,
     required this.value,
     required this.onChanged,
-    required this.activeColor,
+    this.activeColor = SpyceColors.flame,
   });
 
   static const _offTrack = Color(0xFF3A3A3C);
