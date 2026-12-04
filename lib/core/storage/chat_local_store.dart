@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../data/models/user_models.dart';
+import '../utils/chat_message_merge.dart';
 
 /// Device-local chat cache with WhatsApp-style **vanish after 48 hours**.
 ///
@@ -57,26 +58,27 @@ class ChatLocalStore {
         }
         out.add(m);
       }
-      out.sort((a, b) {
+      final deduped = dedupeChatMessages(out);
+      deduped.sort((a, b) {
         final aT = a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
         final bT = b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
         return aT.compareTo(bT);
       });
-      // If we dropped any, rewrite clean cache
-      if (vanish && out.length != list.length) {
-        await save(conversationId, out);
+      // If we dropped any expired or duplicate entries, rewrite clean cache
+      if (deduped.length != list.length) {
+        await save(conversationId, deduped);
       }
-      return out;
+      return deduped;
     } catch (_) {
       return [];
     }
   }
 
-  /// Replace full conversation cache (applies vanish filter).
+  /// Replace full conversation cache (applies vanish filter + ID dedupe).
   Future<void> save(String conversationId, List<ChatMessage> messages) async {
     final vanish = await isVanishModeOn();
     final cutoff = DateTime.now().subtract(vanishAfter);
-    final kept = messages.where((m) {
+    final kept = dedupeChatMessages(messages).where((m) {
       if (!vanish) return true;
       if (m.createdAt == null) return true;
       return !m.createdAt!.isBefore(cutoff);
