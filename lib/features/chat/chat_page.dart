@@ -18,6 +18,7 @@ import '../../core/config/env.dart';
 import '../../core/network/api_exception.dart';
 import '../../core/storage/chat_local_store.dart';
 import '../../core/theme/spyce_colors.dart';
+import '../../core/utils/chat_message_merge.dart';
 import '../../core/utils/media_url.dart';
 import '../../core/utils/presence_labels.dart';
 import '../../data/models/user_models.dart';
@@ -1175,44 +1176,38 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
       final incoming = ChatMessage.fromJson(data, myId: myId);
       if (incoming.id.isEmpty) return;
 
-      final alreadyExists = messages.any((m) => m.id == incoming.id);
-      if (alreadyExists) return;
-
+      final hadSameId = messages.any((m) => m.id == incoming.id);
       setState(() {
-        if (incoming.isMe) {
-          final idx = messages.indexWhere(
-            (m) => m.id.startsWith('local-') && m.text == incoming.text,
-          );
-          if (idx >= 0) {
-            final updated = [...messages];
-            updated[idx] = incoming.copyWith(
-              isMe: true,
-              localStatus: ChatSendStatus.sent,
-            );
-            messages = updated;
-          } else {
-            messages = [...messages, incoming];
-          }
-        } else {
-          messages = [...messages, incoming];
-        }
+        messages = upsertIncomingWsMessage(messages, incoming);
       });
       unawaited(ChatLocalStore.instance.save(widget.conversationId, messages));
-      _jumpBottom();
+      if (!hadSameId) {
+        _jumpBottom();
+      }
       if (!incoming.isMe && !incoming.isMedia) {
         unawaited(_markIncomingSeen([incoming]));
       }
-    } else if (type == 'message_update') {
-      final msgId = data['message_id']?.toString();
+    } else if (type == 'message_update' || type == 'message_deleted') {
+      final msgId = (data['message_id'] ?? data['id'])?.toString();
       if (msgId == null || msgId.isEmpty) return;
-      final isSeen = data['is_seen'] as bool?;
-      if (isSeen == null) return;
-      final idx = messages.indexWhere((m) => m.id == msgId);
-      if (idx < 0) return;
+      final rawSeen = data['is_seen'] ?? data['seen'];
+      final bool? isSeen = rawSeen is bool
+          ? rawSeen
+          : (data['seen_at'] != null || data['read_at'] != null ? true : null);
+      final bool? isDeleted =
+          (type == 'message_deleted' || data['is_deleted'] == true)
+          ? true
+          : (data['is_deleted'] is bool ? data['is_deleted'] as bool : null);
+      if (isSeen == null && isDeleted == null) return;
+      final next = applyMessageUpdate(
+        messages,
+        messageId: msgId,
+        isSeen: isSeen,
+        isDeleted: isDeleted,
+      );
+      if (identical(next, messages)) return;
       setState(() {
-        final updated = [...messages];
-        updated[idx] = updated[idx].copyWith(isSeen: isSeen);
-        messages = updated;
+        messages = next;
       });
       unawaited(ChatLocalStore.instance.save(widget.conversationId, messages));
     }
@@ -1275,7 +1270,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
           .getMessages(widget.conversationId, myId: myId);
       final merged = await store.mergeAndSave(
         conversationId: widget.conversationId,
-        local: cached,
+        local: messages.isNotEmpty ? messages : cached,
         remote: remote,
         myId: myId,
       );
@@ -1399,12 +1394,21 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
         deliveredAt: sent.deliveredAt ?? DateTime.now(),
       );
       setState(() {
-        messages = [...messages.where((m) => m.id != optimistic.id), confirmed];
+        messages = reconcileSentMessage(
+          messages,
+          optimisticId: optimistic.id,
+          confirmed: confirmed,
+        );
         sending = false;
       });
       await ChatLocalStore.instance.save(widget.conversationId, messages);
     } catch (e) {
       if (!mounted) return;
+      final stillPending = messages.any((m) => m.id == optimistic.id);
+      if (!stillPending) {
+        setState(() => sending = false);
+        return;
+      }
       setState(() {
         messages = messages
             .map(
@@ -1753,10 +1757,11 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
   }
 
   /// One-time media: open with viewer-username watermark; after close, receiver
-  /// marks seen (server deletes file + soft-deletes message) and bubble vanishes.
+  /// marks seen (server deletes file + soft-deletes message) ONLY if the media
+  /// actually loaded/played so failed loads don't burn the one-time message.
   Future<void> _openMedia(ChatMessage m) async {
     if (m.isDeleted && !m.isMe) return;
-    final url = m.mediaUrl;
+    final url = resolveChatMediaUrl(m.mediaUrl) ?? m.mediaUrl;
     if (url == null || url.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -1771,6 +1776,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
     }
 
     final stampName = ref.read(viewerUsernameProvider);
+    var didView = false;
 
     if (!mounted) return;
     await showDialog<void>(
@@ -1782,11 +1788,12 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
         isVideo: m.isVideo,
         isLocal: _isLocalMedia(url),
         viewerUsername: stampName,
+        onViewed: () => didView = true,
       ),
     );
 
-    // Receiver only: vanish after close (one-time view)
-    if (!m.isMe && !m.id.startsWith('local-')) {
+    // Receiver only: vanish after close ONLY when media actually loaded/played.
+    if (didView && !m.isMe && !m.id.startsWith('local-')) {
       await _consumeOneTimeMedia(m);
     }
   }
@@ -2401,16 +2408,55 @@ class _OneTimeMediaDialog extends StatelessWidget {
     required this.url,
     required this.isVideo,
     required this.isLocal,
+    required this.onViewed,
     this.viewerUsername,
   });
 
   final String url;
   final bool isVideo;
   final bool isLocal;
+  final VoidCallback onViewed;
   final String? viewerUsername;
+
+  Widget _buildLoadError({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.all(28),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, color: Colors.white54, size: 52),
+          const SizedBox(height: 14),
+          Text(
+            title,
+            textAlign: TextAlign.center,
+            style: GoogleFonts.dmSans(
+              color: Colors.white,
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            subtitle,
+            textAlign: TextAlign.center,
+            style: GoogleFonts.dmSans(
+              color: Colors.white70,
+              fontSize: 13,
+              height: 1.4,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
+    final unreachable = !isLocal && isUnreachablePrivateMediaUrl(url);
     return Dialog(
       backgroundColor: Colors.black,
       insetPadding: const EdgeInsets.all(12),
@@ -2420,26 +2466,48 @@ class _OneTimeMediaDialog extends StatelessWidget {
             child: MediaUserIdWatermark(
               username: viewerUsername,
               child: Center(
-                child: isVideo
-                    ? _VideoOneTimeBody(url: url, isLocal: isLocal)
+                child: unreachable
+                    ? _buildLoadError(
+                        icon: Icons.cloud_off_rounded,
+                        title: isVideo
+                            ? 'Unable to play video'
+                            : 'Unable to load photo',
+                        subtitle:
+                            'The media server returned an unreachable address. Your one-time ${isVideo ? 'video' : 'photo'} was not deleted — please try again later.',
+                      )
+                    : isVideo
+                    ? _VideoOneTimeBody(
+                        url: url,
+                        isLocal: isLocal,
+                        onViewed: onViewed,
+                      )
                     : InteractiveViewer(
                         child: isLocal
                             ? Image.file(
                                 File(url),
                                 fit: BoxFit.contain,
-                                errorBuilder: (_, __, ___) => const Padding(
-                                  padding: EdgeInsets.all(24),
-                                  child: Icon(
-                                    Icons.broken_image,
-                                    color: Colors.white54,
-                                    size: 48,
-                                  ),
+                                frameBuilder: (ctx, child, frame, _) {
+                                  if (frame != null) onViewed();
+                                  return child;
+                                },
+                                errorBuilder: (_, _, _) => _buildLoadError(
+                                  icon: Icons.broken_image_outlined,
+                                  title: 'Unable to load photo',
+                                  subtitle:
+                                      'This local photo could not be opened.',
                                 ),
                               )
                             : CachedNetworkImage(
                                 imageUrl: url,
                                 fit: BoxFit.contain,
-                                placeholder: (_, __) => const SizedBox(
+                                imageBuilder: (ctx, provider) {
+                                  onViewed();
+                                  return Image(
+                                    image: provider,
+                                    fit: BoxFit.contain,
+                                  );
+                                },
+                                placeholder: (_, _) => const SizedBox(
                                   height: 240,
                                   child: Center(
                                     child: CircularProgressIndicator(
@@ -2447,13 +2515,11 @@ class _OneTimeMediaDialog extends StatelessWidget {
                                     ),
                                   ),
                                 ),
-                                errorWidget: (_, __, ___) => const Padding(
-                                  padding: EdgeInsets.all(24),
-                                  child: Icon(
-                                    Icons.broken_image,
-                                    color: Colors.white54,
-                                    size: 48,
-                                  ),
+                                errorWidget: (_, _, _) => _buildLoadError(
+                                  icon: Icons.broken_image_outlined,
+                                  title: 'Unable to load photo',
+                                  subtitle:
+                                      'Could not fetch this photo right now. It was not deleted — close and try again.',
                                 ),
                               ),
                       ),
@@ -2489,10 +2555,15 @@ class _OneTimeMediaDialog extends StatelessWidget {
 
 /// Video body: in-dialog preview with watermark; falls back to external open.
 class _VideoOneTimeBody extends StatelessWidget {
-  const _VideoOneTimeBody({required this.url, required this.isLocal});
+  const _VideoOneTimeBody({
+    required this.url,
+    required this.isLocal,
+    required this.onViewed,
+  });
 
   final String url;
   final bool isLocal;
+  final VoidCallback onViewed;
 
   @override
   Widget build(BuildContext context) {
@@ -2517,7 +2588,9 @@ class _VideoOneTimeBody extends StatelessWidget {
                 uri,
                 mode: LaunchMode.externalApplication,
               );
-              if (!ok && context.mounted) {
+              if (ok) {
+                onViewed();
+              } else if (context.mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(content: Text('Could not open video')),
                 );
