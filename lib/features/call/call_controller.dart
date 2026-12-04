@@ -647,9 +647,9 @@ class CallController extends StateNotifier<CallUiState> {
             phase: CallPhase.incoming,
             callId: data['call_id']?.toString(),
             peerId: data['caller_id']?.toString(),
-            peerName: data['caller_email']?.toString() ??
-                data['caller_name']?.toString() ??
-                'Incoming',
+            peerName: (data['caller_name']?.toString().trim().isNotEmpty ?? false)
+                ? data['caller_name'].toString().trim()
+                : 'Incoming',
             kind: ct.contains('VIDEO') ? CallKind.video : CallKind.voice,
             statusText:
                 'Incoming ${ct.contains('VIDEO') ? 'video' : 'voice'} call',
