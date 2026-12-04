@@ -6,6 +6,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../core/notifications/push_notification_service.dart';
 import '../../core/theme/spyce_colors.dart';
+import '../../widgets/spyce_toggle.dart';
 
 class NotificationSettingsPage extends ConsumerStatefulWidget {
   const NotificationSettingsPage({super.key});
@@ -244,7 +245,7 @@ class _NotificationSettingsPageState
     required bool value,
     required ValueChanged<bool> onChanged,
   }) {
-    return SwitchListTile(
+    return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       title: Text(
         title,
@@ -258,10 +259,12 @@ class _NotificationSettingsPageState
         subtitle,
         style: const TextStyle(color: SpyceColors.dark200, fontSize: 12),
       ),
-      value: value,
-      activeThumbColor: SpyceColors.flame,
-      activeTrackColor: SpyceColors.flame.withValues(alpha: 0.35),
-      onChanged: onChanged,
+      trailing: SpyceToggle(
+        value: value,
+        onChanged: onChanged,
+        activeColor: SpyceColors.flame,
+      ),
+      onTap: () => onChanged(!value),
     );
   }
 }
