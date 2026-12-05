@@ -976,7 +976,7 @@ class SocialRepository {
 
   /// Delete own confession: `DELETE /social/{id}/`
   Future<void> deleteConfession(String id) async {
-    await _api.delete<dynamic>('/social/$id/');
+    await _api.delete('/social/$id/');
   }
 
   /// Report a confession: `POST /social/{id}/report/`
