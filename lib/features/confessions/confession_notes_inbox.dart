@@ -4,6 +4,8 @@ import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../core/network/api_exception.dart';
+import '../../core/notifications/confession_notes_notifier.dart';
+import '../../core/storage/chat_local_store.dart';
 import '../../core/theme/spyce_colors.dart';
 import '../../data/models/user_models.dart';
 import '../../data/repositories/api_repositories.dart';
@@ -43,6 +45,7 @@ class _ConfessionNotesInboxPageState
         return bt.compareTo(at);
       });
       if (!mounted) return;
+      ref.read(confessionNotesWatcherProvider).syncCount(list.length);
       setState(() {
         items = list;
         loading = false;
@@ -63,9 +66,22 @@ class _ConfessionNotesInboxPageState
       final res =
           await ref.read(socialRepositoryProvider).acceptConfessionRequest(r.id);
       final convId = res['conversation_id']?.toString();
+      await ChatLocalStore.instance.saveConfessionNoteContext(
+        conversationId: convId,
+        noteText: r.message,
+        context: ConfessionReplyContext(
+          confessionId: r.confessionId,
+          confessionText: r.confessionText,
+          confessionCreatedAt: r.confessionCreatedAt ?? r.createdAt,
+          confessionExpiresAt: r.confessionExpiresAt,
+          bgTheme: r.confessionBgTheme,
+        ),
+      );
       if (!mounted) return;
+      final remaining = items.where((e) => e.id != r.id).toList();
+      ref.read(confessionNotesWatcherProvider).syncCount(remaining.length);
       setState(() {
-        items = items.where((e) => e.id != r.id).toList();
+        items = remaining;
         actingId = null;
       });
       if (convId != null && convId.isNotEmpty) {
@@ -98,8 +114,10 @@ class _ConfessionNotesInboxPageState
     try {
       await ref.read(socialRepositoryProvider).rejectConfessionRequest(r.id);
       if (!mounted) return;
+      final remaining = items.where((e) => e.id != r.id).toList();
+      ref.read(confessionNotesWatcherProvider).syncCount(remaining.length);
       setState(() {
-        items = items.where((e) => e.id != r.id).toList();
+        items = remaining;
         actingId = null;
       });
       ScaffoldMessenger.of(context).showSnackBar(
