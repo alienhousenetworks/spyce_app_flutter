@@ -123,7 +123,7 @@ class _MatchTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final date = match.matchedAt != null
-        ? DateFormat.MMMd().format(match.matchedAt!)
+        ? DateFormat.MMMd().format(match.matchedAt!.toLocal())
         : '';
     return Material(
       color: SpyceColors.dark800,
