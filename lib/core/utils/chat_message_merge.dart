@@ -38,6 +38,7 @@ ChatMessage mergeChatMessage(ChatMessage existing, ChatMessage incoming) {
     isDeleted: existing.isDeleted || incoming.isDeleted,
     localStatus: localStatus,
     replyTo: incoming.replyTo ?? existing.replyTo,
+    confessionReply: incoming.confessionReply ?? existing.confessionReply,
   );
 }
 
@@ -118,6 +119,8 @@ List<ChatMessage> upsertIncomingWsMessage(
         localStatus: ChatSendStatus.sent,
         deliveredAt: incoming.deliveredAt ?? updated[matchIdx].deliveredAt,
         replyTo: incoming.replyTo ?? updated[matchIdx].replyTo,
+        confessionReply:
+            incoming.confessionReply ?? updated[matchIdx].confessionReply,
       );
       return dedupeChatMessages(updated);
     }
