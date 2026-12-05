@@ -625,12 +625,13 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage> {
 
   String _formatWhatsAppTime(DateTime? dt) {
     if (dt == null) return '';
+    final local = dt.toLocal();
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
-    final date = DateTime(dt.year, dt.month, dt.day);
-    if (date == today) return DateFormat.jm().format(dt);
+    final date = DateTime(local.year, local.month, local.day);
+    if (date == today) return DateFormat.jm().format(local);
     if (today.difference(date).inDays == 1) return 'Yesterday';
-    return DateFormat.MMMd().format(dt);
+    return DateFormat.MMMd().format(local);
   }
 
   @override
