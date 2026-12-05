@@ -1976,6 +1976,7 @@ class ConfessionPost {
     this.commentCount = 0,
     this.repostCount = 0,
     this.createdAt,
+    this.expiresAt,
     this.hasRelated = false,
     this.distanceKm,
     this.gender,
@@ -1999,6 +2000,7 @@ class ConfessionPost {
   final int commentCount;
   final int repostCount;
   final DateTime? createdAt;
+  final DateTime? expiresAt;
   final bool hasRelated;
   final double? distanceKm;
   final String? gender;
@@ -2052,6 +2054,24 @@ class ConfessionPost {
     return parts.isEmpty ? 'Anonymous' : parts.join(' · ');
   }
 
+  static const Duration vanishAfter = Duration(hours: 24);
+
+  /// True once the confession has passed its server `expires_at` timestamp
+  /// or 24 hours from its creation time.
+  bool isExpiredAt(DateTime now) {
+    final nowUtc = now.toUtc();
+    if (expiresAt != null) {
+      return !nowUtc.isBefore(expiresAt!.toUtc());
+    }
+    final ts = (isRepost && original?.createdAt != null)
+        ? original!.createdAt
+        : createdAt;
+    if (ts == null) return false;
+    return nowUtc.difference(ts.toUtc()) >= vanishAfter;
+  }
+
+  bool get isExpired => isExpiredAt(DateTime.now());
+
   /// Body text preferred for display (nested original when present).
   String get displayText =>
       (isRepost && original != null && original!.text.isNotEmpty)
@@ -2062,6 +2082,10 @@ class ConfessionPost {
     DateTime? createdAt;
     final raw = json['created_at'];
     if (raw != null) createdAt = DateTime.tryParse(raw.toString());
+
+    DateTime? expiresAt;
+    final expRaw = json['expires_at'];
+    if (expRaw != null) expiresAt = DateTime.tryParse(expRaw.toString());
 
     final author =
         json['author_meta'] ?? json['anonymous_meta'] ?? json['user_meta'];
@@ -2126,6 +2150,7 @@ class ConfessionPost {
           0,
       repostCount: (json['repost_count'] as num?)?.toInt() ?? 0,
       createdAt: createdAt,
+      expiresAt: expiresAt,
       hasRelated: json['has_related'] == true || json['related'] == true,
       distanceKm: (json['distance_km'] as num?)?.toDouble(),
       gender: gender,
@@ -2165,6 +2190,7 @@ class ConfessionPost {
       commentCount: commentCount,
       repostCount: repostCount ?? this.repostCount,
       createdAt: createdAt,
+      expiresAt: expiresAt,
       hasRelated: hasRelated ?? this.hasRelated,
       distanceKm: distanceKm,
       gender: gender,
