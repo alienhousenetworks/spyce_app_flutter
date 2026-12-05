@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -33,11 +35,34 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
   double lat = 19.076;
   double lon = 72.877;
   int incomingNotes = 0;
+  Timer? _expiryTimer;
 
   @override
   void initState() {
     super.initState();
     _load();
+    _expiryTimer = Timer.periodic(
+      const Duration(minutes: 1),
+      (_) => _pruneExpired(),
+    );
+  }
+
+  @override
+  void dispose() {
+    _expiryTimer?.cancel();
+    super.dispose();
+  }
+
+  void _pruneExpired() {
+    if (!mounted) return;
+    final activeFeed = feed.where((p) => !p.isExpired).toList();
+    final activeMine = mine.where((p) => !p.isExpired).toList();
+    if (activeFeed.length != feed.length || activeMine.length != mine.length) {
+      setState(() {
+        feed = activeFeed;
+        mine = activeMine;
+      });
+    }
   }
 
   Future<void> _loadIncomingCount() async {
@@ -66,7 +91,8 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
       if (!mounted) return;
       final all = list;
       // One slot per root original (backend dedupes; client belt-and-suspenders)
-      final unique = _dedupeByRoot(all);
+      // Drop confessions past 24 hours / expires_at.
+      final unique = _dedupeByRoot(all).where((p) => !p.isExpired).toList();
       setState(() {
         mine = unique.where((p) => p.isAuthor).toList();
         // Never show own posts in the interactive public feed
@@ -943,7 +969,7 @@ class _FeedList extends StatelessWidget {
       itemBuilder: (context, i) {
         final p = posts[i];
         final when = p.createdAt != null
-            ? DateFormat.MMMd().add_jm().format(p.createdAt!)
+            ? DateFormat.MMMd().add_jm().format(p.createdAt!.toLocal())
             : '';
         final isRepost = p.isRepost;
         final original = p.original;
@@ -1107,7 +1133,7 @@ class _FeedList extends StatelessWidget {
                               else if (original?.createdAt != null)
                                 Text(
                                   DateFormat.MMMd().add_jm().format(
-                                    original!.createdAt!,
+                                    original!.createdAt!.toLocal(),
                                   ),
                                   style: TextStyle(
                                     color: theme.metaColor,
@@ -1261,7 +1287,7 @@ class _MyConfessionsList extends StatelessWidget {
         }
         final p = posts[i - 1];
         final when = p.createdAt != null
-            ? DateFormat.MMMd().add_jm().format(p.createdAt!)
+            ? DateFormat.MMMd().add_jm().format(p.createdAt!.toLocal())
             : '';
         final isRepost = p.isRepost;
 
