@@ -28,19 +28,44 @@ class _MoodPageState extends ConsumerState<MoodPage> {
   }
 
   Future<void> _load() async {
-    final list = await ref.read(optionsRepositoryProvider).moods();
+    final results = await Future.wait([
+      ref.read(optionsRepositoryProvider).moods().catchError((_) => <CatalogOption>[]),
+      ref
+          .read(profileRepositoryProvider)
+          .getMyProfile()
+          .catchError((_) => const UserProfile(id: 'me')),
+    ]);
     if (!mounted) return;
+    final list = results[0] as List<CatalogOption>;
+    final me = results[1] as UserProfile;
+    final resolvedMoods = list.isNotEmpty
+        ? list
+        : const [
+            CatalogOption(id: '1', name: 'Soft', emoji: '🌸'),
+            CatalogOption(id: '2', name: 'Chaotic', emoji: '⚡'),
+            CatalogOption(id: '3', name: 'Flirty', emoji: '😏'),
+            CatalogOption(id: '4', name: 'Deep', emoji: '🌊'),
+            CatalogOption(id: '5', name: 'Chill', emoji: '😌'),
+            CatalogOption(id: '6', name: 'Hot', emoji: '🔥'),
+          ];
+    final activeKeys = me.moods.map((s) => s.trim().toLowerCase()).toSet();
+    final preselected = <String>{};
+    for (final m in resolvedMoods) {
+      final nameLower = m.name.trim().toLowerCase();
+      final withEmoji = m.emoji != null
+          ? '${m.emoji} ${m.name}'.trim().toLowerCase()
+          : '';
+      if (activeKeys.contains(m.id.toLowerCase()) ||
+          activeKeys.contains(nameLower) ||
+          (withEmoji.isNotEmpty && activeKeys.contains(withEmoji))) {
+        preselected.add(m.id);
+      }
+    }
     setState(() {
-      moods = list.isNotEmpty
-          ? list
-          : const [
-              CatalogOption(id: '1', name: 'Soft', emoji: '🌸'),
-              CatalogOption(id: '2', name: 'Chaotic', emoji: '⚡'),
-              CatalogOption(id: '3', name: 'Flirty', emoji: '😏'),
-              CatalogOption(id: '4', name: 'Deep', emoji: '🌊'),
-              CatalogOption(id: '5', name: 'Chill', emoji: '😌'),
-              CatalogOption(id: '6', name: 'Hot', emoji: '🔥'),
-            ];
+      moods = resolvedMoods;
+      selected
+        ..clear()
+        ..addAll(preselected.take(3));
       loading = false;
     });
   }
@@ -57,9 +82,15 @@ class _MoodPageState extends ConsumerState<MoodPage> {
       await ref
           .read(profileRepositoryProvider)
           .setMoods(selected.take(3).toList());
-    } catch (_) {}
-    if (!mounted) return;
-    context.pop();
+      if (!mounted) return;
+      context.pop(true);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => saving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not save mood. Try again.')),
+      );
+    }
   }
 
   @override

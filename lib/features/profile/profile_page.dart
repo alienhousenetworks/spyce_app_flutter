@@ -452,6 +452,28 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
       },
     );
     if (ok == true && selected != null) {
+      final prev = profile;
+      final picked = options.where((o) => o.id == selected).firstOrNull;
+      if (prev != null && picked != null) {
+        setState(() {
+          if (field == 'intent') {
+            profile = prev.copyWith(
+              intentId: picked.id,
+              intentLabel: picked.name,
+            );
+          } else if (field == 'gender') {
+            profile = prev.copyWith(
+              genderId: picked.id,
+              genderLabel: picked.name,
+            );
+          } else if (field == 'sexuality') {
+            profile = prev.copyWith(
+              sexualityId: picked.id,
+              sexualityLabel: picked.name,
+            );
+          }
+        });
+      }
       await _patch({field: selected});
     }
   }
