@@ -129,7 +129,8 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
                 !p.isExpired &&
                 !p.isDeleted &&
                 !_deletedIds.contains(p.id) &&
-                !_deletedIds.contains(p.parentId ?? ''),
+                !_deletedIds.contains(p.parentId ?? '') &&
+                !_deletedIds.contains(p.original?.id ?? ''),
           )
           .toList();
       setState(() {
@@ -467,18 +468,47 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
       ),
     );
     if (confirmed != true) return;
-    try {
-      await ref.read(socialRepositoryProvider).deleteConfession(p.id);
+    Future<void> markDeletedLocally() async {
       await _rememberDeletedId(p.id);
+      if (p.parentId != null && p.parentId!.isNotEmpty) {
+        await _rememberDeletedId(p.parentId!);
+      }
+      if (p.original != null && p.original!.id.isNotEmpty) {
+        await _rememberDeletedId(p.original!.id);
+      }
       if (!mounted) return;
       setState(() {
-        mine = mine.where((x) => x.id != p.id && x.parentId != p.id).toList();
-        feed = feed.where((x) => x.id != p.id && x.parentId != p.id).toList();
+        mine = mine
+            .where(
+              (x) =>
+                  x.id != p.id &&
+                  x.parentId != p.id &&
+                  x.original?.id != p.id,
+            )
+            .toList();
+        feed = feed
+            .where(
+              (x) =>
+                  x.id != p.id &&
+                  x.parentId != p.id &&
+                  x.original?.id != p.id,
+            )
+            .toList();
       });
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(const SnackBar(content: Text('Confession deleted')));
+    }
+
+    try {
+      await ref.read(socialRepositoryProvider).deleteConfession(p.id);
+      await markDeletedLocally();
     } on ApiException catch (e) {
+      if (e.statusCode == 404) {
+        // Already deleted on the backend (stale feed cache returned it).
+        await markDeletedLocally();
+        return;
+      }
       if (!mounted) return;
       ScaffoldMessenger.of(
         context,
