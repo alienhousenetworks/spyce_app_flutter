@@ -404,13 +404,14 @@ class FeedProfile {
   /// Gallery page only for real uploads (admin pool is a single hero image).
   List<ProfileImage> get galleryImages => hasUserPhotos ? images : const [];
 
-  /// Prefer display name (`name` / first_name); username is a locked handle.
+  /// Always prefer username on profile cards, even when a display name is set.
+  /// Falls back to first name only if username is missing.
   String get displayName {
-    if (firstName != null && firstName!.trim().isNotEmpty) {
-      return firstName!.trim();
-    }
     if (username != null && username!.trim().isNotEmpty) {
       return username!.trim();
+    }
+    if (firstName != null && firstName!.trim().isNotEmpty) {
+      return firstName!.trim();
     }
     return 'Someone';
   }
@@ -559,6 +560,7 @@ class FeedProfile {
         : <String, dynamic>{};
     map['id'] = r['id'] ?? map['user_id'] ?? map['id'];
     map['user_id'] = r['id'] ?? map['user_id'] ?? map['id'];
+    map['username'] ??= r['username'];
     map['can_direct_message'] =
         r['can_direct_message'] ?? map['can_direct_message'];
     map['is_boosted'] = r['is_boosted'] ?? map['is_boosted'];
@@ -1359,6 +1361,140 @@ class ChatReplyPreview {
   }
 }
 
+class ConfessionReplyContext {
+  const ConfessionReplyContext({
+    required this.confessionId,
+    required this.confessionText,
+    this.confessionCreatedAt,
+    this.confessionExpiresAt,
+    this.bgTheme,
+    this.isDeleted = false,
+  });
+
+  final String confessionId;
+  final String confessionText;
+  final DateTime? confessionCreatedAt;
+  final DateTime? confessionExpiresAt;
+  final String? bgTheme;
+  final bool isDeleted;
+
+  static const Duration vanishAfter = Duration(hours: 24);
+
+  /// True once the referenced confession is deleted or past 24 hours.
+  bool isExpiredAt(DateTime now) {
+    if (isDeleted) return true;
+    final nowUtc = now.toUtc();
+    if (confessionExpiresAt != null) {
+      return !nowUtc.isBefore(confessionExpiresAt!.toUtc());
+    }
+    if (confessionCreatedAt != null) {
+      return nowUtc.difference(confessionCreatedAt!.toUtc()) >= vanishAfter;
+    }
+    return false;
+  }
+
+  bool get isExpired => isExpiredAt(DateTime.now());
+
+  Map<String, dynamic> toJson() => {
+    'confession_id': confessionId,
+    'confession_text': confessionText,
+    if (confessionCreatedAt != null)
+      'confession_created_at': confessionCreatedAt!.toUtc().toIso8601String(),
+    if (confessionExpiresAt != null)
+      'confession_expires_at': confessionExpiresAt!.toUtc().toIso8601String(),
+    if (bgTheme != null && bgTheme!.isNotEmpty) 'bg_theme': bgTheme,
+    'is_deleted': isDeleted,
+  };
+
+  static ConfessionReplyContext? tryFromJson(
+    Map<String, dynamic> json, {
+    Map<String, dynamic>? contentMap,
+  }) {
+    final nested =
+        (contentMap != null
+            ? (contentMap['confession_reply'] ??
+                  contentMap['confession'] ??
+                  contentMap['confession_context'])
+            : null) ??
+        json['confession_reply'] ??
+        json['confession'] ??
+        json['confession_context'];
+
+    if (nested is Map) {
+      final map = Map<String, dynamic>.from(nested);
+      final id = (map['confession_id'] ?? map['id'] ?? '').toString().trim();
+      final text = (map['confession_text'] ?? map['text'] ?? '')
+          .toString()
+          .trim();
+      final deleted =
+          map['is_deleted'] == true ||
+          map['deleted'] == true ||
+          map['is_expired'] == true ||
+          map['expired'] == true;
+      final createdAt = _tryParseDate(
+        map['confession_created_at'] ?? map['created_at'],
+      );
+      final expiresAt = _tryParseDate(
+        map['confession_expires_at'] ?? map['expires_at'],
+      );
+      final bgTheme = (map['bg_theme'] ?? map['theme'])?.toString();
+      if (id.isEmpty && text.isEmpty && !deleted) return null;
+      return ConfessionReplyContext(
+        confessionId: id,
+        confessionText: text,
+        confessionCreatedAt: createdAt,
+        confessionExpiresAt: expiresAt,
+        bgTheme: bgTheme,
+        isDeleted: deleted,
+      );
+    }
+
+    // Also support flat fields on content or top-level message JSON.
+    final src = contentMap ?? json;
+    final flatId =
+        (src['confession_id'] ?? json['confession_id'])?.toString().trim() ??
+        '';
+    final flatText =
+        (src['confession_text'] ?? json['confession_text'])
+            ?.toString()
+            .trim() ??
+        '';
+    final flatDeleted =
+        src['confession_deleted'] == true ||
+        src['confession_expired'] == true ||
+        json['confession_deleted'] == true ||
+        json['confession_expired'] == true;
+    final msgType = (json['message_type'] ?? '').toString().toLowerCase();
+    final isConfessionMsg =
+        msgType == 'confession_note' ||
+        msgType == 'confession_reply' ||
+        flatId.isNotEmpty ||
+        flatText.isNotEmpty ||
+        flatDeleted;
+    if (!isConfessionMsg) return null;
+
+    return ConfessionReplyContext(
+      confessionId: flatId,
+      confessionText: flatText,
+      confessionCreatedAt: _tryParseDate(
+        src['confession_created_at'] ?? json['confession_created_at'],
+      ),
+      confessionExpiresAt: _tryParseDate(
+        src['confession_expires_at'] ?? json['confession_expires_at'],
+      ),
+      bgTheme:
+          (src['confession_bg_theme'] ?? json['confession_bg_theme'])
+              ?.toString(),
+      isDeleted: flatDeleted,
+    );
+  }
+
+  static DateTime? _tryParseDate(dynamic raw) {
+    if (raw == null) return null;
+    return DateTime.tryParse(raw.toString());
+  }
+}
+
 class ChatMessage {
   const ChatMessage({
     required this.id,
@@ -1375,6 +1511,7 @@ class ChatMessage {
     this.isDeleted = false,
     this.localStatus = ChatSendStatus.sent,
     this.replyTo,
+    this.confessionReply,
   });
 
   final String id;
@@ -1397,6 +1534,9 @@ class ChatMessage {
 
   /// Optional quoted message metadata when replying to a specific message.
   final ChatReplyPreview? replyTo;
+
+  /// Optional confession metadata when this message originated as a confession note.
+  final ConfessionReplyContext? confessionReply;
 
   bool get isMedia =>
       messageType == 'image' ||
@@ -1492,12 +1632,19 @@ class ChatMessage {
         json['read_at'] != null ||
         (isMediaType && isDeleted && text != '[Message Expired]');
 
+    final contentMap = content is Map
+        ? Map<String, dynamic>.from(content)
+        : null;
     final rawReply =
-        (content is Map ? content['reply_to'] : null) ??
+        (contentMap != null ? contentMap['reply_to'] : null) ??
         json['reply_to'] ??
         json['reply_to_message'] ??
         json['replied_message'];
     final replyTo = ChatReplyPreview.tryFromJson(rawReply);
+    final confessionReply = ConfessionReplyContext.tryFromJson(
+      json,
+      contentMap: contentMap,
+    );
 
     return ChatMessage(
       id: (json['id'] ?? json['message_id'] ?? json['client_message_id'] ?? '')
@@ -1516,6 +1663,7 @@ class ChatMessage {
       isDeleted: isDeleted,
       localStatus: ChatSendStatus.sent,
       replyTo: replyTo,
+      confessionReply: confessionReply,
     );
   }
 
@@ -1530,6 +1678,7 @@ class ChatMessage {
     bool? isDeleted,
     String? messageType,
     ChatReplyPreview? replyTo,
+    ConfessionReplyContext? confessionReply,
   }) => ChatMessage(
     id: id ?? this.id,
     conversationId: conversationId,
@@ -1545,6 +1694,7 @@ class ChatMessage {
     isDeleted: isDeleted ?? this.isDeleted,
     localStatus: localStatus ?? this.localStatus,
     replyTo: replyTo ?? this.replyTo,
+    confessionReply: confessionReply ?? this.confessionReply,
   );
 }
 
@@ -1890,6 +2040,9 @@ class ConfessionNoteRequest {
     required this.status,
     this.createdAt,
     this.expiresAt,
+    this.confessionCreatedAt,
+    this.confessionExpiresAt,
+    this.confessionBgTheme,
   });
 
   final String id;
@@ -1900,6 +2053,9 @@ class ConfessionNoteRequest {
   final String status;
   final DateTime? createdAt;
   final DateTime? expiresAt;
+  final DateTime? confessionCreatedAt;
+  final DateTime? confessionExpiresAt;
+  final String? confessionBgTheme;
 
   bool get isPending => status == 'PENDING';
 
@@ -1933,15 +2089,32 @@ class ConfessionNoteRequest {
 
     String confessionId = '';
     String confessionText = (json['confession_text'] ?? '').toString();
+    DateTime? confessionCreatedAt;
+    DateTime? confessionExpiresAt;
+    String? confessionBgTheme;
     final conf = json['confession'];
     if (conf is Map) {
       confessionId = (conf['id'] ?? '').toString();
       final t = conf['text']?.toString();
       if (t != null && t.isNotEmpty) confessionText = t;
+      if (conf['created_at'] != null) {
+        confessionCreatedAt = DateTime.tryParse(conf['created_at'].toString());
+      }
+      if (conf['expires_at'] != null) {
+        confessionExpiresAt = DateTime.tryParse(conf['expires_at'].toString());
+      }
+      confessionBgTheme = (conf['bg_theme'] ?? conf['theme'])?.toString();
     } else {
       confessionId = (json['confession_id'] ?? json['confession'] ?? '')
           .toString();
     }
+    confessionCreatedAt ??= json['confession_created_at'] != null
+        ? DateTime.tryParse(json['confession_created_at'].toString())
+        : null;
+    confessionExpiresAt ??= json['confession_expires_at'] != null
+        ? DateTime.tryParse(json['confession_expires_at'].toString())
+        : null;
+    confessionBgTheme ??= json['confession_bg_theme']?.toString();
 
     final senderJson = json['sender_meta'] is Map
         ? Map<String, dynamic>.from(json['sender_meta'] as Map)
@@ -1961,6 +2134,9 @@ class ConfessionNoteRequest {
       status: (json['status'] ?? 'PENDING').toString().toUpperCase(),
       createdAt: createdAt,
       expiresAt: expiresAt,
+      confessionCreatedAt: confessionCreatedAt,
+      confessionExpiresAt: confessionExpiresAt,
+      confessionBgTheme: confessionBgTheme,
     );
   }
 }
