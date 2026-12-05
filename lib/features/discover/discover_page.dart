@@ -17,6 +17,7 @@ import '../../data/repositories/api_repositories.dart';
 import '../../shared/widgets/spyce_loaders.dart';
 import '../../shared/widgets/spyce_widgets.dart';
 import '../auth/auth_controller.dart';
+import '../chat/chat_page.dart';
 import '../premium/subscription_paywall.dart';
 import 'widgets/feed_profile_card.dart';
 
@@ -586,6 +587,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
       final status = res['status']?.toString() ?? '';
       final retryAfter = int.tryParse('${res['retry_after_seconds'] ?? ''}');
       if (status == 'match') {
+        ref.read(chatListRefreshProvider.notifier).state++;
         _showToast("It's a match! 💖");
       } else if (status == 'cooldown' || status == 'already_liked') {
         setState(() => _rememberLiked(p, retryAfterSeconds: retryAfter));
