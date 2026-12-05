@@ -2165,6 +2165,7 @@ class ConfessionPost {
     this.parentId,
     this.original,
     this.hasReposted = false,
+    this.isDeleted = false,
   });
 
   final String id;
@@ -2197,6 +2198,9 @@ class ConfessionPost {
 
   /// Viewer already reposted this root original.
   final bool hasReposted;
+
+  /// Soft-deleted or deactivated on the server.
+  final bool isDeleted;
 
   bool get isPoetry => (effectiveStylePreset).toUpperCase() == 'POETRY';
 
@@ -2339,6 +2343,7 @@ class ConfessionPost {
       parentId: parentId,
       original: original,
       hasReposted: json['has_reposted'] == true,
+      isDeleted: json['is_deleted'] == true || json['is_active'] == false,
     );
   }
 
@@ -2355,6 +2360,7 @@ class ConfessionPost {
     bool? hasReposted,
     String? stylePreset,
     String? bgTheme,
+    bool? isDeleted,
   }) {
     return ConfessionPost(
       id: id,
@@ -2379,6 +2385,7 @@ class ConfessionPost {
       parentId: parentId ?? this.parentId,
       original: original ?? this.original,
       hasReposted: hasReposted ?? this.hasReposted,
+      isDeleted: isDeleted ?? this.isDeleted,
     );
   }
 }
@@ -2784,6 +2791,12 @@ class UserProfile {
   }
 
   UserProfile copyWith({
+    String? genderId,
+    String? genderLabel,
+    String? sexualityId,
+    String? sexualityLabel,
+    String? intentId,
+    String? intentLabel,
     String? layoutId,
     String? bgId,
     String? bgVariantId,
@@ -2820,12 +2833,12 @@ class UserProfile {
       country: country ?? this.country,
       latitude: latitude ?? this.latitude,
       longitude: longitude ?? this.longitude,
-      genderId: genderId,
-      genderLabel: genderLabel,
-      sexualityId: sexualityId,
-      sexualityLabel: sexualityLabel,
-      intentId: intentId,
-      intentLabel: intentLabel,
+      genderId: genderId ?? this.genderId,
+      genderLabel: genderLabel ?? this.genderLabel,
+      sexualityId: sexualityId ?? this.sexualityId,
+      sexualityLabel: sexualityLabel ?? this.sexualityLabel,
+      intentId: intentId ?? this.intentId,
+      intentLabel: intentLabel ?? this.intentLabel,
       preferredGenderIds: preferredGenderIds,
       turnOnIds: turnOnIds,
       turnOnLabels: turnOnLabels,
