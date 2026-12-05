@@ -32,6 +32,9 @@ import '../call/call_controller.dart';
 import '../confessions/confession_themes.dart';
 import '../premium/subscription_paywall.dart';
 
+/// Increment to silently refresh the Chat tab (new matches + conversations).
+final chatListRefreshProvider = StateProvider<int>((ref) => 0);
+
 /// Chat tab: WhatsApp-style horizontal matches on top + conversation list.
 class ConversationsPage extends ConsumerStatefulWidget {
   const ConversationsPage({super.key});
@@ -40,7 +43,8 @@ class ConversationsPage extends ConsumerStatefulWidget {
   ConsumerState<ConversationsPage> createState() => _ConversationsPageState();
 }
 
-class _ConversationsPageState extends ConsumerState<ConversationsPage> {
+class _ConversationsPageState extends ConsumerState<ConversationsPage>
+    with WidgetsBindingObserver {
   List<ConversationItem> items = [];
   List<MatchItem> matches = [];
   List<IncomingLike> likes = [];
@@ -87,7 +91,21 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _load();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _load(silent: true);
+    }
   }
 
   Future<void> _load({bool silent = false}) async {
@@ -101,12 +119,16 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage> {
       ApiException? subError;
       final results = await Future.wait([
         chat.getConversations().catchError((Object e) {
+          debugPrint('[Chats] getConversations failed: $e');
           if (e is ApiException && e.isSubscriptionRequired) {
             subError = e;
           }
           return <ConversationItem>[];
         }),
-        match.getMatches().catchError((_) => <MatchItem>[]),
+        match.getMatches().catchError((Object e) {
+          debugPrint('[Chats] getMatches failed: $e');
+          return <MatchItem>[];
+        }),
         profile.getMyProfile().catchError((_) => const UserProfile(id: 'me')),
       ]);
 
@@ -129,7 +151,12 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage> {
       }
 
       var convos = results[0] as List<ConversationItem>;
-      final m = results[1] as List<MatchItem>;
+      final m = [...(results[1] as List<MatchItem>)]
+        ..sort((a, b) {
+          final at = a.matchedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+          final bt = b.matchedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+          return bt.compareTo(at);
+        });
       final me = results[2] as UserProfile;
 
       // Merge match photos into chats by user id (fast path)
@@ -637,6 +664,12 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<int>(chatListRefreshProvider, (prev, next) {
+      if (prev != next && mounted) {
+        _load(silent: true);
+      }
+    });
+
     if (_subscriptionRequired) {
       return SubscriptionPaywall(
         status: _paywallStatus,
@@ -645,16 +678,39 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage> {
       );
     }
 
-    // Active chats vs first-time matches (no messages exchanged yet)
+    // Active chats vs first-time matches (no messages exchanged yet).
+    // Also include conversations with no messages yet in case /matches/ lags.
     final chattedUserIds = <String>{
       for (final c in items)
         if (c.peerUserId != null && (c.lastMessage?.trim().isNotEmpty ?? false))
           c.peerUserId!,
     };
-    final newMatches = matches
+    final matchUserIds = <String>{
+      for (final m in matches)
+        if (m.userId != null && m.userId!.isNotEmpty) m.userId!,
+    };
+    final extraUnchatted = <MatchItem>[
+      for (final c in items)
+        if ((c.lastMessage?.trim().isEmpty ?? true) &&
+            c.peerUserId != null &&
+            c.peerUserId!.isNotEmpty &&
+            !matchUserIds.contains(c.peerUserId))
+          MatchItem(
+            id: c.id,
+            userId: c.peerUserId,
+            username: c.peerUsername,
+            firstName: c.peerName,
+            imageUrl: c.peerImage,
+            matchedAt: c.updatedAt,
+            conversationId: c.id,
+            isOnline: c.isOnline,
+          ),
+    ];
+    final allMatches = [...extraUnchatted, ...matches];
+    final newMatches = allMatches
         .where((m) => m.userId == null || !chattedUserIds.contains(m.userId))
         .toList();
-    final upcomingMatches = newMatches.isNotEmpty ? newMatches : matches;
+    final upcomingMatches = newMatches.isNotEmpty ? newMatches : allMatches;
     final hasUpcomingSection =
         !loading && (upcomingMatches.isNotEmpty || (canSeeLikes && likesCount > 0));
 
@@ -664,6 +720,12 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage> {
         SpycePageHeader(
           title: 'Chats',
           actions: [
+            SpyceHeaderButton(
+              icon: Icons.refresh_rounded,
+              tooltip: 'Refresh chats & matches',
+              onPressed: () => _load(silent: false),
+            ),
+            const SizedBox(width: 6),
             if (canSeeLikes)
               Padding(
                 padding: const EdgeInsets.only(right: 6),
