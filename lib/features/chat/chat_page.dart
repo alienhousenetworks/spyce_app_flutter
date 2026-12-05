@@ -1955,6 +1955,10 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
     }
 
     final stampName = ref.read(viewerUsernameProvider);
+    final token = await ref.read(tokenStorageProvider).getAccessToken();
+    final authHeaders = (token != null && token.isNotEmpty)
+        ? <String, String>{'Authorization': 'Bearer $token'}
+        : const <String, String>{};
     var didView = false;
 
     if (!mounted) return;
@@ -1966,6 +1970,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
         url: url,
         isVideo: m.isVideo,
         isLocal: _isLocalMedia(url),
+        authHeaders: authHeaders,
         viewerUsername: stampName,
         onViewed: () => didView = true,
       ),
@@ -2934,6 +2939,7 @@ class _OneTimeMediaDialog extends StatelessWidget {
     required this.isVideo,
     required this.isLocal,
     required this.onViewed,
+    this.authHeaders = const {},
     this.viewerUsername,
   });
 
@@ -2941,6 +2947,7 @@ class _OneTimeMediaDialog extends StatelessWidget {
   final bool isVideo;
   final bool isLocal;
   final VoidCallback onViewed;
+  final Map<String, String> authHeaders;
   final String? viewerUsername;
 
   Widget _buildLoadError({
@@ -3004,6 +3011,7 @@ class _OneTimeMediaDialog extends StatelessWidget {
                     ? _VideoOneTimeBody(
                         url: url,
                         isLocal: isLocal,
+                        authHeaders: authHeaders,
                         onViewed: onViewed,
                       )
                     : InteractiveViewer(
@@ -3024,6 +3032,7 @@ class _OneTimeMediaDialog extends StatelessWidget {
                               )
                             : CachedNetworkImage(
                                 imageUrl: url,
+                                httpHeaders: authHeaders,
                                 fit: BoxFit.contain,
                                 imageBuilder: (ctx, provider) {
                                   onViewed();
@@ -3084,11 +3093,13 @@ class _VideoOneTimeBody extends StatefulWidget {
     required this.url,
     required this.isLocal,
     required this.onViewed,
+    this.authHeaders = const {},
   });
 
   final String url;
   final bool isLocal;
   final VoidCallback onViewed;
+  final Map<String, String> authHeaders;
 
   @override
   State<_VideoOneTimeBody> createState() => _VideoOneTimeBodyState();
@@ -3109,7 +3120,10 @@ class _VideoOneTimeBodyState extends State<_VideoOneTimeBody> {
     try {
       final ctrl = widget.isLocal
           ? VideoPlayerController.file(File(widget.url))
-          : VideoPlayerController.networkUrl(Uri.parse(widget.url));
+          : VideoPlayerController.networkUrl(
+              Uri.parse(widget.url),
+              httpHeaders: widget.authHeaders,
+            );
       _controller = ctrl;
       await ctrl.initialize();
       await ctrl.setLooping(true);
