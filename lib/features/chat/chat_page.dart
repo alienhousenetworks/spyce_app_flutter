@@ -12,7 +12,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:permission_handler/permission_handler.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'package:video_player/video_player.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../../core/config/env.dart';
@@ -3078,8 +3078,8 @@ class _OneTimeMediaDialog extends StatelessWidget {
   }
 }
 
-/// Video body: in-dialog preview with watermark; falls back to external open.
-class _VideoOneTimeBody extends StatelessWidget {
+/// In-app video player inside the one-time dialog (never leaves the app).
+class _VideoOneTimeBody extends StatefulWidget {
   const _VideoOneTimeBody({
     required this.url,
     required this.isLocal,
@@ -3091,41 +3091,136 @@ class _VideoOneTimeBody extends StatelessWidget {
   final VoidCallback onViewed;
 
   @override
+  State<_VideoOneTimeBody> createState() => _VideoOneTimeBodyState();
+}
+
+class _VideoOneTimeBodyState extends State<_VideoOneTimeBody> {
+  VideoPlayerController? _controller;
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _initPlayer();
+  }
+
+  Future<void> _initPlayer() async {
+    try {
+      final ctrl = widget.isLocal
+          ? VideoPlayerController.file(File(widget.url))
+          : VideoPlayerController.networkUrl(Uri.parse(widget.url));
+      _controller = ctrl;
+      await ctrl.initialize();
+      await ctrl.setLooping(true);
+      await ctrl.play();
+      widget.onViewed();
+      if (mounted) {
+        setState(() => _loading = false);
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _error = 'Unable to play video. Please try again.';
+        });
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller?.dispose();
+    super.dispose();
+  }
+
+  void _togglePlay() {
+    final c = _controller;
+    if (c == null || !c.value.isInitialized) return;
+    setState(() {
+      if (c.value.isPlaying) {
+        c.pause();
+      } else {
+        c.play();
+      }
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.all(24),
+    if (_loading) {
+      return const SizedBox(
+        height: 240,
+        child: Center(
+          child: CircularProgressIndicator(color: SpyceColors.pink),
+        ),
+      );
+    }
+    final ctrl = _controller;
+    if (_error != null || ctrl == null || !ctrl.value.isInitialized) {
+      return Padding(
+        padding: const EdgeInsets.all(28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.videocam_off_outlined, color: Colors.white54, size: 52),
+            const SizedBox(height: 14),
+            Text(
+              'Unable to play video',
+              textAlign: TextAlign.center,
+              style: GoogleFonts.dmSans(
+                color: Colors.white,
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              _error ?? 'Could not load video.',
+              textAlign: TextAlign.center,
+              style: GoogleFonts.dmSans(color: Colors.white70, fontSize: 13),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return GestureDetector(
+      onTap: _togglePlay,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(Icons.videocam_rounded, color: Colors.white, size: 64),
-          const SizedBox(height: 16),
-          Text(
-            'Video is watermarked with your username.\nIt will vanish after you close this screen.',
-            textAlign: TextAlign.center,
-            style: GoogleFonts.dmSans(color: Colors.white70, height: 1.4),
+          Flexible(
+            child: AspectRatio(
+              aspectRatio: ctrl.value.aspectRatio > 0 ? ctrl.value.aspectRatio : 16 / 9,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  VideoPlayer(ctrl),
+                  if (!ctrl.value.isPlaying)
+                    Container(
+                      decoration: const BoxDecoration(
+                        color: Colors.black54,
+                        shape: BoxShape.circle,
+                      ),
+                      padding: const EdgeInsets.all(12),
+                      child: const Icon(
+                        Icons.play_arrow_rounded,
+                        color: Colors.white,
+                        size: 40,
+                      ),
+                    ),
+                ],
+              ),
+            ),
           ),
-          const SizedBox(height: 20),
-          FilledButton.icon(
-            onPressed: () async {
-              final uri = isLocal ? Uri.file(url) : Uri.tryParse(url);
-              if (uri == null) return;
-              final ok = await launchUrl(
-                uri,
-                mode: LaunchMode.externalApplication,
-              );
-              if (ok) {
-                onViewed();
-              } else if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Could not open video')),
-                );
-              }
-            },
-            icon: const Icon(Icons.play_arrow_rounded),
-            label: const Text('Play video'),
-            style: FilledButton.styleFrom(
-              backgroundColor: SpyceColors.pink,
-              foregroundColor: Colors.white,
+          VideoProgressIndicator(
+            ctrl,
+            allowScrubbing: true,
+            colors: const VideoProgressColors(
+              playedColor: SpyceColors.pink,
+              bufferedColor: Colors.white30,
+              backgroundColor: Colors.white12,
             ),
           ),
         ],
