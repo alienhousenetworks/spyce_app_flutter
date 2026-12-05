@@ -734,12 +734,16 @@ class ChatRepository {
     String conversationId,
     String text, {
     String? myId,
+    ChatReplyPreview? replyTo,
   }) async {
     final data = await _api.post<dynamic>(
       '/messages/',
       data: {
         'conversation': conversationId,
-        'content': {'text': text},
+        'content': {
+          'text': text,
+          if (replyTo != null) 'reply_to': replyTo.toJson(),
+        },
         'message_type': 'text',
       },
     );

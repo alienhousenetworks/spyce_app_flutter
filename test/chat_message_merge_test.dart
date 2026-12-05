@@ -258,5 +258,45 @@ void main() {
       }, myId: 'me');
       expect(expired.isSeen, isFalse);
     });
+
+    test('parses and preserves replyTo metadata across WS/HTTP merge', () {
+      final parsed = ChatMessage.fromJson({
+        'id': 'srv-reply-1',
+        'conversation': 'conv-1',
+        'sender_id': 'me',
+        'message_type': 'text',
+        'content': {
+          'text': 'See you at 7!',
+          'reply_to': {
+            'id': 'srv-orig-1',
+            'sender_id': 'peer',
+            'sender_name': '@varad_22',
+            'text': 'Are we meeting tonight?',
+            'message_type': 'text',
+          },
+        },
+      }, myId: 'me');
+
+      expect(parsed.replyTo, isNotNull);
+      expect(parsed.replyTo!.messageId, 'srv-orig-1');
+      expect(parsed.replyTo!.senderName, '@varad_22');
+      expect(parsed.replyTo!.previewText, 'Are we meeting tonight?');
+
+      // WS echo missing reply_to preserves optimistic replyTo when merged
+      final optimistic = ChatMessage(
+        id: 'local-100',
+        conversationId: 'conv-1',
+        senderId: 'me',
+        text: 'See you at 7!',
+        isMe: true,
+        localStatus: ChatSendStatus.sending,
+        replyTo: parsed.replyTo,
+      );
+      final wsWithoutReply = msg(id: 'srv-reply-1', text: 'See you at 7!');
+      final merged = upsertIncomingWsMessage([optimistic], wsWithoutReply);
+      expect(merged.single.id, 'srv-reply-1');
+      expect(merged.single.replyTo?.messageId, 'srv-orig-1');
+      expect(merged.single.replyTo?.previewText, 'Are we meeting tonight?');
+    });
   });
 }

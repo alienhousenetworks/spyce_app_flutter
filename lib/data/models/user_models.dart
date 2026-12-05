@@ -1289,6 +1289,76 @@ class ConversationItem {
   }
 }
 
+class ChatReplyPreview {
+  const ChatReplyPreview({
+    required this.messageId,
+    required this.text,
+    this.senderId,
+    this.senderName,
+    this.messageType = 'text',
+  });
+
+  final String messageId;
+  final String text;
+  final String? senderId;
+  final String? senderName;
+  final String messageType;
+
+  String get previewText {
+    final mt = messageType.toLowerCase();
+    if (mt.contains('video')) return '🎥 Video';
+    if (mt.contains('image') || mt.contains('view_once')) return '📷 Photo';
+    if (mt == 'audio') return '🎵 Audio';
+    final t = text.trim();
+    return t.isNotEmpty ? t : 'Message';
+  }
+
+  Map<String, dynamic> toJson() => {
+    'id': messageId,
+    'text': text,
+    'message_type': messageType,
+    if (senderId != null && senderId!.isNotEmpty) 'sender_id': senderId,
+    if (senderName != null && senderName!.isNotEmpty) 'sender_name': senderName,
+  };
+
+  static ChatReplyPreview? tryFromJson(dynamic raw) {
+    if (raw == null) return null;
+    if (raw is String) {
+      final id = raw.trim();
+      if (id.isEmpty) return null;
+      return ChatReplyPreview(messageId: id, text: '');
+    }
+    if (raw is! Map) return null;
+    final map = Map<String, dynamic>.from(raw);
+    final id = (map['id'] ?? map['message_id'] ?? '').toString().trim();
+    final content = map['content'];
+    String text = (map['text'] ?? '').toString();
+    if (text.isEmpty && content is Map) {
+      text = (content['text'] ?? '').toString();
+    } else if (text.isEmpty && content is String) {
+      text = content;
+    }
+    final mt = (map['message_type'] ?? 'text').toString().toLowerCase();
+    if (id.isEmpty && text.trim().isEmpty && mt == 'text') return null;
+    final sender = map['sender'];
+    final senderId =
+        (sender is Map ? sender['id'] : map['sender_id'] ?? sender)?.toString();
+    final senderName =
+        (map['sender_name'] ??
+                (sender is Map
+                    ? (sender['username'] ?? sender['first_name'] ?? sender['name'])
+                    : null))
+            ?.toString();
+    return ChatReplyPreview(
+      messageId: id,
+      text: text,
+      senderId: senderId,
+      senderName: senderName,
+      messageType: mt,
+    );
+  }
+}
+
 class ChatMessage {
   const ChatMessage({
     required this.id,
@@ -1304,6 +1374,7 @@ class ChatMessage {
     this.deliveredAt,
     this.isDeleted = false,
     this.localStatus = ChatSendStatus.sent,
+    this.replyTo,
   });
 
   final String id;
@@ -1323,6 +1394,9 @@ class ChatMessage {
 
   /// Client-side send pipeline for optimistic UI (sending → sent).
   final ChatSendStatus localStatus;
+
+  /// Optional quoted message metadata when replying to a specific message.
+  final ChatReplyPreview? replyTo;
 
   bool get isMedia =>
       messageType == 'image' ||
@@ -1418,6 +1492,13 @@ class ChatMessage {
         json['read_at'] != null ||
         (isMediaType && isDeleted && text != '[Message Expired]');
 
+    final rawReply =
+        (content is Map ? content['reply_to'] : null) ??
+        json['reply_to'] ??
+        json['reply_to_message'] ??
+        json['replied_message'];
+    final replyTo = ChatReplyPreview.tryFromJson(rawReply);
+
     return ChatMessage(
       id: (json['id'] ?? json['message_id'] ?? json['client_message_id'] ?? '')
           .toString(),
@@ -1434,6 +1515,7 @@ class ChatMessage {
       deliveredAt: deliveredAt,
       isDeleted: isDeleted,
       localStatus: ChatSendStatus.sent,
+      replyTo: replyTo,
     );
   }
 
@@ -1447,6 +1529,7 @@ class ChatMessage {
     String? id,
     bool? isDeleted,
     String? messageType,
+    ChatReplyPreview? replyTo,
   }) => ChatMessage(
     id: id ?? this.id,
     conversationId: conversationId,
@@ -1461,6 +1544,7 @@ class ChatMessage {
     deliveredAt: deliveredAt ?? this.deliveredAt,
     isDeleted: isDeleted ?? this.isDeleted,
     localStatus: localStatus ?? this.localStatus,
+    replyTo: replyTo ?? this.replyTo,
   );
 }
 

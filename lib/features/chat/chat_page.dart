@@ -5,6 +5,7 @@ import 'dart:ui';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -1090,12 +1091,17 @@ class ChatThreadPage extends ConsumerStatefulWidget {
 
 class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
   final _textCtrl = TextEditingController();
+  final _inputFocus = FocusNode();
   final _scrollCtrl = ScrollController();
   final _picker = ImagePicker();
   List<ChatMessage> messages = [];
   bool loading = true;
   bool sending = false;
   bool uploadingMedia = false;
+  ChatMessage? _replyingTo;
+  String? _highlightedMessageId;
+  Timer? _highlightTimer;
+  final Map<String, GlobalKey> _messageKeys = {};
   final Set<String> _markedSeen = {};
   late bool _isOnline;
   String? _lastSeen;
@@ -1237,6 +1243,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
   @override
   void dispose() {
     _disposed = true;
+    _highlightTimer?.cancel();
     _wsHeartbeat?.cancel();
     _wsReconnect?.cancel();
     _wsSub?.cancel();
@@ -1245,6 +1252,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
     } catch (_) {}
     _ws = null;
     _textCtrl.dispose();
+    _inputFocus.dispose();
     _scrollCtrl.dispose();
     super.dispose();
   }
@@ -1362,10 +1370,102 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
     });
   }
 
+  GlobalKey _keyForMessage(String id) {
+    return _messageKeys.putIfAbsent(id, () => GlobalKey());
+  }
+
+  void _startReply(ChatMessage m) {
+    if (m.id.isEmpty) return;
+    setState(() => _replyingTo = m);
+    _inputFocus.requestFocus();
+  }
+
+  void _cancelReply() {
+    if (_replyingTo == null) return;
+    setState(() => _replyingTo = null);
+  }
+
+  ChatReplyPreview _replyPreviewFromMessage(ChatMessage m) {
+    final senderName = m.isMe
+        ? (ref.read(viewerUsernameProvider) ?? 'You')
+        : (widget.title ?? 'Match');
+    final preview = m.isMedia
+        ? (m.isVideo ? '🎥 Video' : '📷 Photo')
+        : m.text;
+    return ChatReplyPreview(
+      messageId: m.id,
+      senderId: m.senderId,
+      senderName: senderName,
+      text: preview,
+      messageType: m.messageType,
+    );
+  }
+
+  String _resolveReplySender(ChatReplyPreview reply, String? myId) {
+    if (myId != null &&
+        myId.isNotEmpty &&
+        reply.senderId != null &&
+        reply.senderId == myId) {
+      return 'You';
+    }
+    final name = reply.senderName?.trim();
+    if (name != null && name.isNotEmpty) return name;
+    final match = _findMessageById(reply.messageId);
+    if (match != null) {
+      return match.isMe ? 'You' : (widget.title ?? 'Match');
+    }
+    return widget.title ?? 'Match';
+  }
+
+  String _resolveReplyText(ChatReplyPreview reply) {
+    if (reply.text.trim().isNotEmpty || reply.messageType != 'text') {
+      return reply.previewText;
+    }
+    final match = _findMessageById(reply.messageId);
+    if (match != null) {
+      return match.isMedia
+          ? (match.isVideo ? '🎥 Video' : '📷 Photo')
+          : match.text;
+    }
+    return reply.previewText;
+  }
+
+  ChatMessage? _findMessageById(String id) {
+    if (id.isEmpty) return null;
+    for (final m in messages) {
+      if (m.id == id) return m;
+    }
+    return null;
+  }
+
+  void _jumpToMessage(String messageId) {
+    if (messageId.isEmpty) return;
+    final key = _messageKeys[messageId];
+    final ctx = key?.currentContext;
+    if (ctx != null) {
+      Scrollable.ensureVisible(
+        ctx,
+        duration: const Duration(milliseconds: 280),
+        curve: Curves.easeOut,
+        alignment: 0.35,
+      );
+    }
+    _highlightTimer?.cancel();
+    setState(() => _highlightedMessageId = messageId);
+    _highlightTimer = Timer(const Duration(milliseconds: 1200), () {
+      if (mounted && _highlightedMessageId == messageId) {
+        setState(() => _highlightedMessageId = null);
+      }
+    });
+  }
+
   Future<void> _send() async {
     final text = _textCtrl.text.trim();
     if (text.isEmpty || sending) return;
     final myId = ref.read(authControllerProvider).user?.id ?? 'me';
+    final replyPreview = _replyingTo != null
+        ? _replyPreviewFromMessage(_replyingTo!)
+        : null;
     final optimistic = ChatMessage(
       id: 'local-${DateTime.now().millisecondsSinceEpoch}',
       conversationId: widget.conversationId,
@@ -1374,10 +1474,12 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
       createdAt: DateTime.now(),
       isMe: true,
       localStatus: ChatSendStatus.sending,
+      replyTo: replyPreview,
     );
     setState(() {
       messages = [...messages, optimistic];
       sending = true;
+      _replyingTo = null;
       _textCtrl.clear();
     });
     _jumpBottom();
@@ -1386,12 +1488,18 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
     try {
       final sent = await ref
           .read(chatRepositoryProvider)
-          .sendMessage(widget.conversationId, text, myId: myId);
+          .sendMessage(
+            widget.conversationId,
+            text,
+            myId: myId,
+            replyTo: replyPreview,
+          );
       if (!mounted) return;
       final confirmed = sent.copyWith(
         isMe: true,
         localStatus: ChatSendStatus.sent,
         deliveredAt: sent.deliveredAt ?? DateTime.now(),
+        replyTo: sent.replyTo ?? replyPreview,
       );
       setState(() {
         messages = reconcileSentMessage(
@@ -2175,65 +2283,104 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
                     itemCount: messages.length,
                     itemBuilder: (context, i) {
                       final m = messages[i];
-                      return _MessageBubble(
-                        message: m,
-                        onOpenMedia: () => _openMedia(m),
+                      final myId = ref.read(authControllerProvider).user?.id;
+                      final reply = m.replyTo;
+                      return _SwipeToReply(
+                        key: _keyForMessage(m.id),
+                        onReply: () => _startReply(m),
+                        child: _MessageBubble(
+                          message: m,
+                          highlighted: _highlightedMessageId == m.id,
+                          replySenderName: reply != null
+                              ? _resolveReplySender(reply, myId)
+                              : null,
+                          replyText: reply != null
+                              ? _resolveReplyText(reply)
+                              : null,
+                          onTapReply: reply != null
+                              ? () => _jumpToMessage(reply.messageId)
+                              : null,
+                          onOpenMedia: () => _openMedia(m),
+                        ),
                       );
                     },
                   ),
           ),
           SafeArea(
             top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(8, 8, 8, 12),
-              child: Row(
-                children: [
-                  IconButton(
-                    tooltip: 'Send photo or video',
-                    onPressed: (sending || uploadingMedia)
-                        ? null
-                        : _pickAndSendMedia,
-                    icon: uploadingMedia
-                        ? const SizedBox(
-                            width: 22,
-                            height: 22,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: SpyceColors.pinkSoft,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                AnimatedSize(
+                  duration: const Duration(milliseconds: 160),
+                  curve: Curves.easeOut,
+                  child: _replyingTo == null
+                      ? const SizedBox.shrink()
+                      : _ReplyPreviewBar(
+                          senderName: _replyingTo!.isMe
+                              ? 'You'
+                              : (widget.title ?? 'Match'),
+                          previewText: _replyingTo!.isMedia
+                              ? (_replyingTo!.isVideo
+                                    ? '🎥 Video'
+                                    : '📷 Photo')
+                              : _replyingTo!.text,
+                          onCancel: _cancelReply,
+                        ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 8, 8, 12),
+                  child: Row(
+                    children: [
+                      IconButton(
+                        tooltip: 'Send photo or video',
+                        onPressed: (sending || uploadingMedia)
+                            ? null
+                            : _pickAndSendMedia,
+                        icon: uploadingMedia
+                            ? const SizedBox(
+                                width: 22,
+                                height: 22,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: SpyceColors.pinkSoft,
+                                ),
+                              )
+                            : const Icon(
+                                Icons.attach_file_rounded,
+                                color: SpyceColors.pinkSoft,
+                              ),
+                      ),
+                      Expanded(
+                        child: TextField(
+                          controller: _textCtrl,
+                          focusNode: _inputFocus,
+                          style: const TextStyle(color: SpyceColors.white),
+                          minLines: 1,
+                          maxLines: 4,
+                          decoration: const InputDecoration(
+                            hintText: 'Message…',
+                            contentPadding: EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 12,
                             ),
-                          )
-                        : const Icon(
-                            Icons.attach_file_rounded,
-                            color: SpyceColors.pinkSoft,
                           ),
-                  ),
-                  Expanded(
-                    child: TextField(
-                      controller: _textCtrl,
-                      style: const TextStyle(color: SpyceColors.white),
-                      minLines: 1,
-                      maxLines: 4,
-                      decoration: const InputDecoration(
-                        hintText: 'Message…',
-                        contentPadding: EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 12,
+                          onSubmitted: (_) => _send(),
                         ),
                       ),
-                      onSubmitted: (_) => _send(),
-                    ),
+                      const SizedBox(width: 4),
+                      IconButton.filled(
+                        onPressed: (sending || uploadingMedia) ? null : _send,
+                        style: IconButton.styleFrom(
+                          backgroundColor: SpyceColors.pink,
+                          foregroundColor: SpyceColors.white,
+                        ),
+                        icon: const Icon(Icons.send_rounded),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 4),
-                  IconButton.filled(
-                    onPressed: (sending || uploadingMedia) ? null : _send,
-                    style: IconButton.styleFrom(
-                      backgroundColor: SpyceColors.pink,
-                      foregroundColor: SpyceColors.white,
-                    ),
-                    icon: const Icon(Icons.send_rounded),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ],
@@ -2242,13 +2389,221 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
   }
 }
 
-/// Bubble with media support + WhatsApp-style delivery ticks.
+/// WhatsApp-style swipe-right gesture wrapper that drags a bubble right,
+/// reveals a reply icon, triggers haptic feedback past threshold, and snaps back.
+class _SwipeToReply extends StatefulWidget {
+  const _SwipeToReply({
+    super.key,
+    required this.onReply,
+    required this.child,
+  });
+
+  final VoidCallback onReply;
+  final Widget child;
+
+  @override
+  State<_SwipeToReply> createState() => _SwipeToReplyState();
+}
+
+class _SwipeToReplyState extends State<_SwipeToReply>
+    with SingleTickerProviderStateMixin {
+  static const double _triggerDx = 48.0;
+  static const double _maxDx = 72.0;
+
+  double _dx = 0;
+  bool _triggered = false;
+  late final AnimationController _snapCtrl;
+  Animation<double>? _snapAnim;
+
+  @override
+  void initState() {
+    super.initState();
+    _snapCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 180),
+    )..addListener(() {
+        if (_snapAnim != null) {
+          setState(() => _dx = _snapAnim!.value);
+        }
+      });
+  }
+
+  @override
+  void dispose() {
+    _snapCtrl.dispose();
+    super.dispose();
+  }
+
+  void _onDragUpdate(DragUpdateDetails details) {
+    if (_snapCtrl.isAnimating) _snapCtrl.stop();
+    final next = (_dx + details.delta.dx).clamp(0.0, _maxDx);
+    if (next == _dx) return;
+    if (!_triggered && next >= _triggerDx) {
+      _triggered = true;
+      HapticFeedback.mediumImpact();
+    }
+    setState(() => _dx = next);
+  }
+
+  void _snapBack({required bool fireReply}) {
+    final shouldReply = fireReply && _triggered;
+    _triggered = false;
+    final start = _dx;
+    if (start > 0) {
+      _snapAnim = Tween<double>(
+        begin: start,
+        end: 0,
+      ).animate(CurvedAnimation(parent: _snapCtrl, curve: Curves.easeOutCubic));
+      _snapCtrl.forward(from: 0);
+    }
+    if (shouldReply) {
+      widget.onReply();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final progress = (_dx / _triggerDx).clamp(0.0, 1.0);
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onHorizontalDragUpdate: _onDragUpdate,
+      onHorizontalDragEnd: (_) => _snapBack(fireReply: true),
+      onHorizontalDragCancel: () => _snapBack(fireReply: false),
+      child: Stack(
+        alignment: Alignment.centerLeft,
+        children: [
+          if (_dx > 4)
+            Positioned(
+              left: 4,
+              child: Opacity(
+                opacity: progress,
+                child: Transform.scale(
+                  scale: 0.65 + (0.35 * progress),
+                  child: Container(
+                    width: 32,
+                    height: 32,
+                    decoration: BoxDecoration(
+                      color: progress >= 1.0
+                          ? SpyceColors.flame.withValues(alpha: 0.22)
+                          : SpyceColors.dark700,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      Icons.reply_rounded,
+                      size: 18,
+                      color: progress >= 1.0
+                          ? SpyceColors.flame
+                          : SpyceColors.white,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          Transform.translate(
+            offset: Offset(_dx, 0),
+            child: widget.child,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// WhatsApp-style reply banner shown above the chat input bar.
+class _ReplyPreviewBar extends StatelessWidget {
+  const _ReplyPreviewBar({
+    required this.senderName,
+    required this.previewText,
+    required this.onCancel,
+  });
+
+  final String senderName;
+  final String previewText;
+  final VoidCallback onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+      padding: const EdgeInsets.fromLTRB(10, 8, 6, 8),
+      decoration: BoxDecoration(
+        color: SpyceColors.dark800,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: SpyceColors.dark600),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 3.5,
+            height: 36,
+            decoration: BoxDecoration(
+              color: SpyceColors.flame,
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  senderName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.dmSans(
+                    color: SpyceColors.flameSoft,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  previewText,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.dmSans(
+                    color: SpyceColors.dark100,
+                    fontSize: 12.5,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            onPressed: onCancel,
+            tooltip: 'Cancel reply',
+            visualDensity: VisualDensity.compact,
+            icon: const Icon(
+              Icons.close_rounded,
+              size: 18,
+              color: SpyceColors.dark100,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Bubble with media support, quoted reply preview, + WhatsApp-style ticks.
 /// Media never shows a thumbnail — only a distinct photo/video icon.
 class _MessageBubble extends StatelessWidget {
-  const _MessageBubble({required this.message, required this.onOpenMedia});
+  const _MessageBubble({
+    required this.message,
+    required this.onOpenMedia,
+    this.highlighted = false,
+    this.replySenderName,
+    this.replyText,
+    this.onTapReply,
+  });
 
   final ChatMessage message;
   final VoidCallback onOpenMedia;
+  final bool highlighted;
+  final String? replySenderName;
+  final String? replyText;
+  final VoidCallback? onTapReply;
 
   @override
   Widget build(BuildContext context) {
@@ -2258,54 +2613,148 @@ class _MessageBubble extends StatelessWidget {
         : '';
     final maxW = MediaQuery.of(context).size.width * 0.75;
     final isMediaIcon = m.isMedia && !m.isDeleted;
+    final hasReply =
+        m.replyTo != null && (replyText?.trim().isNotEmpty ?? false);
 
-    return Align(
-      alignment: m.isMe ? Alignment.centerRight : Alignment.centerLeft,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 10),
-        constraints: BoxConstraints(maxWidth: maxW),
-        child: Column(
-          crossAxisAlignment: m.isMe
-              ? CrossAxisAlignment.end
-              : CrossAxisAlignment.start,
-          children: [
-            Container(
-              padding: isMediaIcon
-                  ? const EdgeInsets.symmetric(horizontal: 12, vertical: 10)
-                  : const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: BoxDecoration(
-                color: m.isMe ? SpyceColors.pink : SpyceColors.dark700,
-                borderRadius: BorderRadius.only(
-                  topLeft: const Radius.circular(16),
-                  topRight: const Radius.circular(16),
-                  bottomLeft: Radius.circular(m.isMe ? 16 : 4),
-                  bottomRight: Radius.circular(m.isMe ? 4 : 16),
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 260),
+      curve: Curves.easeOut,
+      padding: highlighted
+          ? const EdgeInsets.symmetric(horizontal: 6, vertical: 4)
+          : EdgeInsets.zero,
+      decoration: BoxDecoration(
+        color: highlighted
+            ? SpyceColors.flame.withValues(alpha: 0.16)
+            : Colors.transparent,
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Align(
+        alignment: m.isMe ? Alignment.centerRight : Alignment.centerLeft,
+        child: Container(
+          margin: const EdgeInsets.only(bottom: 10),
+          constraints: BoxConstraints(maxWidth: maxW),
+          child: Column(
+            crossAxisAlignment: m.isMe
+                ? CrossAxisAlignment.end
+                : CrossAxisAlignment.start,
+            children: [
+              Container(
+                padding: isMediaIcon
+                    ? const EdgeInsets.symmetric(horizontal: 12, vertical: 10)
+                    : const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: BoxDecoration(
+                  color: m.isMe ? SpyceColors.pink : SpyceColors.dark700,
+                  borderRadius: BorderRadius.only(
+                    topLeft: const Radius.circular(16),
+                    topRight: const Radius.circular(16),
+                    bottomLeft: Radius.circular(m.isMe ? 16 : 4),
+                    bottomRight: Radius.circular(m.isMe ? 4 : 16),
+                  ),
                 ),
-              ),
-              child: _buildBody(context),
-            ),
-            if (time.isNotEmpty || m.isMe)
-              Padding(
-                padding: const EdgeInsets.only(top: 3, left: 4, right: 4),
-                child: Row(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (time.isNotEmpty)
-                      Text(
-                        time,
-                        style: const TextStyle(
-                          color: SpyceColors.dark200,
-                          fontSize: 10,
+                    if (hasReply) ...[
+                      GestureDetector(
+                        onTap: onTapReply,
+                        child: Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(10),
+                            child: ColoredBox(
+                              color: Colors.black.withValues(
+                                alpha: m.isMe ? 0.22 : 0.30,
+                              ),
+                              child: IntrinsicHeight(
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    Container(
+                                      width: 3.5,
+                                      color: m.isMe
+                                          ? Colors.white.withValues(alpha: 0.85)
+                                          : SpyceColors.flameSoft,
+                                    ),
+                                    Flexible(
+                                      child: Padding(
+                                        padding: const EdgeInsets.fromLTRB(
+                                          8,
+                                          6,
+                                          10,
+                                          6,
+                                        ),
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Text(
+                                              replySenderName ?? 'Message',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: GoogleFonts.dmSans(
+                                                color: m.isMe
+                                                    ? Colors.white
+                                                    : SpyceColors.flameSoft,
+                                                fontSize: 11.5,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              replyText!,
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: GoogleFonts.dmSans(
+                                                color: Colors.white.withValues(
+                                                  alpha: 0.8,
+                                                ),
+                                                fontSize: 12,
+                                                height: 1.25,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
                         ),
                       ),
-                    if (m.isMe) ...[
-                      const SizedBox(width: 4),
-                      _DeliveryTicks(status: m.deliveryStatus),
                     ],
+                    _buildBody(context),
                   ],
                 ),
               ),
-          ],
+              if (time.isNotEmpty || m.isMe)
+                Padding(
+                  padding: const EdgeInsets.only(top: 3, left: 4, right: 4),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (time.isNotEmpty)
+                        Text(
+                          time,
+                          style: const TextStyle(
+                            color: SpyceColors.dark200,
+                            fontSize: 10,
+                          ),
+                        ),
+                      if (m.isMe) ...[
+                        const SizedBox(width: 4),
+                        _DeliveryTicks(status: m.deliveryStatus),
+                      ],
+                    ],
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );

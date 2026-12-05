@@ -144,9 +144,11 @@ class ChatLocalStore {
         'content': {
           'text': m.text,
           if (m.mediaUrl != null) 'url': m.mediaUrl,
+          if (m.replyTo != null) 'reply_to': m.replyTo!.toJson(),
         },
         'message_type': m.messageType,
         if (m.mediaUrl != null) 'media_url': m.mediaUrl,
+        if (m.replyTo != null) 'reply_to': m.replyTo!.toJson(),
         if (m.createdAt != null) 'created_at': m.createdAt!.toIso8601String(),
         'is_me': m.isMe,
         if (m.clientMessageId != null) 'client_message_id': m.clientMessageId,
