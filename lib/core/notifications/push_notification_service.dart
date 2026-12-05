@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/repositories/api_repositories.dart';
+import '../../features/chat/chat_page.dart';
 import '../config/firebase_options.dart';
 import 'confession_notes_notifier.dart';
 import 'incoming_call_kit.dart';
@@ -150,6 +151,8 @@ class PushNotificationService {
             .read(confessionNotesWatcherProvider)
             .refresh(notifyIfIncreased: false),
       );
+    } else if (payload.type == 'NEW_MATCH' || payload.type == 'NEW_MESSAGE') {
+      _ref.read(chatListRefreshProvider.notifier).state++;
     }
     // Android does not auto-display FCM while the app is open.
     await LocalPush.show(
