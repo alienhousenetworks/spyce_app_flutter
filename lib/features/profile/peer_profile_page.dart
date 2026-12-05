@@ -15,6 +15,7 @@ import '../../shared/widgets/media_user_id_watermark.dart';
 import '../../shared/widgets/spyce_widgets.dart';
 import '../../shared/widgets/turn_on_stickers.dart';
 import '../auth/auth_controller.dart';
+import '../chat/chat_page.dart';
 import '../discover/widgets/feed_profile_card.dart';
 
 /// Full public profile from chat avatar — same details as Discover feed card.
@@ -102,6 +103,9 @@ class _PeerProfilePageState extends ConsumerState<PeerProfilePage> {
           res['is_match'] == true ||
           res['matched'] == true ||
           res['match'] != null;
+      if (isMatch) {
+        ref.read(chatListRefreshProvider.notifier).state++;
+      }
       setState(() {
         liked = true;
         liking = false;
