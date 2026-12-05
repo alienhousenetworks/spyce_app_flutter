@@ -3,7 +3,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/notifications/confession_notes_notifier.dart';
 import '../../core/notifications/push_notification_service.dart';
 import '../../core/theme/spyce_colors.dart';
 import '../../widgets/spyce_toggle.dart';
@@ -29,6 +31,25 @@ class _NotificationSettingsPageState
   void initState() {
     super.initState();
     _checkPermissionStatus();
+    _loadAlertPrefs();
+  }
+
+  Future<void> _loadAlertPrefs() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final confessionAlerts = prefs.getBool(kConfessionAlertsPrefKey) ?? true;
+      if (mounted) {
+        setState(() => _confessionAlerts = confessionAlerts);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _setConfessionAlerts(bool enabled) async {
+    setState(() => _confessionAlerts = enabled);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(kConfessionAlertsPrefKey, enabled);
+    } catch (_) {}
   }
 
   Future<void> _checkPermissionStatus() async {
@@ -211,10 +232,11 @@ class _NotificationSettingsPageState
                 ),
                 const Divider(height: 1, indent: 16, endIndent: 16),
                 _switchTile(
-                  title: 'Confessions & Social',
-                  subtitle: 'Replies, mood tags, and nearby confession updates',
+                  title: 'Confessions & Notes',
+                  subtitle:
+                      'Incoming confession note requests, replies, and updates',
                   value: _confessionAlerts,
-                  onChanged: (v) => setState(() => _confessionAlerts = v),
+                  onChanged: _setConfessionAlerts,
                 ),
               ],
             ),
