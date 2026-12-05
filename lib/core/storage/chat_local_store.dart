@@ -20,6 +20,7 @@ class ChatLocalStore {
 
   static const _prefix = 'chat_msgs_v1_';
   static const _vanishKey = 'chat_vanish_mode';
+  static const _confessionNotesKey = 'chat_confession_notes_v1';
 
   Future<SharedPreferences> get _prefs => SharedPreferences.getInstance();
 
@@ -58,7 +59,10 @@ class ChatLocalStore {
         }
         out.add(m);
       }
-      final deduped = dedupeChatMessages(out);
+      final deduped = await attachConfessionContexts(
+        conversationId,
+        dedupeChatMessages(out),
+      );
       deduped.sort((a, b) {
         final aT = a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
         final bT = b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
@@ -113,7 +117,10 @@ class ChatLocalStore {
         byId.remove(m.clientMessageId);
       }
     }
-    final merged = byId.values.toList()
+    final merged = await attachConfessionContexts(
+      conversationId,
+      byId.values.toList(),
+    )
       ..sort((a, b) {
         final aT = a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
         final bT = b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
@@ -121,6 +128,103 @@ class ChatLocalStore {
       });
     await save(conversationId, merged);
     return load(conversationId, myId: myId);
+  }
+
+  /// Remember which confession a note replied to so the Instagram-style banner
+  /// appears in chat immediately even if the server message payload omits it.
+  Future<void> saveConfessionNoteContext({
+    String? conversationId,
+    required String noteText,
+    required ConfessionReplyContext context,
+  }) async {
+    final normalized = noteText.trim();
+    if (normalized.isEmpty) return;
+    final p = await _prefs;
+    final list = _readNoteContextList(p);
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final cutoffMs = nowMs - const Duration(days: 7).inMilliseconds;
+    list.removeWhere((e) {
+      final savedAt = (e['saved_at_ms'] as num?)?.toInt() ?? 0;
+      if (savedAt < cutoffMs) return true;
+      final sameConv =
+          (e['conversation_id']?.toString() ?? '') == (conversationId ?? '');
+      final sameText = (e['note_text']?.toString() ?? '') == normalized;
+      return sameConv && sameText;
+    });
+    list.add({
+      if (conversationId != null && conversationId.isNotEmpty)
+        'conversation_id': conversationId,
+      'note_text': normalized,
+      'saved_at_ms': nowMs,
+      'context': context.toJson(),
+    });
+    await p.setString(_confessionNotesKey, jsonEncode(list));
+  }
+
+  /// Attach any locally remembered [ConfessionReplyContext] onto matching
+  /// messages that didn't already carry confession metadata from the server.
+  Future<List<ChatMessage>> attachConfessionContexts(
+    String conversationId,
+    List<ChatMessage> messages,
+  ) async {
+    if (messages.isEmpty) return messages;
+    final p = await _prefs;
+    final list = _readNoteContextList(p);
+    if (list.isEmpty) return messages;
+
+    var changed = false;
+    final out = <ChatMessage>[];
+    for (final m in messages) {
+      if (m.confessionReply != null || m.text.trim().isEmpty) {
+        out.add(m);
+        continue;
+      }
+      final norm = m.text.trim();
+      Map<String, dynamic>? matched;
+      for (final entry in list.reversed) {
+        if ((entry['note_text']?.toString() ?? '') != norm) continue;
+        final conv = entry['conversation_id']?.toString() ?? '';
+        if (conv.isNotEmpty && conv == conversationId) {
+          matched = entry;
+          break;
+        }
+        if (conv.isEmpty && m.isMe) {
+          matched = entry;
+          entry['conversation_id'] = conversationId;
+          changed = true;
+          break;
+        }
+      }
+      if (matched != null && matched['context'] is Map) {
+        final ctx = ConfessionReplyContext.tryFromJson({
+          'confession_reply': matched['context'],
+        });
+        if (ctx != null) {
+          out.add(m.copyWith(confessionReply: ctx));
+          continue;
+        }
+      }
+      out.add(m);
+    }
+    if (changed) {
+      await p.setString(_confessionNotesKey, jsonEncode(list));
+    }
+    return out;
+  }
+
+  List<Map<String, dynamic>> _readNoteContextList(SharedPreferences p) {
+    final raw = p.getString(_confessionNotesKey);
+    if (raw == null || raw.isEmpty) return [];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return [];
+      return decoded
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+    } catch (_) {
+      return [];
+    }
   }
 
   Future<void> append(String conversationId, ChatMessage message) async {
@@ -145,10 +249,14 @@ class ChatLocalStore {
           'text': m.text,
           if (m.mediaUrl != null) 'url': m.mediaUrl,
           if (m.replyTo != null) 'reply_to': m.replyTo!.toJson(),
+          if (m.confessionReply != null)
+            'confession_reply': m.confessionReply!.toJson(),
         },
         'message_type': m.messageType,
         if (m.mediaUrl != null) 'media_url': m.mediaUrl,
         if (m.replyTo != null) 'reply_to': m.replyTo!.toJson(),
+        if (m.confessionReply != null)
+          'confession_reply': m.confessionReply!.toJson(),
         if (m.createdAt != null) 'created_at': m.createdAt!.toIso8601String(),
         'is_me': m.isMe,
         if (m.clientMessageId != null) 'client_message_id': m.clientMessageId,
