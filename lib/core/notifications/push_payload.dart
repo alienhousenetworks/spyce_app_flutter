@@ -26,11 +26,21 @@ class PushPayload {
 
   bool get isIncomingCall => type == 'INCOMING_CALL';
 
+  bool get isConfessionNote =>
+      type == 'CONFESSION_NOTE' ||
+      type == 'CONFESSION_REQUEST' ||
+      type == 'CONFESSION_CHAT_REQUEST' ||
+      type == 'CONFESSION_NOTE_REQUEST' ||
+      type == 'NEW_CONFESSION_NOTE' ||
+      type == 'NOTE_REQUEST' ||
+      type == 'CHAT_REQUEST';
+
   bool get isVideo => (callType ?? '').toUpperCase().contains('VIDEO');
 
   String get title {
     final v = (raw['title'] ?? '').trim();
     if (v.isNotEmpty) return v;
+    if (isConfessionNote) return 'New Confession Note';
     return switch (type) {
       'NEW_MATCH' => 'New Match!',
       'NEW_LIKE' || 'LIKE' || 'INCOMING_LIKE' => 'New Like!',
@@ -44,6 +54,7 @@ class PushPayload {
   String get body {
     final v = (raw['body'] ?? '').trim();
     if (v.isNotEmpty) return v;
+    if (isConfessionNote) return 'Someone sent a note on your confession';
     return switch (type) {
       'NEW_MATCH' => peerName == null
           ? 'You have a new match'
@@ -83,6 +94,9 @@ class PushPayload {
     if (route != null && route!.startsWith('/')) return route!;
     if (conversationId != null && conversationId!.isNotEmpty) {
       return '/app/chat/$conversationId';
+    }
+    if (isConfessionNote) {
+      return '/app/confessions/notes';
     }
     if (type == 'NEW_MATCH' ||
         type == 'NEW_MESSAGE' ||
