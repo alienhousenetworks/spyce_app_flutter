@@ -8,6 +8,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/location/location_bootstrap.dart';
+import '../../core/notifications/confession_notes_notifier.dart';
 import '../../core/presence/presence_service.dart';
 import '../../core/theme/spyce_colors.dart';
 import '../../data/repositories/api_repositories.dart';
@@ -41,6 +42,8 @@ class _AppShellState extends ConsumerState<AppShell> {
       }
       // Keep call signaling open so incoming rings reach this device
       ref.read(callControllerProvider.notifier).startListening();
+      // Watch incoming confession note requests for badge & local notification
+      ref.read(confessionNotesWatcherProvider).start();
     });
   }
 
@@ -144,6 +147,7 @@ class _AppShellState extends ConsumerState<AppShell> {
     });
 
     final i = widget.navigationShell.currentIndex;
+    final confessionNotesCount = ref.watch(incomingConfessionNotesCountProvider);
 
     return Scaffold(
       body: widget.navigationShell,
@@ -190,6 +194,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                           activeIcon: Icons.nightlight_round,
                           label: 'Confess',
                           selected: i == 1,
+                          badgeCount: confessionNotesCount,
                           onTap: () => _onTap(1),
                         ),
                         _NavItem(
@@ -228,6 +233,7 @@ class _NavItem extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
+    this.badgeCount = 0,
   });
 
   final IconData? icon;
@@ -236,6 +242,7 @@ class _NavItem extends StatelessWidget {
   final String label;
   final bool selected;
   final VoidCallback onTap;
+  final int badgeCount;
 
   static const _greyscale = ColorFilter.matrix(<double>[
     0.2126,
@@ -295,7 +302,45 @@ class _NavItem extends StatelessWidget {
               AnimatedScale(
                 scale: selected ? 1.08 : 1,
                 duration: const Duration(milliseconds: 220),
-                child: _glyph(color),
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    _glyph(color),
+                    if (badgeCount > 0)
+                      Positioned(
+                        right: -8,
+                        top: -5,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 1,
+                          ),
+                          constraints: const BoxConstraints(
+                            minWidth: 16,
+                            minHeight: 15,
+                          ),
+                          decoration: BoxDecoration(
+                            color: SpyceColors.flame,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: SpyceColors.dark900,
+                              width: 1.5,
+                            ),
+                          ),
+                          child: Text(
+                            badgeCount > 99 ? '99+' : '$badgeCount',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: SpyceColors.white,
+                              fontSize: 9,
+                              fontWeight: FontWeight.w800,
+                              height: 1.1,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
               ),
               const SizedBox(height: 3),
               Text(
