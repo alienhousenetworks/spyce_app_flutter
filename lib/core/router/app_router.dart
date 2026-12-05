@@ -7,6 +7,7 @@ import '../../data/repositories/api_repositories.dart';
 import '../../features/auth/auth_controller.dart';
 import '../../features/auth/auth_page.dart';
 import '../../features/chat/chat_page.dart';
+import '../../features/confessions/confession_notes_inbox.dart';
 import '../../features/confessions/confessions_page.dart';
 import '../../features/discover/discover_page.dart';
 import '../../features/mood/mood_page.dart';
@@ -84,6 +85,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               GoRoute(
                 path: '/app/confessions',
                 builder: (c, s) => const ConfessionsPage(),
+                routes: [
+                  GoRoute(
+                    path: 'notes',
+                    parentNavigatorKey: _rootKey,
+                    builder: (c, s) => const ConfessionNotesInboxPage(),
+                  ),
+                ],
               ),
             ],
           ),
