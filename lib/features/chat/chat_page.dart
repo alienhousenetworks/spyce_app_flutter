@@ -29,6 +29,7 @@ import '../../shared/widgets/spyce_loaders.dart';
 import '../../shared/widgets/spyce_widgets.dart';
 import '../auth/auth_controller.dart';
 import '../call/call_controller.dart';
+import '../confessions/confession_themes.dart';
 import '../premium/subscription_paywall.dart';
 
 /// Chat tab: WhatsApp-style horizontal matches on top + conversation list.
@@ -1102,6 +1103,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
   ChatMessage? _replyingTo;
   String? _highlightedMessageId;
   Timer? _highlightTimer;
+  Timer? _confessionExpiryTimer;
   final Map<String, GlobalKey> _messageKeys = {};
   final Set<String> _markedSeen = {};
   late bool _isOnline;
@@ -1120,6 +1122,11 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
     _load();
     _refreshPeerPresence();
     _connectChatWs();
+    _confessionExpiryTimer = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (mounted && messages.any((m) => m.confessionReply != null)) {
+        setState(() {});
+      }
+    });
   }
 
   Future<void> _connectChatWs() async {
@@ -1245,6 +1252,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
   void dispose() {
     _disposed = true;
     _highlightTimer?.cancel();
+    _confessionExpiryTimer?.cancel();
     _wsHeartbeat?.cancel();
     _wsReconnect?.cancel();
     _wsSub?.cancel();
@@ -2639,6 +2647,11 @@ class _MessageBubble extends StatelessWidget {
                 ? CrossAxisAlignment.end
                 : CrossAxisAlignment.start,
             children: [
+              if (m.confessionReply != null)
+                _ConfessionReplyBanner(
+                  reply: m.confessionReply!,
+                  isMe: m.isMe,
+                ),
               Container(
                 padding: isMediaIcon
                     ? const EdgeInsets.symmetric(horizontal: 12, vertical: 10)
@@ -3051,6 +3064,153 @@ class _VideoOneTimeBody extends StatelessWidget {
             style: FilledButton.styleFrom(
               backgroundColor: SpyceColors.pink,
               foregroundColor: Colors.white,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Instagram-story-style banner above a confession note message in chat:
+/// - While active (< 24h): shows "Replied to your/their confession" + a compact
+///   themed confession preview card with a vertical connector bar.
+/// - After 24h (expired/deleted): hides the preview card and shows only
+///   "Replied to a confession".
+class _ConfessionReplyBanner extends StatelessWidget {
+  const _ConfessionReplyBanner({required this.reply, required this.isMe});
+
+  final ConfessionReplyContext reply;
+  final bool isMe;
+
+  @override
+  Widget build(BuildContext context) {
+    final showCard = !reply.isExpired && reply.confessionText.trim().isNotEmpty;
+    final align = isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start;
+
+    if (!showCard) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 4, left: 2, right: 2),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.nightlight_outlined,
+              size: 12,
+              color: SpyceColors.dark100.withValues(alpha: 0.85),
+            ),
+            const SizedBox(width: 4),
+            Text(
+              'Replied to a confession',
+              style: GoogleFonts.dmSans(
+                color: SpyceColors.dark100,
+                fontSize: 11.5,
+                fontStyle: FontStyle.italic,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final theme = ConfessionThemeConfig.fromId(reply.bgTheme);
+    final label = isMe
+        ? 'Replied to their confession'
+        : 'Replied to your confession';
+    final bar = Container(
+      width: 3,
+      decoration: BoxDecoration(
+        color: SpyceColors.flameSoft.withValues(alpha: 0.75),
+        borderRadius: BorderRadius.circular(2),
+      ),
+    );
+    final card = ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 210),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          gradient: theme.gradient,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: theme.borderColor.withValues(alpha: 0.9),
+            width: 0.9,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.nightlight_round,
+                  size: 11,
+                  color: theme.accentColor,
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  'Confession',
+                  style: GoogleFonts.syne(
+                    color: theme.accentColor,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              reply.confessionText,
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              style: GoogleFonts.dmSans(
+                color: theme.textColor,
+                fontSize: 12.5,
+                height: 1.35,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Column(
+        crossAxisAlignment: align,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(bottom: 5, left: 2, right: 2),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.nightlight_round,
+                  size: 11.5,
+                  color: SpyceColors.flameSoft,
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  label,
+                  style: GoogleFonts.dmSans(
+                    color: SpyceColors.dark100,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          IntrinsicHeight(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: isMe
+                  ? [card, const SizedBox(width: 8), bar]
+                  : [bar, const SizedBox(width: 8), card],
             ),
           ),
         ],
