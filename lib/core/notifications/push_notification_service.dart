@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
@@ -6,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/repositories/api_repositories.dart';
 import '../config/firebase_options.dart';
+import 'confession_notes_notifier.dart';
 import 'incoming_call_kit.dart';
 import 'local_push.dart';
 import 'push_payload.dart';
@@ -140,6 +143,13 @@ class PushNotificationService {
       }
       await PushBridge.dispatch?.call(payload);
       return;
+    }
+    if (payload.isConfessionNote) {
+      unawaited(
+        _ref
+            .read(confessionNotesWatcherProvider)
+            .refresh(notifyIfIncreased: false),
+      );
     }
     // Android does not auto-display FCM while the app is open.
     await LocalPush.show(
