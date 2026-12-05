@@ -6,6 +6,8 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/network/api_exception.dart';
+import '../../core/notifications/confession_notes_notifier.dart';
+import '../../core/storage/chat_local_store.dart';
 import '../../core/theme/spyce_colors.dart';
 import '../../data/models/user_models.dart';
 import '../../data/repositories/api_repositories.dart';
@@ -70,6 +72,7 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
       final n = await ref
           .read(socialRepositoryProvider)
           .countConfessionRequests();
+      ref.read(confessionNotesWatcherProvider).syncCount(n);
       if (mounted) setState(() => incomingNotes = n);
     } catch (_) {}
   }
@@ -531,9 +534,21 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
     );
     if (ok == true) {
       try {
-        await ref
+        final noteText = ctrl.text.trim();
+        final res = await ref
             .read(socialRepositoryProvider)
-            .chatRequest(p.id, ctrl.text.trim());
+            .chatRequest(p.id, noteText);
+        await ChatLocalStore.instance.saveConfessionNoteContext(
+          conversationId: res['conversation_id']?.toString(),
+          noteText: noteText,
+          context: ConfessionReplyContext(
+            confessionId: p.id,
+            confessionText: p.displayText,
+            confessionCreatedAt: p.createdAt,
+            confessionExpiresAt: p.expiresAt,
+            bgTheme: p.effectiveBgTheme,
+          ),
+        );
         setState(() {
           feed = feed
               .map(
@@ -882,7 +897,8 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
                               color: SpyceColors.teal,
                               size: 22,
                             ),
-                            if (incomingNotes > 0)
+                            if (ref.watch(incomingConfessionNotesCountProvider) > 0 ||
+                                incomingNotes > 0)
                               Positioned(
                                 right: 4,
                                 top: 4,
@@ -899,16 +915,24 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
                                       width: 1.5,
                                     ),
                                   ),
-                                  child: Text(
-                                    incomingNotes > 99
-                                        ? '99+'
-                                        : '$incomingNotes',
-                                    style: const TextStyle(
-                                      color: SpyceColors.white,
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.w800,
-                                      height: 1.2,
-                                    ),
+                                  child: Builder(
+                                    builder: (_) {
+                                      final count = ref.watch(
+                                        incomingConfessionNotesCountProvider,
+                                      );
+                                      final shown = count > 0
+                                          ? count
+                                          : incomingNotes;
+                                      return Text(
+                                        shown > 99 ? '99+' : '$shown',
+                                        style: const TextStyle(
+                                          color: SpyceColors.white,
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w800,
+                                          height: 1.2,
+                                        ),
+                                      );
+                                    },
                                   ),
                                 ),
                               ),
