@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/network/api_exception.dart';
 import '../../core/notifications/confession_notes_notifier.dart';
@@ -13,6 +14,7 @@ import '../../data/models/user_models.dart';
 import '../../data/repositories/api_repositories.dart';
 import '../../shared/widgets/spyce_loaders.dart';
 import '../../shared/widgets/spyce_widgets.dart';
+import '../chat/chat_page.dart';
 import 'confession_compose_sheet.dart';
 import 'confession_formatter.dart';
 import 'confession_notes_inbox.dart';
@@ -30,6 +32,8 @@ class ConfessionsPage extends ConsumerStatefulWidget {
 }
 
 class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
+  static const _deletedIdsPrefsKey = 'deleted_confession_ids_v1';
+
   List<ConfessionPost> feed = [];
   List<ConfessionPost> mine = [];
   bool loading = true;
@@ -38,6 +42,7 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
   double lon = 72.877;
   int incomingNotes = 0;
   Timer? _expiryTimer;
+  Set<String> _deletedIds = {};
 
   @override
   void initState() {
@@ -84,8 +89,31 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
     if (mounted) await _loadIncomingCount();
   }
 
+  Future<void> _loadDeletedIds() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getStringList(_deletedIdsPrefsKey) ?? const [];
+      _deletedIds = saved.where((e) => e.isNotEmpty).toSet();
+    } catch (_) {}
+  }
+
+  Future<void> _rememberDeletedId(String id) async {
+    if (id.isEmpty) return;
+    _deletedIds.add(id);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      // Keep the most recent 100 deleted IDs so stale server feed caches never revive them.
+      final list = _deletedIds.toList();
+      final trimmed = list.length > 100
+          ? list.sublist(list.length - 100)
+          : list;
+      await prefs.setStringList(_deletedIdsPrefsKey, trimmed);
+    } catch (_) {}
+  }
+
   Future<void> _load() async {
     setState(() => loading = true);
+    await _loadDeletedIds();
     _loadIncomingCount();
     try {
       final list = await ref
@@ -94,8 +122,16 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
       if (!mounted) return;
       final all = list;
       // One slot per root original (backend dedupes; client belt-and-suspenders)
-      // Drop confessions past 24 hours / expires_at.
-      final unique = _dedupeByRoot(all).where((p) => !p.isExpired).toList();
+      // Drop confessions past 24 hours / expires_at or deleted locally/remotely.
+      final unique = _dedupeByRoot(all)
+          .where(
+            (p) =>
+                !p.isExpired &&
+                !p.isDeleted &&
+                !_deletedIds.contains(p.id) &&
+                !_deletedIds.contains(p.parentId ?? ''),
+          )
+          .toList();
       setState(() {
         mine = unique.where((p) => p.isAuthor).toList();
         // Never show own posts in the interactive public feed
@@ -433,10 +469,11 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
     if (confirmed != true) return;
     try {
       await ref.read(socialRepositoryProvider).deleteConfession(p.id);
+      await _rememberDeletedId(p.id);
       if (!mounted) return;
       setState(() {
-        mine = mine.where((x) => x.id != p.id).toList();
-        feed = feed.where((x) => x.id != p.id).toList();
+        mine = mine.where((x) => x.id != p.id && x.parentId != p.id).toList();
+        feed = feed.where((x) => x.id != p.id && x.parentId != p.id).toList();
       });
       ScaffoldMessenger.of(
         context,
@@ -538,8 +575,10 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
         final res = await ref
             .read(socialRepositoryProvider)
             .chatRequest(p.id, noteText);
+        final convId = res['conversation_id']?.toString();
+        final serverMsg = res['message']?.toString().trim();
         await ChatLocalStore.instance.saveConfessionNoteContext(
-          conversationId: res['conversation_id']?.toString(),
+          conversationId: convId,
           noteText: noteText,
           context: ConfessionReplyContext(
             confessionId: p.id,
@@ -549,6 +588,9 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
             bgTheme: p.effectiveBgTheme,
           ),
         );
+        if (convId != null && convId.isNotEmpty) {
+          ref.read(chatListRefreshProvider.notifier).state++;
+        }
         setState(() {
           feed = feed
               .map(
@@ -559,11 +601,14 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
               .toList();
         });
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Note sent — waiting for their accept'),
-            ),
-          );
+          final confirmation = (serverMsg != null && serverMsg.isNotEmpty)
+              ? serverMsg
+              : (convId != null && convId.isNotEmpty)
+              ? 'Note sent to your chat!'
+              : 'Note sent — waiting for their accept';
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text(confirmation)));
         }
       } on ApiException catch (e) {
         if (mounted) {
