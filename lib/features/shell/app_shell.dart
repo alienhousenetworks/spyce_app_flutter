@@ -14,6 +14,7 @@ import '../../core/theme/spyce_colors.dart';
 import '../../data/repositories/api_repositories.dart';
 import '../auth/auth_controller.dart';
 import '../call/call_controller.dart';
+import '../chat/chat_page.dart';
 
 /// Bottom nav: Discover · Confessions · Chat · Profile
 class AppShell extends ConsumerStatefulWidget {
@@ -130,6 +131,9 @@ class _AppShellState extends ConsumerState<AppShell> {
 
   void _onTap(int index) {
     HapticFeedback.selectionClick();
+    if (index == 2) {
+      ref.read(chatListRefreshProvider.notifier).state++;
+    }
     widget.navigationShell.goBranch(
       index,
       initialLocation: index == widget.navigationShell.currentIndex,
