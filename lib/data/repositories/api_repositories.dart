@@ -974,6 +974,11 @@ class SocialRepository {
     return _asMap(data);
   }
 
+  /// Delete own confession: `DELETE /social/{id}/`
+  Future<void> deleteConfession(String id) async {
+    await _api.delete<dynamic>('/social/$id/');
+  }
+
   /// Report a confession: `POST /social/{id}/report/`
   /// [reason] is SPAM | HARASSMENT | FAKE_PROFILE | UNDERAGE_CSE | OTHER
   Future<Map<String, dynamic>> reportConfession(

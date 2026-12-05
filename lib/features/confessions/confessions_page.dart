@@ -402,6 +402,55 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
     }
   }
 
+  Future<void> _deleteConfession(ConfessionPost p) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: SpyceColors.dark800,
+        title: const Text('Delete confession?'),
+        content: const Text(
+          'This will permanently remove your confession.',
+          style: TextStyle(color: SpyceColors.dark100),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text(
+              'Delete',
+              style: TextStyle(color: Colors.redAccent),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await ref.read(socialRepositoryProvider).deleteConfession(p.id);
+      if (!mounted) return;
+      setState(() {
+        mine = mine.where((x) => x.id != p.id).toList();
+        feed = feed.where((x) => x.id != p.id).toList();
+      });
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Confession deleted')));
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(e.message)));
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not delete confession. Try again.')),
+      );
+    }
+  }
+
   Future<void> _sendNote(ConfessionPost p) async {
     if (p.isAuthor) return;
     if (p.hasRequestedChat) {
@@ -777,7 +826,10 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
                         color: SpyceColors.pink,
                         onRefresh: _load,
                         child: showMine
-                            ? _MyConfessionsList(posts: mine)
+                            ? _MyConfessionsList(
+                                posts: mine,
+                                onDelete: _deleteConfession,
+                              )
                             : _FeedList(
                                 posts: feed,
                                 onRelate: _relate,
@@ -1248,9 +1300,10 @@ class _FeedList extends StatelessWidget {
 // ── Own confessions: stats only, no like/repost/note ─────────
 
 class _MyConfessionsList extends StatelessWidget {
-  const _MyConfessionsList({required this.posts});
+  const _MyConfessionsList({required this.posts, required this.onDelete});
 
   final List<ConfessionPost> posts;
+  final void Function(ConfessionPost) onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -1345,6 +1398,22 @@ class _MyConfessionsList extends StatelessWidget {
                   Text(
                     when,
                     style: TextStyle(color: theme.metaColor, fontSize: 11),
+                  ),
+                  const SizedBox(width: 4),
+                  IconButton(
+                    icon: Icon(
+                      Icons.delete_outline,
+                      size: 18,
+                      color: theme.metaColor,
+                    ),
+                    tooltip: 'Delete confession',
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(
+                      minWidth: 28,
+                      minHeight: 28,
+                    ),
+                    onPressed: () => onDelete(p),
                   ),
                 ],
               ),
