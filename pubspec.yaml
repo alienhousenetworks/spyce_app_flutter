@@ -54,6 +54,7 @@ dependencies:
   recaptcha_enterprise_flutter: ^18.9.1
   flutter_callkit_incoming: ^2.5.8
   flutter_local_notifications: ^19.4.2
+  video_player: ^2.9.2
 
 dev_dependencies:
   flutter_test:
