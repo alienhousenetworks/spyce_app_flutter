@@ -40,6 +40,7 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
   int incomingNotes = 0;
   Timer? _expiryTimer;
   Set<String> _deletedIds = {};
+  final Set<String> _reportingIds = {};
 
   @override
   void initState() {
@@ -230,21 +231,40 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
     }
   }
 
-  /// Report a confession: pick reason type + optional description.
+  void _removeFromFeed(ConfessionPost p) {
+    final hideIds = <String>{
+      if (p.id.isNotEmpty) p.id,
+      if (p.parentId != null && p.parentId!.isNotEmpty) p.parentId!,
+      if (p.original != null && p.original!.id.isNotEmpty) p.original!.id,
+    };
+    setState(() {
+      feed = feed
+          .where(
+            (x) =>
+                !hideIds.contains(x.id) &&
+                !hideIds.contains(x.parentId ?? '') &&
+                !hideIds.contains(x.original?.id ?? ''),
+          )
+          .toList();
+    });
+  }
+
+  /// Report a confession: user must deliberately pick a reason and confirm
+  /// before calling `POST /api/v1/social/{id}/report/`.
   Future<void> _reportConfession(ConfessionPost p) async {
-    if (p.isAuthor) return;
+    if (p.isAuthor || _reportingIds.contains(p.id)) return;
 
     const reasons = <({String value, String label})>[
       (value: 'SPAM', label: 'Spam'),
       (value: 'HARASSMENT', label: 'Harassment'),
       (value: 'FAKE_PROFILE', label: 'Fake / misleading'),
+      (value: 'INAPPROPRIATE_CONTENT', label: 'Inappropriate content'),
       (value: 'UNDERAGE_CSE', label: 'Underage sexual exploitation'),
       (value: 'OTHER', label: 'Other'),
     ];
 
-    String reason = 'SPAM';
+    String? selectedReason;
     final descCtrl = TextEditingController();
-    var submitting = false;
 
     final submitted = await showModalBottomSheet<bool>(
       context: context,
@@ -287,12 +307,12 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
                   ),
                   const SizedBox(height: 6),
                   const Text(
-                    'This hides the confession for you only. It stays up for others unless many people report it, or you flag underage sexual exploitation (that goes to staff immediately).',
+                    'Choose a reason below. Reported confessions are hidden from your feed and reviewed by safety moderators.',
                     style: TextStyle(color: SpyceColors.dark100, fontSize: 13),
                   ),
                   const SizedBox(height: 16),
                   Text(
-                    'Type',
+                    'Reason *',
                     style: GoogleFonts.syne(
                       fontWeight: FontWeight.w600,
                       fontSize: 14,
@@ -303,13 +323,12 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
                     spacing: 8,
                     runSpacing: 8,
                     children: reasons.map((r) {
-                      final on = reason == r.value;
+                      final on = selectedReason == r.value;
                       return ChoiceChip(
                         label: Text(r.label),
                         selected: on,
-                        onSelected: submitting
-                            ? null
-                            : (_) => setLocal(() => reason = r.value),
+                        onSelected: (_) =>
+                            setLocal(() => selectedReason = r.value),
                         selectedColor: SpyceColors.pinkDim,
                         checkmarkColor: SpyceColors.pink,
                         labelStyle: TextStyle(
@@ -330,10 +349,9 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
                     controller: descCtrl,
                     maxLines: 4,
                     maxLength: 500,
-                    enabled: !submitting,
                     style: const TextStyle(color: SpyceColors.white),
                     decoration: InputDecoration(
-                      labelText: reason == 'OTHER'
+                      labelText: selectedReason == 'OTHER'
                           ? 'Description *'
                           : 'Description (optional)',
                       hintText: 'What is wrong with this confession?',
@@ -342,13 +360,12 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
                   ),
                   const SizedBox(height: 12),
                   SpycePrimaryButton(
-                    label: submitting ? 'Submitting…' : 'Submit report',
-                    loading: submitting,
-                    onPressed: submitting
+                    label: 'Continue',
+                    onPressed: selectedReason == null
                         ? null
                         : () {
                             final desc = descCtrl.text.trim();
-                            if (reason == 'OTHER' && desc.isEmpty) {
+                            if (selectedReason == 'OTHER' && desc.isEmpty) {
                               ScaffoldMessenger.of(ctx).showSnackBar(
                                 const SnackBar(
                                   content: Text(
@@ -358,14 +375,11 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
                               );
                               return;
                             }
-                            setLocal(() => submitting = true);
                             Navigator.pop(ctx, true);
                           },
                   ),
                   TextButton(
-                    onPressed: submitting
-                        ? null
-                        : () => Navigator.pop(ctx, false),
+                    onPressed: () => Navigator.pop(ctx, false),
                     child: const Text(
                       'Cancel',
                       style: TextStyle(color: SpyceColors.dark100),
@@ -381,43 +395,136 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
 
     final description = descCtrl.text.trim();
     descCtrl.dispose();
-    if (submitted != true) return;
+    final reason = selectedReason;
+    if (submitted != true || reason == null || !mounted) return;
+
+    final reasonLabel = reasons
+        .firstWhere((r) => r.value == reason, orElse: () => reasons.last)
+        .label;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: SpyceColors.dark800,
+        title: const Text('Confirm report?'),
+        content: Text(
+          'Report this confession for "$reasonLabel"? It will be hidden from your feed.',
+          style: const TextStyle(color: SpyceColors.dark100),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text(
+              'Report',
+              style: TextStyle(color: Colors.redAccent),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    // Guard against duplicate in-flight reports for the same confession.
+    if (_reportingIds.contains(p.id)) return;
+    setState(() => _reportingIds.add(p.id));
+    debugPrint(
+      '[ConfessionReport] Submitting report id=${p.id} reason=$reason',
+    );
 
     try {
       final res = await ref
           .read(socialRepositoryProvider)
           .reportConfession(p.id, reason: reason, description: description);
+      debugPrint('[ConfessionReport] Success id=${p.id} response=$res');
       if (!mounted) return;
-      final hideIds = <String>{p.id, if (p.parentId != null) p.parentId!};
-      setState(() {
-        feed = feed
-            .where(
-              (x) =>
-                  !hideIds.contains(x.id) &&
-                  !hideIds.contains(x.parentId ?? ''),
-            )
-            .toList();
-      });
+
+      final status = res['confession_status']?.toString().toLowerCase();
       final pending = res['pending_admin_review'] == true;
       final global = res['globally_hidden'] == true;
-      final snack = pending
-          ? 'Hidden and sent to safety review. Staff will verify.'
-          : global
-          ? 'This confession was removed for everyone after multiple reports.'
-          : 'Hidden for you. Others can still see it.';
+      final hiddenForYou = res['hidden_for_you'] != false;
+
+      if (hiddenForYou ||
+          global ||
+          status == 'under_review' ||
+          status == 'removed') {
+        _removeFromFeed(p);
+      }
+
+      final serverMsg = res['message']?.toString().trim();
+      final snack = (pending || status == 'under_review')
+          ? 'Report submitted. Hidden and sent to safety review.'
+          : (global || status == 'removed')
+          ? 'Report submitted. This confession was removed for everyone.'
+          : (serverMsg != null && serverMsg.isNotEmpty)
+          ? serverMsg
+          : 'Report submitted. Hidden from your feed.';
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(snack)));
     } on ApiException catch (e) {
+      debugPrint(
+        '[ConfessionReport] ApiException id=${p.id} status=${e.statusCode} code=${e.code} message=${e.message}',
+      );
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(e.message)));
-    } catch (_) {
+      final code = e.code?.toLowerCase();
+      final data = e.data;
+      final hidden =
+          data?['hidden_for_you'] == true || data?['globally_hidden'] == true;
+
+      if (code == 'already_reported') {
+        _removeFromFeed(p);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('You have already reported this confession.'),
+          ),
+        );
+      } else if (code == 'cannot_report_own_post') {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('You cannot report your own confession.'),
+          ),
+        );
+      } else if (code == 'description_required') {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Description is required when selecting "Other".'),
+          ),
+        );
+      } else if (e.statusCode == 404) {
+        _removeFromFeed(p);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('This confession is no longer available.'),
+          ),
+        );
+      } else {
+        if (hidden) _removeFromFeed(p);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              e.message.isNotEmpty
+                  ? e.message
+                  : 'Could not submit report. Try again.',
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      debugPrint('[ConfessionReport] Unexpected error id=${p.id}: $e');
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Could not submit report. Try again.')),
       );
+    } finally {
+      if (mounted) {
+        setState(() => _reportingIds.remove(p.id));
+      } else {
+        _reportingIds.remove(p.id);
+      }
     }
   }
 
@@ -905,6 +1012,7 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
                               )
                             : _FeedList(
                                 posts: feed,
+                                reportingIds: _reportingIds,
                                 onRelate: _relate,
                                 onRepost: _repost,
                                 onNote: _sendNote,
@@ -1070,6 +1178,7 @@ class _FeedMineToggle extends StatelessWidget {
 class _FeedList extends StatelessWidget {
   const _FeedList({
     required this.posts,
+    required this.reportingIds,
     required this.onRelate,
     required this.onRepost,
     required this.onNote,
@@ -1077,6 +1186,7 @@ class _FeedList extends StatelessWidget {
   });
 
   final List<ConfessionPost> posts;
+  final Set<String> reportingIds;
   final void Function(ConfessionPost) onRelate;
   final void Function(ConfessionPost) onRepost;
   final void Function(ConfessionPost) onNote;
@@ -1296,13 +1406,26 @@ class _FeedList extends StatelessWidget {
                         ],
                       ),
                     ),
-                    if (!isRepost)
+                    if (reportingIds.contains(p.id))
+                      const SizedBox(
+                        width: 24,
+                        height: 24,
+                        child: Padding(
+                          padding: EdgeInsets.all(4),
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: SpyceColors.pink,
+                          ),
+                        ),
+                      )
+                    else
                       PopupMenuButton<String>(
                         icon: Icon(
                           Icons.more_horiz,
                           size: 20,
                           color: theme.metaColor,
                         ),
+                        tooltip: 'More options',
                         color: SpyceColors.dark800,
                         onSelected: (v) {
                           if (v == 'report') onReport(p);
@@ -1362,13 +1485,6 @@ class _FeedList extends StatelessWidget {
                           : theme.metaColor,
                       onTap: p.hasRequestedChat ? null : () => onNote(p),
                     ),
-                  const Spacer(),
-                  _Action(
-                    icon: Icons.flag_outlined,
-                    label: 'Report',
-                    color: theme.metaColor,
-                    onTap: () => onReport(p),
-                  ),
                 ],
               ),
             ],

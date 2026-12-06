@@ -2336,6 +2336,15 @@ class ConfessionPost {
     final isRepost =
         json['is_repost'] == true ||
         (parentId != null && parentId.isNotEmpty && parentId != 'null');
+    final rawStatus =
+        (json['confession_status'] ?? json['status'])?.toString().toLowerCase();
+    final isHiddenByStatus =
+        rawStatus == 'under_review' ||
+        rawStatus == 'removed' ||
+        rawStatus == 'deleted' ||
+        rawStatus == 'hidden';
+    final isHiddenForUser =
+        json['hidden_for_you'] == true || json['globally_hidden'] == true;
 
     return ConfessionPost(
       id: (json['id'] ?? '').toString(),
@@ -2366,7 +2375,11 @@ class ConfessionPost {
       parentId: parentId,
       original: original,
       hasReposted: json['has_reposted'] == true,
-      isDeleted: json['is_deleted'] == true || json['is_active'] == false,
+      isDeleted:
+          json['is_deleted'] == true ||
+          json['is_active'] == false ||
+          isHiddenByStatus ||
+          isHiddenForUser,
     );
   }
 

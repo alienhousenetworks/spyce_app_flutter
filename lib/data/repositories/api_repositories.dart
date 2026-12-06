@@ -980,7 +980,7 @@ class SocialRepository {
   }
 
   /// Report a confession: `POST /social/{id}/report/`
-  /// [reason] is SPAM | HARASSMENT | FAKE_PROFILE | UNDERAGE_CSE | OTHER
+  /// [reason] is SPAM | HARASSMENT | FAKE_PROFILE | INAPPROPRIATE_CONTENT | UNDERAGE_CSE | OTHER
   Future<Map<String, dynamic>> reportConfession(
     String id, {
     required String reason,
@@ -990,7 +990,7 @@ class SocialRepository {
       '/social/$id/report/',
       data: {
         'reason': reason,
-        'description': description ?? '',
+        'description': (description ?? '').trim(),
       },
     );
     return _asMap(data);

@@ -47,6 +47,37 @@ void main() {
       expect(repost.isExpiredAt(DateTime.utc(2026, 12, 5, 6, 59, 0)), isFalse);
       expect(repost.isExpiredAt(DateTime.utc(2026, 12, 5, 7, 0, 0)), isTrue);
     });
+
+    test('treats hidden_for_you, globally_hidden, under_review, and removed confessions as hidden', () {
+      final active = ConfessionPost.fromJson({
+        'id': 'c-active',
+        'text': 'normal post',
+        'status': 'active',
+        'hidden_for_you': false,
+        'globally_hidden': false,
+      });
+      final hiddenForYou = ConfessionPost.fromJson({
+        'id': 'c-hidden-me',
+        'text': 'reported by me',
+        'status': 'active',
+        'hidden_for_you': true,
+      });
+      final underReview = ConfessionPost.fromJson({
+        'id': 'c-review',
+        'text': 'under review',
+        'confession_status': 'under_review',
+      });
+      final removed = ConfessionPost.fromJson({
+        'id': 'c-removed',
+        'text': 'removed post',
+        'status': 'removed',
+      });
+
+      expect(active.isDeleted, isFalse);
+      expect(hiddenForYou.isDeleted, isTrue);
+      expect(underReview.isDeleted, isTrue);
+      expect(removed.isDeleted, isTrue);
+    });
   });
 
   group('ConfessionReplyContext in chat messages', () {
