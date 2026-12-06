@@ -1395,6 +1395,29 @@ class ConfessionReplyContext {
 
   bool get isExpired => isExpiredAt(DateTime.now());
 
+  ConfessionReplyContext copyWith({
+    String? confessionId,
+    String? confessionText,
+    DateTime? confessionCreatedAt,
+    DateTime? confessionExpiresAt,
+    String? bgTheme,
+    bool? isDeleted,
+  }) {
+    return ConfessionReplyContext(
+      confessionId: confessionId ?? this.confessionId,
+      confessionText: confessionText ?? this.confessionText,
+      confessionCreatedAt: confessionCreatedAt ?? this.confessionCreatedAt,
+      confessionExpiresAt: confessionExpiresAt ?? this.confessionExpiresAt,
+      bgTheme: bgTheme ?? this.bgTheme,
+      isDeleted: isDeleted ?? this.isDeleted,
+    );
+  }
+
+  /// Collapse to a deleted/unavailable confession so chat hides the preview
+  /// card and shows only "Replied to a confession".
+  ConfessionReplyContext markDeleted() =>
+      copyWith(confessionText: '', isDeleted: true);
+
   Map<String, dynamic> toJson() => {
     'confession_id': confessionId,
     'confession_text': confessionText,

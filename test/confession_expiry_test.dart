@@ -1,4 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:spyce/core/storage/chat_local_store.dart';
+import 'package:spyce/core/utils/chat_message_merge.dart';
 import 'package:spyce/data/models/user_models.dart';
 
 void main() {
@@ -95,6 +98,161 @@ void main() {
 
       expect(m.confessionReply, isNotNull);
       expect(m.confessionReply!.isExpired, isTrue);
+    });
+
+    test('markDeleted clears text and mergeChatMessage never un-deletes it', () {
+      const active = ConfessionReplyContext(
+        confessionId: 'conf-3',
+        confessionText: "It's Eshita",
+      );
+      final deleted = active.markDeleted();
+      expect(deleted.isDeleted, isTrue);
+      expect(deleted.isExpired, isTrue);
+      expect(deleted.confessionText, isEmpty);
+
+      final existingMsg = ChatMessage(
+        id: 'm-3',
+        conversationId: 'conv-1',
+        senderId: 'peer',
+        text: 'hi again',
+        confessionReply: deleted,
+      );
+      final staleIncoming = ChatMessage(
+        id: 'm-3',
+        conversationId: 'conv-1',
+        senderId: 'peer',
+        text: 'hi again',
+        confessionReply: active,
+      );
+
+      final merged = mergeChatMessage(existingMsg, staleIncoming);
+      expect(merged.confessionReply, isNotNull);
+      expect(merged.confessionReply!.isDeleted, isTrue);
+      expect(merged.confessionReply!.confessionText, isEmpty);
+    });
+
+    test('ChatLocalStore.markConfessionDeleted collapses cached chat messages and note contexts', () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatLocalStore.instance;
+      const convId = 'conv-eshita-arshad';
+
+      await store.saveConfessionNoteContext(
+        conversationId: convId,
+        noteText: 'hi again I am arshad',
+        context: ConfessionReplyContext(
+          confessionId: 'conf-99',
+          confessionText: "It's Eshita.....",
+          confessionCreatedAt: DateTime.now(),
+        ),
+      );
+      await store.mergeAndSave(
+        conversationId: convId,
+        local: const [],
+        remote: [
+          ChatMessage(
+            id: 'msg-1',
+            conversationId: convId,
+            senderId: 'arshad',
+            text: 'hi again I am arshad',
+            createdAt: DateTime.now(),
+          ),
+        ],
+        myId: 'eshita',
+      );
+
+      var loaded = await store.load(convId, myId: 'eshita');
+      expect(loaded.single.confessionReply, isNotNull);
+      expect(loaded.single.confessionReply!.isDeleted, isFalse);
+      expect(loaded.single.confessionReply!.confessionText, "It's Eshita.....");
+
+      await store.markConfessionDeleted(
+        confessionIds: const ['conf-99'],
+        confessionText: "It's Eshita.....",
+      );
+
+      loaded = await store.load(convId, myId: 'eshita');
+      expect(loaded.single.confessionReply, isNotNull);
+      expect(loaded.single.confessionReply!.isDeleted, isTrue);
+      expect(loaded.single.confessionReply!.isExpired, isTrue);
+      expect(loaded.single.confessionReply!.confessionText, isEmpty);
+
+      // Re-merging remote message without confession_reply keeps deleted state
+      final reMerged = await store.mergeAndSave(
+        conversationId: convId,
+        local: loaded,
+        remote: [
+          ChatMessage(
+            id: 'msg-1',
+            conversationId: convId,
+            senderId: 'arshad',
+            text: 'hi again I am arshad',
+            createdAt: DateTime.now(),
+          ),
+        ],
+        myId: 'eshita',
+      );
+      expect(reMerged.single.confessionReply, isNotNull);
+      expect(reMerged.single.confessionReply!.isDeleted, isTrue);
+      expect(reMerged.single.confessionReply!.confessionText, isEmpty);
+    });
+
+    test('ChatLocalStore collapses already-deleted confession IDs on load', () async {
+      SharedPreferences.setMockInitialValues({
+        'deleted_confession_ids_v1': ['conf-old-del'],
+      });
+      final store = ChatLocalStore.instance;
+      const convId = 'conv-old';
+
+      await store.save(convId, [
+        ChatMessage(
+          id: 'msg-old',
+          conversationId: convId,
+          senderId: 'peer',
+          text: 'hello',
+          createdAt: DateTime.now(),
+          confessionReply: ConfessionReplyContext(
+            confessionId: 'conf-old-del',
+            confessionText: 'Should be hidden',
+            confessionCreatedAt: DateTime.now(),
+          ),
+        ),
+      ]);
+
+      final loaded = await store.load(convId, myId: 'me');
+      expect(loaded.single.confessionReply, isNotNull);
+      expect(loaded.single.confessionReply!.isDeleted, isTrue);
+      expect(loaded.single.confessionReply!.confessionText, isEmpty);
+    });
+
+    test('ChatLocalStore.markConfessionDeleted falls back to confessionText when ID is empty', () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatLocalStore.instance;
+      const convId = 'conv-no-id';
+
+      await store.save(convId, [
+        ChatMessage(
+          id: 'msg-no-id',
+          conversationId: convId,
+          senderId: 'peer',
+          text: 'hey there',
+          createdAt: DateTime.now(),
+          confessionReply: ConfessionReplyContext(
+            confessionId: '',
+            confessionText: 'Secret text',
+            confessionCreatedAt: DateTime.now(),
+          ),
+        ),
+      ]);
+
+      await store.markConfessionDeleted(
+        confessionIds: const ['some-server-id'],
+        confessionText: 'Secret text',
+      );
+
+      final loaded = await store.load(convId, myId: 'me');
+      expect(loaded.single.confessionReply, isNotNull);
+      expect(loaded.single.confessionReply!.isDeleted, isTrue);
+      expect(loaded.single.confessionReply!.confessionText, isEmpty);
     });
   });
 }

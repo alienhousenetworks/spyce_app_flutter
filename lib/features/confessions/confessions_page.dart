@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/network/api_exception.dart';
 import '../../core/notifications/confession_notes_notifier.dart';
@@ -32,8 +31,6 @@ class ConfessionsPage extends ConsumerStatefulWidget {
 }
 
 class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
-  static const _deletedIdsPrefsKey = 'deleted_confession_ids_v1';
-
   List<ConfessionPost> feed = [];
   List<ConfessionPost> mine = [];
   bool loading = true;
@@ -90,25 +87,7 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
   }
 
   Future<void> _loadDeletedIds() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final saved = prefs.getStringList(_deletedIdsPrefsKey) ?? const [];
-      _deletedIds = saved.where((e) => e.isNotEmpty).toSet();
-    } catch (_) {}
-  }
-
-  Future<void> _rememberDeletedId(String id) async {
-    if (id.isEmpty) return;
-    _deletedIds.add(id);
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      // Keep the most recent 100 deleted IDs so stale server feed caches never revive them.
-      final list = _deletedIds.toList();
-      final trimmed = list.length > 100
-          ? list.sublist(list.length - 100)
-          : list;
-      await prefs.setStringList(_deletedIdsPrefsKey, trimmed);
-    } catch (_) {}
+    _deletedIds = await ChatLocalStore.instance.getDeletedConfessionIds();
   }
 
   Future<void> _load() async {
@@ -469,13 +448,17 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
     );
     if (confirmed != true) return;
     Future<void> markDeletedLocally() async {
-      await _rememberDeletedId(p.id);
-      if (p.parentId != null && p.parentId!.isNotEmpty) {
-        await _rememberDeletedId(p.parentId!);
-      }
-      if (p.original != null && p.original!.id.isNotEmpty) {
-        await _rememberDeletedId(p.original!.id);
-      }
+      final idsToDelete = <String>[
+        if (p.id.isNotEmpty) p.id,
+        if (p.parentId != null && p.parentId!.isNotEmpty) p.parentId!,
+        if (p.original != null && p.original!.id.isNotEmpty) p.original!.id,
+      ];
+      _deletedIds.addAll(idsToDelete);
+      await ChatLocalStore.instance.markConfessionDeleted(
+        confessionIds: idsToDelete,
+        confessionText: p.displayText,
+      );
+      ref.read(confessionDeletedRefreshProvider.notifier).state++;
       if (!mounted) return;
       setState(() {
         mine = mine

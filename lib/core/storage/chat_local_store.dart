@@ -21,10 +21,139 @@ class ChatLocalStore {
   static const _prefix = 'chat_msgs_v1_';
   static const _vanishKey = 'chat_vanish_mode';
   static const _confessionNotesKey = 'chat_confession_notes_v1';
+  static const _deletedConfessionsKey = 'deleted_confession_ids_v1';
 
   Future<SharedPreferences> get _prefs => SharedPreferences.getInstance();
 
   String _key(String conversationId) => '$_prefix$conversationId';
+
+  /// Locally recorded deleted confession IDs (shared with ConfessionsPage so
+  /// stale server caches never revive deleted confessions or their chat cards).
+  Future<Set<String>> getDeletedConfessionIds() async {
+    try {
+      final p = await _prefs;
+      final saved = p.getStringList(_deletedConfessionsKey) ?? const [];
+      return saved.map((e) => e.trim()).where((e) => e.isNotEmpty).toSet();
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// Mark a confession as deleted locally and immediately collapse any cached
+  /// chat reply banners referencing it to "Replied to a confession".
+  Future<void> markConfessionDeleted({
+    Iterable<String> confessionIds = const [],
+    String? confessionText,
+  }) async {
+    final ids = confessionIds
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toSet();
+    final normText = confessionText?.trim() ?? '';
+    if (ids.isEmpty && normText.isEmpty) return;
+
+    final p = await _prefs;
+
+    // 1) Persist deleted IDs (keep most recent 200)
+    if (ids.isNotEmpty) {
+      final existing = (p.getStringList(_deletedConfessionsKey) ?? const [])
+          .map((e) => e.trim())
+          .where((e) => e.isNotEmpty)
+          .toList();
+      final seen = existing.toSet();
+      for (final id in ids) {
+        if (seen.add(id)) existing.add(id);
+      }
+      final trimmed = existing.length > 200
+          ? existing.sublist(existing.length - 200)
+          : existing;
+      await p.setStringList(_deletedConfessionsKey, trimmed);
+    }
+
+    bool matchesContextMap(Map<String, dynamic> ctx) {
+      final ctxId = (ctx['confession_id'] ?? ctx['id'] ?? '').toString().trim();
+      final ctxText =
+          (ctx['confession_text'] ?? ctx['text'] ?? '').toString().trim();
+      if (ctxId.isNotEmpty && ids.contains(ctxId)) return true;
+      if (normText.isNotEmpty && ctxText.isNotEmpty && ctxText == normText) {
+        return true;
+      }
+      return false;
+    }
+
+    // 2) Update remembered confession-note context entries
+    final noteList = _readNoteContextList(p);
+    var notesChanged = false;
+    for (final entry in noteList) {
+      final ctxRaw = entry['context'];
+      if (ctxRaw is! Map) continue;
+      final ctx = Map<String, dynamic>.from(ctxRaw);
+      if (!matchesContextMap(ctx)) continue;
+      if (ctx['is_deleted'] != true ||
+          (ctx['confession_text']?.toString().isNotEmpty ?? false)) {
+        ctx['is_deleted'] = true;
+        ctx['confession_text'] = '';
+        entry['context'] = ctx;
+        notesChanged = true;
+      }
+    }
+    if (notesChanged) {
+      await p.setString(_confessionNotesKey, jsonEncode(noteList));
+    }
+
+    // 3) Update cached messages across all conversations on this device
+    for (final key in p.getKeys()) {
+      if (!key.startsWith(_prefix)) continue;
+      final raw = p.getString(key);
+      if (raw == null || raw.isEmpty) continue;
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is! List) continue;
+        var convChanged = false;
+        for (var i = 0; i < decoded.length; i++) {
+          final itemRaw = decoded[i];
+          if (itemRaw is! Map) continue;
+          final item = Map<String, dynamic>.from(itemRaw);
+          var msgChanged = false;
+
+          Map<String, dynamic>? updateCtx(dynamic rawCtx) {
+            if (rawCtx is! Map) return null;
+            final ctx = Map<String, dynamic>.from(rawCtx);
+            if (!matchesContextMap(ctx)) return null;
+            if (ctx['is_deleted'] == true &&
+                (ctx['confession_text']?.toString().isEmpty ?? true)) {
+              return null;
+            }
+            ctx['is_deleted'] = true;
+            ctx['confession_text'] = '';
+            return ctx;
+          }
+
+          final updatedTop = updateCtx(item['confession_reply']);
+          if (updatedTop != null) {
+            item['confession_reply'] = updatedTop;
+            msgChanged = true;
+          }
+          if (item['content'] is Map) {
+            final content = Map<String, dynamic>.from(item['content'] as Map);
+            final updatedNested = updateCtx(content['confession_reply']);
+            if (updatedNested != null) {
+              content['confession_reply'] = updatedNested;
+              item['content'] = content;
+              msgChanged = true;
+            }
+          }
+          if (msgChanged) {
+            decoded[i] = item;
+            convChanged = true;
+          }
+        }
+        if (convChanged) {
+          await p.setString(key, jsonEncode(decoded));
+        }
+      } catch (_) {}
+    }
+  }
 
   Future<bool> isVanishModeOn() async {
     final p = await _prefs;
@@ -59,17 +188,26 @@ class ChatLocalStore {
         }
         out.add(m);
       }
+      final preAttach = dedupeChatMessages(out);
       final deduped = await attachConfessionContexts(
         conversationId,
-        dedupeChatMessages(out),
+        preAttach,
       );
       deduped.sort((a, b) {
         final aT = a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
         final bT = b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
         return aT.compareTo(bT);
       });
-      // If we dropped any expired or duplicate entries, rewrite clean cache
-      if (deduped.length != list.length) {
+      final confessionChanged =
+          deduped.length == preAttach.length &&
+          List.generate(
+            deduped.length,
+            (i) =>
+                deduped[i].confessionReply?.isDeleted !=
+                preAttach[i].confessionReply?.isDeleted,
+          ).any((changed) => changed);
+      // If we dropped any expired/duplicate entries or collapsed a deleted confession, rewrite clean cache
+      if (deduped.length != list.length || confessionChanged) {
         await save(conversationId, deduped);
       }
       return deduped;
@@ -102,16 +240,31 @@ class ChatLocalStore {
     required List<ChatMessage> remote,
     String? myId,
   }) async {
+    final localConfessionById = <String, ConfessionReplyContext>{};
     final byId = <String, ChatMessage>{};
     // Optimistic / failed sends that never hit the server yet
     for (final m in local) {
+      if (m.confessionReply != null && m.id.isNotEmpty) {
+        localConfessionById[m.id] = m.confessionReply!;
+      }
       final id = m.id;
       if (id.startsWith('local-') || id.startsWith('temp')) {
         byId[id] = m;
       }
     }
     for (final m in remote) {
-      byId[m.id] = m;
+      final localReply = localConfessionById[m.id];
+      var mergedMsg = m;
+      if (localReply != null) {
+        if (m.confessionReply == null) {
+          mergedMsg = m.copyWith(confessionReply: localReply);
+        } else if (localReply.isDeleted && !m.confessionReply!.isDeleted) {
+          mergedMsg = m.copyWith(
+            confessionReply: m.confessionReply!.markDeleted(),
+          );
+        }
+      }
+      byId[m.id] = mergedMsg;
       // Drop matching optimistic row if server returned real id via client_message_id
       if (m.clientMessageId != null && m.clientMessageId!.isNotEmpty) {
         byId.remove(m.clientMessageId);
@@ -140,6 +293,13 @@ class ChatLocalStore {
     final normalized = noteText.trim();
     if (normalized.isEmpty) return;
     final p = await _prefs;
+    final deletedIds = await getDeletedConfessionIds();
+    final effectiveContext =
+        !context.isDeleted &&
+            context.confessionId.isNotEmpty &&
+            deletedIds.contains(context.confessionId)
+        ? context.markDeleted()
+        : context;
     final list = _readNoteContextList(p);
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     final cutoffMs = nowMs - const Duration(days: 7).inMilliseconds;
@@ -156,13 +316,14 @@ class ChatLocalStore {
         'conversation_id': conversationId,
       'note_text': normalized,
       'saved_at_ms': nowMs,
-      'context': context.toJson(),
+      'context': effectiveContext.toJson(),
     });
     await p.setString(_confessionNotesKey, jsonEncode(list));
   }
 
   /// Attach any locally remembered [ConfessionReplyContext] onto matching
-  /// messages that didn't already carry confession metadata from the server.
+  /// messages that didn't already carry confession metadata from the server,
+  /// and collapse any reply referencing a locally deleted confession.
   Future<List<ChatMessage>> attachConfessionContexts(
     String conversationId,
     List<ChatMessage> messages,
@@ -170,12 +331,24 @@ class ChatLocalStore {
     if (messages.isEmpty) return messages;
     final p = await _prefs;
     final list = _readNoteContextList(p);
-    if (list.isEmpty) return messages;
+    final deletedIds = await getDeletedConfessionIds();
+    if (list.isEmpty && deletedIds.isEmpty) return messages;
 
     var changed = false;
     final out = <ChatMessage>[];
     for (final m in messages) {
-      if (m.confessionReply != null || m.text.trim().isEmpty) {
+      final existingReply = m.confessionReply;
+      if (existingReply != null) {
+        if (!existingReply.isDeleted &&
+            existingReply.confessionId.isNotEmpty &&
+            deletedIds.contains(existingReply.confessionId)) {
+          out.add(m.copyWith(confessionReply: existingReply.markDeleted()));
+        } else {
+          out.add(m);
+        }
+        continue;
+      }
+      if (list.isEmpty || m.text.trim().isEmpty) {
         out.add(m);
         continue;
       }
@@ -196,10 +369,17 @@ class ChatLocalStore {
         }
       }
       if (matched != null && matched['context'] is Map) {
-        final ctx = ConfessionReplyContext.tryFromJson({
+        var ctx = ConfessionReplyContext.tryFromJson({
           'confession_reply': matched['context'],
         });
         if (ctx != null) {
+          if (!ctx.isDeleted &&
+              ctx.confessionId.isNotEmpty &&
+              deletedIds.contains(ctx.confessionId)) {
+            ctx = ctx.markDeleted();
+            matched['context'] = ctx.toJson();
+            changed = true;
+          }
           out.add(m.copyWith(confessionReply: ctx));
           continue;
         }

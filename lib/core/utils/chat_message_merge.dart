@@ -1,5 +1,18 @@
 import '../../data/models/user_models.dart';
 
+ConfessionReplyContext? _mergeConfessionReply(
+  ConfessionReplyContext? existing,
+  ConfessionReplyContext? incoming,
+) {
+  if (existing == null) return incoming;
+  if (incoming == null) return existing;
+  if (existing.isDeleted || incoming.isDeleted) {
+    final base = incoming.confessionId.isNotEmpty ? incoming : existing;
+    return base.markDeleted();
+  }
+  return incoming.confessionText.trim().isNotEmpty ? incoming : existing;
+}
+
 /// Merge two copies of the same chat message (e.g. WebSocket echo + HTTP
 /// response) without duplicating or regressing delivery/read/deleted state.
 ChatMessage mergeChatMessage(ChatMessage existing, ChatMessage incoming) {
@@ -38,7 +51,10 @@ ChatMessage mergeChatMessage(ChatMessage existing, ChatMessage incoming) {
     isDeleted: existing.isDeleted || incoming.isDeleted,
     localStatus: localStatus,
     replyTo: incoming.replyTo ?? existing.replyTo,
-    confessionReply: incoming.confessionReply ?? existing.confessionReply,
+    confessionReply: _mergeConfessionReply(
+      existing.confessionReply,
+      incoming.confessionReply,
+    ),
   );
 }
 
@@ -119,8 +135,10 @@ List<ChatMessage> upsertIncomingWsMessage(
         localStatus: ChatSendStatus.sent,
         deliveredAt: incoming.deliveredAt ?? updated[matchIdx].deliveredAt,
         replyTo: incoming.replyTo ?? updated[matchIdx].replyTo,
-        confessionReply:
-            incoming.confessionReply ?? updated[matchIdx].confessionReply,
+        confessionReply: _mergeConfessionReply(
+          updated[matchIdx].confessionReply,
+          incoming.confessionReply,
+        ),
       );
       return dedupeChatMessages(updated);
     }

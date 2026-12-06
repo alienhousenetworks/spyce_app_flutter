@@ -35,6 +35,10 @@ import '../premium/subscription_paywall.dart';
 /// Increment to silently refresh the Chat tab (new matches + conversations).
 final chatListRefreshProvider = StateProvider<int>((ref) => 0);
 
+/// Increment whenever a confession is deleted so open chat threads immediately
+/// collapse its confession reply banner to "Replied to a confession".
+final confessionDeletedRefreshProvider = StateProvider<int>((ref) => 0);
+
 /// Chat tab: WhatsApp-style horizontal matches on top + conversation list.
 class ConversationsPage extends ConsumerStatefulWidget {
   const ConversationsPage({super.key});
@@ -1360,6 +1364,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
       });
       _jumpBottom();
       _markIncomingSeen(merged);
+      unawaited(_verifyActiveConfessionReplies(merged));
     } on ApiException catch (e) {
       if (!mounted) return;
       if (e.isSubscriptionRequired) {
@@ -1396,6 +1401,142 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
       } else {
         setState(() => loading = false);
       }
+    }
+  }
+
+  /// Re-check locally recorded deleted confessions and collapse any matching
+  /// active banners immediately (used when a confession is deleted while a
+  /// chat thread is already open).
+  Future<void> _reapplyDeletedConfessions() async {
+    if (!mounted || messages.isEmpty) return;
+    final store = ChatLocalStore.instance;
+    final myId = ref.read(authControllerProvider).user?.id;
+    final deletedIds = await store.getDeletedConfessionIds();
+    final reloaded = await store.load(widget.conversationId, myId: myId);
+    final deletedMsgIds = <String>{
+      for (final m in reloaded)
+        if (m.confessionReply?.isDeleted == true && m.id.isNotEmpty) m.id,
+    };
+    if (!mounted) return;
+    var changed = false;
+    final next = messages.map((m) {
+      final r = m.confessionReply;
+      if (r == null || r.isDeleted) return m;
+      final hitByConfessionId =
+          r.confessionId.isNotEmpty &&
+          deletedIds.contains(r.confessionId.trim());
+      final hitByMsg = deletedMsgIds.contains(m.id);
+      if (!hitByConfessionId && !hitByMsg) return m;
+      changed = true;
+      return m.copyWith(confessionReply: r.markDeleted());
+    }).toList();
+    if (changed) {
+      setState(() => messages = next);
+      unawaited(store.save(widget.conversationId, next));
+    }
+  }
+
+  /// Verify against the live confessions feed whether any active confession
+  /// reply banners belong to confessions that have since been deleted (either
+  /// earlier on this phone or on another device).
+  Future<void> _verifyActiveConfessionReplies(List<ChatMessage> list) async {
+    final activeReplies = list
+        .where(
+          (m) => m.confessionReply != null && !m.confessionReply!.isExpired,
+        )
+        .toList();
+    if (activeReplies.isEmpty) return;
+
+    try {
+      final feed = await ref
+          .read(socialRepositoryProvider)
+          .getFeed(lat: 19.076, lon: 72.877);
+      if (!mounted) return;
+
+      final activeAllIds = <String>{};
+      final activeMineIds = <String>{};
+      final activeMineTexts = <String>{};
+      final serverDeletedIds = <String>{};
+
+      for (final p in feed) {
+        final ids = <String>[
+          if (p.id.isNotEmpty) p.id,
+          if (p.parentId != null && p.parentId!.isNotEmpty) p.parentId!,
+          if (p.original != null && p.original!.id.isNotEmpty) p.original!.id,
+        ];
+        if (p.isDeleted || p.isExpired) {
+          serverDeletedIds.addAll(ids);
+          continue;
+        }
+        activeAllIds.addAll(ids);
+        if (p.isAuthor) {
+          activeMineIds.addAll(ids);
+          final text = p.displayText.trim();
+          if (text.isNotEmpty) activeMineTexts.add(text);
+        }
+      }
+
+      final deletedIds = <String>{};
+      final deletedTexts = <String>{};
+      for (final m in activeReplies) {
+        final reply = m.confessionReply!;
+        final id = reply.confessionId.trim();
+        final text = reply.confessionText.trim();
+
+        // 1) Server explicitly flagged this confession as deleted or expired.
+        if (id.isNotEmpty && serverDeletedIds.contains(id)) {
+          deletedIds.add(id);
+          if (text.isNotEmpty) deletedTexts.add(text);
+          continue;
+        }
+
+        // 2) For our own confession ("Replied to your confession"),
+        //    GET /social/feed/ is the sole source of active "Mine" posts —
+        //    if it is no longer present, it was deleted or expired.
+        if (!m.isMe) {
+          final foundById =
+              id.isNotEmpty &&
+              (activeMineIds.contains(id) || activeAllIds.contains(id));
+          final foundByText = text.isNotEmpty && activeMineTexts.contains(text);
+          if (!foundById && !foundByText) {
+            if (id.isNotEmpty) deletedIds.add(id);
+            if (text.isNotEmpty) deletedTexts.add(text);
+          }
+        }
+      }
+
+      if (deletedIds.isEmpty && deletedTexts.isEmpty) return;
+
+      final store = ChatLocalStore.instance;
+      if (deletedIds.isNotEmpty) {
+        await store.markConfessionDeleted(confessionIds: deletedIds);
+      }
+      for (final text in deletedTexts) {
+        await store.markConfessionDeleted(confessionText: text);
+      }
+      if (!mounted) return;
+
+      var changed = false;
+      final next = messages.map((m) {
+        final r = m.confessionReply;
+        if (r == null || r.isDeleted) return m;
+        final idMatch =
+            r.confessionId.isNotEmpty &&
+            deletedIds.contains(r.confessionId.trim());
+        final textMatch =
+            r.confessionText.trim().isNotEmpty &&
+            deletedTexts.contains(r.confessionText.trim());
+        if (!idMatch && !textMatch) return m;
+        changed = true;
+        return m.copyWith(confessionReply: r.markDeleted());
+      }).toList();
+
+      if (changed) {
+        setState(() => messages = next);
+        unawaited(store.save(widget.conversationId, next));
+      }
+    } catch (_) {
+      // Network/API error — keep existing banners untouched.
     }
   }
 
@@ -2211,6 +2352,11 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<int>(confessionDeletedRefreshProvider, (prev, next) {
+      if (prev != next && mounted) {
+        unawaited(_reapplyDeletedConfessions());
+      }
+    });
     return Scaffold(
       appBar: AppBar(
         titleSpacing: 0,
