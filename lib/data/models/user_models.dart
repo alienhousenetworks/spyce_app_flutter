@@ -2575,6 +2575,15 @@ class UserProfile {
 
   String get displayName => username ?? name ?? firstName ?? 'you';
 
+  /// User's optional real name (`name` or `first_name`), never falling back to `username`.
+  String? get optionalName {
+    final n = name?.trim();
+    if (n != null && n.isNotEmpty) return n;
+    final f = firstName?.trim();
+    if (f != null && f.isNotEmpty) return f;
+    return null;
+  }
+
   /// Hot takes for peer/feed-style display (max 3).
   List<HotTake> get hotTakeList {
     return FeedProfile._parseHotTakes(hottakes).take(3).toList();

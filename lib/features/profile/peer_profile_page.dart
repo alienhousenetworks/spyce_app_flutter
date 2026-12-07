@@ -525,7 +525,11 @@ class _PeerDetailExtras extends StatelessWidget {
           title: 'Basics',
           child: Column(
             children: [
-              _kv('Name', p.displayName),
+              _kv(
+                'Name (optional)',
+                p.optionalName ?? 'No name set',
+                muted: p.optionalName == null,
+              ),
               if (p.age != null && !p.hideAge) _kv('Age', '${p.age}'),
               _kv('Gender', p.genderLabel ?? '—'),
               _kv('Sexuality', p.sexualityLabel ?? '—'),
@@ -668,14 +672,14 @@ class _PeerDetailExtras extends StatelessWidget {
     );
   }
 
-  Widget _kv(String k, String v) {
+  Widget _kv(String k, String v, {bool muted = false}) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: 96,
+            width: 118,
             child: Text(
               k,
               style: TextStyle(
@@ -687,10 +691,13 @@ class _PeerDetailExtras extends StatelessWidget {
           Expanded(
             child: Text(
               v,
-              style: const TextStyle(
-                color: Colors.white,
+              style: TextStyle(
+                color: muted
+                    ? Colors.white.withValues(alpha: 0.45)
+                    : Colors.white,
                 fontSize: 14,
-                fontWeight: FontWeight.w500,
+                fontWeight: muted ? FontWeight.w400 : FontWeight.w500,
+                fontStyle: muted ? FontStyle.italic : FontStyle.normal,
               ),
             ),
           ),
