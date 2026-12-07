@@ -153,7 +153,7 @@ class _SubscriptionPaywallState extends ConsumerState<SubscriptionPaywall> {
               Text(
                 widget.title,
                 textAlign: TextAlign.center,
-                style: GoogleFonts.syne(
+                style: GoogleFonts.dmSans(
                   fontSize: 24,
                   fontWeight: FontWeight.w800,
                 ),
@@ -249,7 +249,7 @@ class _SubscriptionPaywallState extends ConsumerState<SubscriptionPaywall> {
                                 ),
                                 Text(
                                   priceStr,
-                                  style: GoogleFonts.syne(
+                                  style: GoogleFonts.dmSans(
                                     fontSize: 16,
                                     fontWeight: FontWeight.w800,
                                     color: SpyceColors.gold,
@@ -323,7 +323,7 @@ class _SubscriptionPaywallState extends ConsumerState<SubscriptionPaywall> {
                             ),
                             Text(
                               p.price,
-                              style: GoogleFonts.syne(
+                              style: GoogleFonts.dmSans(
                                 fontSize: 16,
                                 fontWeight: FontWeight.w800,
                                 color: SpyceColors.gold,
@@ -353,7 +353,7 @@ class _SubscriptionPaywallState extends ConsumerState<SubscriptionPaywall> {
                         price != null
                             ? '$currency ${price.toStringAsFixed(0)}'
                             : '1-Month Pass',
-                        style: GoogleFonts.syne(
+                        style: GoogleFonts.dmSans(
                           fontSize: 28,
                           fontWeight: FontWeight.w800,
                           color: SpyceColors.gold,
