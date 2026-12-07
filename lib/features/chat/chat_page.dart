@@ -1629,6 +1629,46 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
     return widget.title ?? 'Match';
   }
 
+  String _formatPeerHandle(String? raw) {
+    final t = raw?.trim() ?? '';
+    if (t.isEmpty) return '@match';
+    return t.startsWith('@') ? t : '@$t';
+  }
+
+  String _resolveReplyHeader(
+    ChatMessage m,
+    ChatReplyPreview reply,
+    String? myId,
+  ) {
+    final targetSender = _resolveReplySender(reply, myId);
+    final repliedToMe = targetSender == 'You';
+    final peerHandle = _formatPeerHandle(
+      repliedToMe ? widget.title : (reply.senderName ?? widget.title),
+    );
+    if (m.isMe) {
+      return repliedToMe ? 'Replying to yourself' : 'Replying to $peerHandle';
+    }
+    return repliedToMe ? 'Replied to you' : 'Replied to themselves';
+  }
+
+  bool _shouldShowDateHeader(int index) {
+    final curr = messages[index].createdAt?.toLocal();
+    if (curr == null) return false;
+    for (var j = index - 1; j >= 0; j--) {
+      final prev = messages[j].createdAt?.toLocal();
+      if (prev != null) {
+        return curr.year != prev.year ||
+            curr.month != prev.month ||
+            curr.day != prev.day;
+      }
+    }
+    return true;
+  }
+
+  String _formatDayDateHeader(DateTime dt) {
+    return DateFormat('EEE, d MMM').format(dt.toLocal()).toUpperCase();
+  }
+
   String _resolveReplyText(ChatReplyPreview reply) {
     if (reply.text.trim().isNotEmpty || reply.messageType != 'text') {
       return reply.previewText;
@@ -2455,14 +2495,27 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      widget.title ?? 'Chat',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.syne(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                      ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            widget.title ?? 'Chat',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.syne(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 2),
+                        const Icon(
+                          Icons.chevron_right_rounded,
+                          size: 20,
+                          color: Colors.white70,
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 1),
                     Text(
@@ -2561,14 +2614,15 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
                       final m = messages[i];
                       final myId = ref.read(authControllerProvider).user?.id;
                       final reply = m.replyTo;
-                      return _SwipeToReply(
+                      final showDate = _shouldShowDateHeader(i);
+                      final bubble = _SwipeToReply(
                         key: _keyForMessage(m.id),
                         onReply: () => _startReply(m),
                         child: _MessageBubble(
                           message: m,
                           highlighted: _highlightedMessageId == m.id,
-                          replySenderName: reply != null
-                              ? _resolveReplySender(reply, myId)
+                          replyHeader: reply != null
+                              ? _resolveReplyHeader(m, reply, myId)
                               : null,
                           replyText: reply != null
                               ? _resolveReplyText(reply)
@@ -2578,6 +2632,28 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
                               : null,
                           onOpenMedia: () => _openMedia(m),
                         ),
+                      );
+                      if (!showDate) return bubble;
+                      return Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            child: Center(
+                              child: Text(
+                                _formatDayDateHeader(m.createdAt!),
+                                style: GoogleFonts.dmSans(
+                                  color: SpyceColors.dark100,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  letterSpacing: 0.4,
+                                ),
+                              ),
+                            ),
+                          ),
+                          bubble,
+                        ],
                       );
                     },
                   ),
@@ -2594,8 +2670,8 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
                       ? const SizedBox.shrink()
                       : _ReplyPreviewBar(
                           senderName: _replyingTo!.isMe
-                              ? 'You'
-                              : (widget.title ?? 'Match'),
+                              ? 'Replying to yourself'
+                              : 'Replying to ${_formatPeerHandle(widget.title)}',
                           previewText: _replyingTo!.isMedia
                               ? (_replyingTo!.isVideo
                                     ? '🎥 Video'
@@ -2869,7 +2945,7 @@ class _MessageBubble extends StatelessWidget {
     required this.message,
     required this.onOpenMedia,
     this.highlighted = false,
-    this.replySenderName,
+    this.replyHeader,
     this.replyText,
     this.onTapReply,
   });
@@ -2877,7 +2953,7 @@ class _MessageBubble extends StatelessWidget {
   final ChatMessage message;
   final VoidCallback onOpenMedia;
   final bool highlighted;
-  final String? replySenderName;
+  final String? replyHeader;
   final String? replyText;
   final VoidCallback? onTapReply;
 
@@ -2902,7 +2978,7 @@ class _MessageBubble extends StatelessWidget {
         color: highlighted
             ? SpyceColors.chatFlame.withValues(alpha: 0.16)
             : Colors.transparent,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(22),
       ),
       child: Align(
         alignment: m.isMe ? Alignment.centerRight : Alignment.centerLeft,
@@ -2919,99 +2995,88 @@ class _MessageBubble extends StatelessWidget {
                   reply: m.confessionReply!,
                   isMe: m.isMe,
                 ),
-              Container(
-                padding: isMediaIcon
-                    ? const EdgeInsets.symmetric(horizontal: 12, vertical: 10)
-                    : const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                decoration: BoxDecoration(
-                  color: m.isMe ? SpyceColors.chatFlame : SpyceColors.dark700,
-                  borderRadius: BorderRadius.only(
-                    topLeft: const Radius.circular(16),
-                    topRight: const Radius.circular(16),
-                    bottomLeft: Radius.circular(m.isMe ? 16 : 4),
-                    bottomRight: Radius.circular(m.isMe ? 4 : 16),
+              if (hasReply) ...[
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 5, left: 2, right: 2),
+                  child: Text(
+                    replyHeader ?? (m.isMe ? 'Replying' : 'Replied to you'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.dmSans(
+                      color: SpyceColors.dark100,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (hasReply) ...[
-                      GestureDetector(
-                        onTap: onTapReply,
-                        child: Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(10),
-                            child: ColoredBox(
-                              color: Colors.black.withValues(
-                                alpha: m.isMe ? 0.22 : 0.30,
+                GestureDetector(
+                  onTap: onTapReply,
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 5),
+                    child: IntrinsicHeight(
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (!m.isMe) ...[
+                            Container(
+                              width: 3,
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.45),
+                                borderRadius: BorderRadius.circular(2),
                               ),
-                              child: IntrinsicHeight(
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: [
-                                    Container(
-                                      width: 3.5,
-                                      color: m.isMe
-                                          ? Colors.white.withValues(alpha: 0.85)
-                                          : SpyceColors.chatFlame,
-                                    ),
-                                    Flexible(
-                                      child: Padding(
-                                        padding: const EdgeInsets.fromLTRB(
-                                          8,
-                                          6,
-                                          10,
-                                          6,
-                                        ),
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Text(
-                                              replySenderName ?? 'Message',
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: GoogleFonts.dmSans(
-                                                color: m.isMe
-                                                    ? Colors.white
-                                                    : SpyceColors.chatFlame,
-                                                fontSize: 11.5,
-                                                fontWeight: FontWeight.w700,
-                                              ),
-                                            ),
-                                            const SizedBox(height: 2),
-                                            Text(
-                                              replyText!,
-                                              maxLines: 2,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: GoogleFonts.dmSans(
-                                                color: Colors.white.withValues(
-                                                  alpha: 0.8,
-                                                ),
-                                                fontSize: 12,
-                                                height: 1.25,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ],
+                            ),
+                            const SizedBox(width: 8),
+                          ],
+                          Flexible(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 9,
+                              ),
+                              decoration: BoxDecoration(
+                                color: SpyceColors.dark700.withValues(
+                                  alpha: 0.72,
+                                ),
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: Text(
+                                replyText!,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.dmSans(
+                                  color: Colors.white.withValues(alpha: 0.75),
+                                  fontSize: 13,
+                                  height: 1.3,
                                 ),
                               ),
                             ),
                           ),
-                        ),
+                          if (m.isMe) ...[
+                            const SizedBox(width: 8),
+                            Container(
+                              width: 3,
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.45),
+                                borderRadius: BorderRadius.circular(2),
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
-                    ],
-                    _buildBody(context),
-                  ],
+                    ),
+                  ),
                 ),
+              ],
+              Container(
+                padding: isMediaIcon
+                    ? const EdgeInsets.symmetric(horizontal: 14, vertical: 10)
+                    : const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                decoration: BoxDecoration(
+                  color: m.isMe ? SpyceColors.chatFlame : SpyceColors.dark700,
+                  borderRadius: BorderRadius.circular(22),
+                ),
+                child: _buildBody(context),
               ),
               if (time.isNotEmpty || m.isMe)
                 Padding(
