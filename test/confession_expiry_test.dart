@@ -131,6 +131,28 @@ void main() {
       expect(m.confessionReply!.isExpired, isTrue);
     });
 
+    test('falls back to messageCreatedAt when confession timestamps are missing', () {
+      const ctx = ConfessionReplyContext(
+        confessionId: 'conf-missing-ts',
+        confessionText: '1. Confessions section\n2. chat section',
+      );
+      final sentAt = DateTime.utc(2026, 12, 5, 11, 22);
+      expect(
+        ctx.isExpiredAt(
+          DateTime.utc(2026, 12, 6, 11, 21),
+          messageCreatedAt: sentAt,
+        ),
+        isFalse,
+      );
+      expect(
+        ctx.isExpiredAt(
+          DateTime.utc(2026, 12, 6, 11, 22),
+          messageCreatedAt: sentAt,
+        ),
+        isTrue,
+      );
+    });
+
     test('markDeleted clears text and mergeChatMessage never un-deletes it', () {
       const active = ConfessionReplyContext(
         confessionId: 'conf-3',

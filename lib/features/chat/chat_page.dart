@@ -1438,11 +1438,17 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
 
   /// Verify against the live confessions feed whether any active confession
   /// reply banners belong to confessions that have since been deleted (either
-  /// earlier on this phone or on another device).
+  /// by us or by the other user).
   Future<void> _verifyActiveConfessionReplies(List<ChatMessage> list) async {
+    final now = DateTime.now();
     final activeReplies = list
         .where(
-          (m) => m.confessionReply != null && !m.confessionReply!.isExpired,
+          (m) =>
+              m.confessionReply != null &&
+              !m.confessionReply!.isExpiredAt(
+                now,
+                messageCreatedAt: m.createdAt,
+              ),
         )
         .toList();
     if (activeReplies.isEmpty) return;
@@ -1454,6 +1460,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
       if (!mounted) return;
 
       final activeAllIds = <String>{};
+      final activeAllTexts = <String>{};
       final activeMineIds = <String>{};
       final activeMineTexts = <String>{};
       final serverDeletedIds = <String>{};
@@ -1469,9 +1476,10 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
           continue;
         }
         activeAllIds.addAll(ids);
+        final text = p.displayText.trim();
+        if (text.isNotEmpty) activeAllTexts.add(text);
         if (p.isAuthor) {
           activeMineIds.addAll(ids);
-          final text = p.displayText.trim();
           if (text.isNotEmpty) activeMineTexts.add(text);
         }
       }
@@ -1490,18 +1498,22 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
           continue;
         }
 
-        // 2) For our own confession ("Replied to your confession"),
-        //    GET /social/feed/ is the sole source of active "Mine" posts —
-        //    if it is no longer present, it was deleted or expired.
-        if (!m.isMe) {
-          final foundById =
-              id.isNotEmpty &&
-              (activeMineIds.contains(id) || activeAllIds.contains(id));
-          final foundByText = text.isNotEmpty && activeMineTexts.contains(text);
-          if (!foundById && !foundByText) {
-            if (id.isNotEmpty) deletedIds.add(id);
-            if (text.isNotEmpty) deletedTexts.add(text);
-          }
+        // 2) GET /social/feed/ (with the app's fixed feed coords) returns all
+        //    active confessions — both ours ("Mine") and others' ("Feed").
+        //    If the referenced confession is absent, it was deleted or expired.
+        final foundById =
+            id.isNotEmpty &&
+            (m.isMe
+                ? activeAllIds.contains(id)
+                : (activeMineIds.contains(id) || activeAllIds.contains(id)));
+        final foundByText =
+            text.isNotEmpty &&
+            (m.isMe
+                ? activeAllTexts.contains(text)
+                : activeMineTexts.contains(text));
+        if (!foundById && !foundByText) {
+          if (id.isNotEmpty) deletedIds.add(id);
+          if (text.isNotEmpty) deletedTexts.add(text);
         }
       }
 
@@ -2994,6 +3006,7 @@ class _MessageBubble extends StatelessWidget {
                 _ConfessionReplyBanner(
                   reply: m.confessionReply!,
                   isMe: m.isMe,
+                  messageCreatedAt: m.createdAt,
                 ),
               if (hasReply) ...[
                 Padding(
@@ -3514,14 +3527,24 @@ class _VideoOneTimeBodyState extends State<_VideoOneTimeBody> {
 /// - After 24h (expired/deleted): hides the preview card and shows only
 ///   "Replied to a confession".
 class _ConfessionReplyBanner extends StatelessWidget {
-  const _ConfessionReplyBanner({required this.reply, required this.isMe});
+  const _ConfessionReplyBanner({
+    required this.reply,
+    required this.isMe,
+    this.messageCreatedAt,
+  });
 
   final ConfessionReplyContext reply;
   final bool isMe;
+  final DateTime? messageCreatedAt;
 
   @override
   Widget build(BuildContext context) {
-    final showCard = !reply.isExpired && reply.confessionText.trim().isNotEmpty;
+    final showCard =
+        !reply.isExpiredAt(
+          DateTime.now(),
+          messageCreatedAt: messageCreatedAt,
+        ) &&
+        reply.confessionText.trim().isNotEmpty;
     final align = isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start;
 
     if (!showCard) {

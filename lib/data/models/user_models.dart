@@ -1381,14 +1381,17 @@ class ConfessionReplyContext {
   static const Duration vanishAfter = Duration(hours: 24);
 
   /// True once the referenced confession is deleted or past 24 hours.
-  bool isExpiredAt(DateTime now) {
+  /// Falls back to [messageCreatedAt] when the confession timestamps are absent
+  /// (a confession always existed at or before the note replying to it).
+  bool isExpiredAt(DateTime now, {DateTime? messageCreatedAt}) {
     if (isDeleted) return true;
     final nowUtc = now.toUtc();
     if (confessionExpiresAt != null) {
       return !nowUtc.isBefore(confessionExpiresAt!.toUtc());
     }
-    if (confessionCreatedAt != null) {
-      return nowUtc.difference(confessionCreatedAt!.toUtc()) >= vanishAfter;
+    final ts = confessionCreatedAt ?? messageCreatedAt;
+    if (ts != null) {
+      return nowUtc.difference(ts.toUtc()) >= vanishAfter;
     }
     return false;
   }
