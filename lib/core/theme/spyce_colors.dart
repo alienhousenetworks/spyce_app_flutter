@@ -28,6 +28,10 @@ abstract final class SpyceColors {
   static const flameDim = Color(0x1FFF5122);
   static const flameGlow = Color(0x40FF5122);
 
+  // Deeper ember orange used in Chat (bubbles, send button, badges, accents)
+  static const chatFlame = Color(0xFFD83A14);
+  static const chatFlameDim = Color(0x1FD83A14);
+
   // Original orange, used ONLY by the Feed
   static const feedFlame = Color(0xFFE07E42);
   static const feedFlameMid = Color(0xFFD26A39);

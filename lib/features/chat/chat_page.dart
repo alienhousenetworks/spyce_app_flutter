@@ -734,7 +734,7 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
               Padding(
                 padding: const EdgeInsets.only(right: 6),
                 child: Material(
-                  color: SpyceColors.flameDim,
+                  color: SpyceColors.chatFlameDim,
                   borderRadius: BorderRadius.circular(22),
                   child: InkWell(
                     borderRadius: BorderRadius.circular(22),
@@ -750,13 +750,13 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
                           const Icon(
                             Icons.favorite_rounded,
                             size: 16,
-                            color: SpyceColors.flameSoft,
+                            color: SpyceColors.chatFlame,
                           ),
                           const SizedBox(width: 6),
                           Text(
                             likesCount > 0 ? 'Likes $likesCount' : 'Likes',
                             style: GoogleFonts.dmSans(
-                              color: SpyceColors.flameSoft,
+                              color: SpyceColors.chatFlame,
                               fontWeight: FontWeight.w700,
                               fontSize: 13,
                             ),
@@ -789,7 +789,7 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                   decoration: BoxDecoration(
-                    color: SpyceColors.flameDim,
+                    color: SpyceColors.chatFlameDim,
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Text(
@@ -797,7 +797,7 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
                     style: GoogleFonts.dmSans(
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
-                      color: SpyceColors.flameSoft,
+                      color: SpyceColors.chatFlame,
                     ),
                   ),
                 ),
@@ -831,7 +831,7 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
                                   shape: BoxShape.circle,
                                   gradient: LinearGradient(
                                     colors: [
-                                      SpyceColors.pink.withValues(alpha: 0.9),
+                                      SpyceColors.chatFlame.withValues(alpha: 0.9),
                                       SpyceColors.gold.withValues(alpha: 0.8),
                                     ],
                                   ),
@@ -851,7 +851,7 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
                                     vertical: 2,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: SpyceColors.flame,
+                                    color: SpyceColors.chatFlame,
                                     borderRadius: BorderRadius.circular(10),
                                     border: Border.all(
                                       color: SpyceColors.dark950,
@@ -878,7 +878,7 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
                             style: GoogleFonts.dmSans(
                               fontSize: 11,
                               fontWeight: FontWeight.w700,
-                              color: SpyceColors.flameSoft,
+                              color: SpyceColors.chatFlame,
                             ),
                           ),
                         ],
@@ -916,7 +916,7 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
                                     vertical: 1.5,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: SpyceColors.flame,
+                                    color: SpyceColors.chatFlame,
                                     borderRadius: BorderRadius.circular(8),
                                     border: Border.all(
                                       color: SpyceColors.dark950,
@@ -971,7 +971,7 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
                   subtitle: 'Tap a new match above to start a conversation.',
                 )
               : RefreshIndicator(
-                  color: SpyceColors.pink,
+                  color: SpyceColors.chatFlame,
                   onRefresh: _load,
                   child: ListView.separated(
                     padding: const EdgeInsets.only(top: 4, bottom: 24),
@@ -1057,7 +1057,7 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
                                           time,
                                           style: TextStyle(
                                             color: c.unreadCount > 0
-                                                ? SpyceColors.flameSoft
+                                                ? SpyceColors.chatFlame
                                                 : SpyceColors.dark200,
                                             fontSize: 12,
                                             fontWeight: c.unreadCount > 0
@@ -1082,7 +1082,7 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
                                                   ? SpyceColors.white
                                                   : hasMsg
                                                   ? SpyceColors.dark100
-                                                  : SpyceColors.flameSoft,
+                                                  : SpyceColors.chatFlame,
                                               fontSize: 13.5,
                                               fontWeight: c.unreadCount > 0
                                                   ? FontWeight.w600
@@ -1102,7 +1102,7 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
                                               vertical: 2,
                                             ),
                                             decoration: BoxDecoration(
-                                              color: SpyceColors.flame,
+                                              color: SpyceColors.chatFlame,
                                               borderRadius:
                                                   BorderRadius.circular(10),
                                             ),
@@ -1803,7 +1803,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
             ListTile(
               leading: const Icon(
                 Icons.photo_library_outlined,
-                color: SpyceColors.pinkSoft,
+                color: SpyceColors.chatFlame,
               ),
               title: const Text(
                 'Photo from gallery',
@@ -1814,7 +1814,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
             ListTile(
               leading: const Icon(
                 Icons.photo_camera_outlined,
-                color: SpyceColors.pinkSoft,
+                color: SpyceColors.chatFlame,
               ),
               title: const Text(
                 'Take photo',
@@ -2565,12 +2565,12 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
                                 height: 22,
                                 child: CircularProgressIndicator(
                                   strokeWidth: 2,
-                                  color: SpyceColors.pinkSoft,
+                                  color: SpyceColors.chatFlame,
                                 ),
                               )
                             : const Icon(
                                 Icons.attach_file_rounded,
-                                color: SpyceColors.pinkSoft,
+                                color: SpyceColors.chatFlame,
                               ),
                       ),
                       Expanded(
@@ -2594,7 +2594,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
                       IconButton.filled(
                         onPressed: (sending || uploadingMedia) ? null : _send,
                         style: IconButton.styleFrom(
-                          backgroundColor: SpyceColors.pink,
+                          backgroundColor: SpyceColors.chatFlame,
                           foregroundColor: SpyceColors.white,
                         ),
                         icon: const Icon(Icons.send_rounded),
@@ -2706,7 +2706,7 @@ class _SwipeToReplyState extends State<_SwipeToReply>
                     height: 32,
                     decoration: BoxDecoration(
                       color: progress >= 1.0
-                          ? SpyceColors.flame.withValues(alpha: 0.22)
+                          ? SpyceColors.chatFlame.withValues(alpha: 0.22)
                           : SpyceColors.dark700,
                       shape: BoxShape.circle,
                     ),
@@ -2714,7 +2714,7 @@ class _SwipeToReplyState extends State<_SwipeToReply>
                       Icons.reply_rounded,
                       size: 18,
                       color: progress >= 1.0
-                          ? SpyceColors.flame
+                          ? SpyceColors.chatFlame
                           : SpyceColors.white,
                     ),
                   ),
@@ -2759,7 +2759,7 @@ class _ReplyPreviewBar extends StatelessWidget {
             width: 3.5,
             height: 36,
             decoration: BoxDecoration(
-              color: SpyceColors.flame,
+              color: SpyceColors.chatFlame,
               borderRadius: BorderRadius.circular(2),
             ),
           ),
@@ -2774,7 +2774,7 @@ class _ReplyPreviewBar extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: GoogleFonts.dmSans(
-                    color: SpyceColors.flameSoft,
+                    color: SpyceColors.chatFlame,
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
                   ),
@@ -2846,7 +2846,7 @@ class _MessageBubble extends StatelessWidget {
           : EdgeInsets.zero,
       decoration: BoxDecoration(
         color: highlighted
-            ? SpyceColors.flame.withValues(alpha: 0.16)
+            ? SpyceColors.chatFlame.withValues(alpha: 0.16)
             : Colors.transparent,
         borderRadius: BorderRadius.circular(18),
       ),
@@ -2870,7 +2870,7 @@ class _MessageBubble extends StatelessWidget {
                     ? const EdgeInsets.symmetric(horizontal: 12, vertical: 10)
                     : const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                 decoration: BoxDecoration(
-                  color: m.isMe ? SpyceColors.pink : SpyceColors.dark700,
+                  color: m.isMe ? SpyceColors.chatFlame : SpyceColors.dark700,
                   borderRadius: BorderRadius.only(
                     topLeft: const Radius.circular(16),
                     topRight: const Radius.circular(16),
@@ -2903,7 +2903,7 @@ class _MessageBubble extends StatelessWidget {
                                       width: 3.5,
                                       color: m.isMe
                                           ? Colors.white.withValues(alpha: 0.85)
-                                          : SpyceColors.flameSoft,
+                                          : SpyceColors.chatFlame,
                                     ),
                                     Flexible(
                                       child: Padding(
@@ -2925,7 +2925,7 @@ class _MessageBubble extends StatelessWidget {
                                               style: GoogleFonts.dmSans(
                                                 color: m.isMe
                                                     ? Colors.white
-                                                    : SpyceColors.flameSoft,
+                                                    : SpyceColors.chatFlame,
                                                 fontSize: 11.5,
                                                 fontWeight: FontWeight.w700,
                                               ),
@@ -3191,7 +3191,7 @@ class _OneTimeMediaDialog extends StatelessWidget {
                                   height: 240,
                                   child: Center(
                                     child: CircularProgressIndicator(
-                                      color: SpyceColors.pink,
+                                      color: SpyceColors.chatFlame,
                                     ),
                                   ),
                                 ),
@@ -3312,7 +3312,7 @@ class _VideoOneTimeBodyState extends State<_VideoOneTimeBody> {
       return const SizedBox(
         height: 240,
         child: Center(
-          child: CircularProgressIndicator(color: SpyceColors.pink),
+          child: CircularProgressIndicator(color: SpyceColors.chatFlame),
         ),
       );
     }
@@ -3378,7 +3378,7 @@ class _VideoOneTimeBodyState extends State<_VideoOneTimeBody> {
             ctrl,
             allowScrubbing: true,
             colors: const VideoProgressColors(
-              playedColor: SpyceColors.pink,
+              playedColor: SpyceColors.chatFlame,
               bufferedColor: Colors.white30,
               backgroundColor: Colors.white12,
             ),
@@ -3438,7 +3438,7 @@ class _ConfessionReplyBanner extends StatelessWidget {
     final bar = Container(
       width: 3,
       decoration: BoxDecoration(
-        color: SpyceColors.flameSoft.withValues(alpha: 0.75),
+        color: SpyceColors.chatFlame.withValues(alpha: 0.85),
         borderRadius: BorderRadius.circular(2),
       ),
     );
@@ -3507,7 +3507,7 @@ class _ConfessionReplyBanner extends StatelessWidget {
                 const Icon(
                   Icons.nightlight_round,
                   size: 11.5,
-                  color: SpyceColors.flameSoft,
+                  color: SpyceColors.chatFlame,
                 ),
                 const SizedBox(width: 4),
                 Text(
