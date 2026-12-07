@@ -583,8 +583,8 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
   }
 
   Future<void> _editAgePrefs() async {
-    var minA = (profile?.agePreferenceMin ?? 18).toDouble();
-    var maxA = (profile?.agePreferenceMax ?? 45).toDouble();
+    var minA = (profile?.agePreferenceMin ?? 18).toDouble().clamp(18.0, 100.0);
+    var maxA = (profile?.agePreferenceMax ?? 45).toDouble().clamp(minA, 100.0);
     // Default Anywhere (worldwide / no radius). 1–1000 km when limited.
     var anywhere = profile?.isDiscoveryAnywhere ?? true;
     var dist = (profile?.effectiveDistanceKm ?? 50).toDouble().clamp(
@@ -643,7 +643,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                   RangeSlider(
                     values: RangeValues(minA, maxA),
                     min: 18,
-                    max: 80,
+                    max: 100,
                     activeColor: SpyceColors.pink,
                     onChanged: (v) => setLocal(() {
                       minA = v.start;

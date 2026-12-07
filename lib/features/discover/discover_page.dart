@@ -678,8 +678,14 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (ctx) {
-        var minAge = (filters['min_age'] as num?)?.toDouble() ?? 18;
-        var maxAge = (filters['max_age'] as num?)?.toDouble() ?? 100;
+        var minAge = ((filters['min_age'] as num?)?.toDouble() ?? 18).clamp(
+          18.0,
+          100.0,
+        );
+        var maxAge = ((filters['max_age'] as num?)?.toDouble() ?? 100).clamp(
+          minAge,
+          100.0,
+        );
         // 0 = Anywhere; 1–1000 = radius. Default Anywhere.
         var distance = (filters['distance'] as num?)?.toDouble() ?? 0;
         var anywhere = distance <= 0;
@@ -834,8 +840,8 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                     RangeSlider(
                       values: RangeValues(minAge, maxAge),
                       min: 18,
-                      max: 80,
-                      activeColor: SpyceColors.feedFlame,
+                      max: 100,
+                      activeColor: SpyceColors.flame,
                       onChanged: (v) => setModal(() {
                         minAge = v.start;
                         maxAge = v.end;
@@ -862,7 +868,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                             color: anywhere ? Colors.white : Colors.white70,
                           ),
                           selected: anywhere,
-                          selectedColor: SpyceColors.feedFlame,
+                          selectedColor: SpyceColors.flame,
                           labelStyle: TextStyle(
                             color: anywhere ? Colors.white : Colors.white70,
                             fontWeight: FontWeight.w600,
@@ -880,7 +886,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                             color: !anywhere ? Colors.white : Colors.white70,
                           ),
                           selected: !anywhere,
-                          selectedColor: SpyceColors.feedFlame,
+                          selectedColor: SpyceColors.flame,
                           labelStyle: TextStyle(
                             color: !anywhere ? Colors.white : Colors.white70,
                             fontWeight: FontWeight.w600,
@@ -918,7 +924,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                         min: 1,
                         max: screenMaxDist,
                         divisions: 999,
-                        activeColor: SpyceColors.feedFlame,
+                        activeColor: SpyceColors.flame,
                         label: '${distance.round()} km',
                         onChanged: (v) => setModal(() {
                           anywhere = false;
@@ -974,7 +980,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                         fillColor: Colors.black26,
                         prefixIcon: const Icon(
                           Icons.location_city,
-                          color: SpyceColors.feedFlameSoft,
+                          color: SpyceColors.flame,
                         ),
                         suffixIcon: cityLoading
                             ? const Padding(
@@ -984,7 +990,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                                   height: 18,
                                   child: CircularProgressIndicator(
                                     strokeWidth: 2,
-                                    color: SpyceColors.feedFlameSoft,
+                                    color: SpyceColors.flame,
                                   ),
                                 ),
                               )
@@ -1049,7 +1055,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                               dense: true,
                               leading: const Icon(
                                 Icons.place_outlined,
-                                color: SpyceColors.feedFlameSoft,
+                                color: SpyceColors.flame,
                                 size: 20,
                               ),
                               title: Text(
@@ -1129,7 +1135,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                               fontSize: 12,
                             ),
                           ),
-                          backgroundColor: SpyceColors.feedFlame.withValues(
+                          backgroundColor: SpyceColors.flame.withValues(
                             alpha: 0.35,
                           ),
                           side: BorderSide.none,
@@ -1168,7 +1174,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                           ChoiceChip(
                             label: const Text('Any Intent'),
                             selected: selectedIntent.isEmpty,
-                            selectedColor: SpyceColors.feedFlame,
+                            selectedColor: SpyceColors.flame,
                             labelStyle: TextStyle(
                               color: selectedIntent.isEmpty
                                   ? Colors.white
@@ -1184,7 +1190,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                             return ChoiceChip(
                               label: Text(opt.name),
                               selected: isSel,
-                              selectedColor: SpyceColors.feedFlame,
+                              selectedColor: SpyceColors.flame,
                               labelStyle: TextStyle(
                                 color: isSel ? Colors.white : Colors.white70,
                               ),
@@ -1204,7 +1210,10 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                         style: TextStyle(color: Colors.white),
                       ),
                       value: online,
-                      activeThumbColor: SpyceColors.feedFlame,
+                      activeThumbColor: SpyceColors.flame,
+                      activeTrackColor: SpyceColors.flame.withValues(
+                        alpha: 0.45,
+                      ),
                       onChanged: (v) => setModal(() => online = v),
                     ),
                     const SizedBox(height: 16),
