@@ -470,80 +470,20 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     final uid = p.userId ?? p.id;
     if (uid.isEmpty) return;
 
-    final ctrl = TextEditingController();
-    final ok = await showModalBottomSheet<bool>(
+    final text = await showModalBottomSheet<String>(
       context: context,
       backgroundColor: SpyceColors.dark800,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (ctx) {
-        return Padding(
-          padding: EdgeInsets.fromLTRB(
-            20,
-            16,
-            20,
-            24 + MediaQuery.of(ctx).viewInsets.bottom,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'Message ${p.shortName}',
-                style: GoogleFonts.syne(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w700,
-                  color: Colors.white,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'Direct message (your gender + sexuality can reach theirs). They must accept to chat.',
-                style: TextStyle(
-                  color: Colors.white.withValues(alpha: 0.55),
-                  fontSize: 13,
-                ),
-              ),
-              const SizedBox(height: 14),
-              TextField(
-                controller: ctrl,
-                maxLines: 4,
-                maxLength: 500,
-                autofocus: true,
-                style: const TextStyle(color: Colors.white),
-                decoration: const InputDecoration(
-                  hintText: 'Say hi (min 3 characters)…',
-                ),
-              ),
-              const SizedBox(height: 12),
-              SpycePrimaryButton(
-                label: 'Send message',
-                icon: Icons.chat_bubble_outline,
-                onPressed: () {
-                  if (ctrl.text.trim().length < 3) {
-                    ScaffoldMessenger.of(ctx).showSnackBar(
-                      const SnackBar(
-                        content: Text('Write at least 3 characters'),
-                      ),
-                    );
-                    return;
-                  }
-                  Navigator.pop(ctx, true);
-                },
-              ),
-            ],
-          ),
-        );
-      },
+      builder: (_) => _DirectMessageSheet(
+        title: 'Message ${p.shortName}',
+        subtitle:
+            'Direct message (your gender + sexuality can reach theirs). They must accept to chat.',
+      ),
     );
-    if (ok != true || !mounted) {
-      ctrl.dispose();
-      return;
-    }
-    final text = ctrl.text.trim();
-    ctrl.dispose();
+    if (text == null || text.isEmpty || !mounted) return;
     try {
       final res = await ref
           .read(feedRepositoryProvider)
@@ -553,6 +493,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
         _showToast(res['error']?.toString() ?? 'Could not send');
         return;
       }
+      ref.read(chatListRefreshProvider.notifier).state++;
       _showToast('Message sent to ${p.shortName}');
     } on ApiException catch (e) {
       if (mounted) _showToast(e.message);
@@ -1669,6 +1610,97 @@ class _VarietyBridgePage extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Self-contained direct-message bottom sheet that owns and safely disposes
+/// its [TextEditingController] only after the close animation completes.
+class _DirectMessageSheet extends StatefulWidget {
+  const _DirectMessageSheet({
+    required this.title,
+    required this.subtitle,
+  });
+
+  final String title;
+  final String subtitle;
+
+  @override
+  State<_DirectMessageSheet> createState() => _DirectMessageSheetState();
+}
+
+class _DirectMessageSheetState extends State<_DirectMessageSheet> {
+  final _ctrl = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final text = _ctrl.text.trim();
+    if (text.length < 3) {
+      setState(() => _error = 'Write at least 3 characters');
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    Navigator.of(context).pop(text);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        20,
+        16,
+        20,
+        24 + MediaQuery.of(context).viewInsets.bottom,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            widget.title,
+            style: GoogleFonts.syne(
+              fontSize: 20,
+              fontWeight: FontWeight.w700,
+              color: Colors.white,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            widget.subtitle,
+            style: TextStyle(
+              color: Colors.white.withValues(alpha: 0.55),
+              fontSize: 13,
+            ),
+          ),
+          const SizedBox(height: 14),
+          TextField(
+            controller: _ctrl,
+            maxLines: 4,
+            maxLength: 500,
+            autofocus: true,
+            style: const TextStyle(color: Colors.white),
+            onChanged: (_) {
+              if (_error != null) setState(() => _error = null);
+            },
+            decoration: InputDecoration(
+              hintText: 'Say hi (min 3 characters)…',
+              errorText: _error,
+            ),
+          ),
+          const SizedBox(height: 12),
+          SpycePrimaryButton(
+            label: 'Send message',
+            icon: Icons.chat_bubble_outline,
+            onPressed: _submit,
+          ),
+        ],
       ),
     );
   }
