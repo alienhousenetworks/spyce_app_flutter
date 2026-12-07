@@ -1429,9 +1429,29 @@ class _ProfileIncompleteView extends StatelessWidget {
   final List<String> missingFields;
   final VoidCallback onRefresh;
 
+  static String _clarifySettingsCopy(String raw) {
+    return raw
+        .replaceAll(
+          RegExp(r'Profile is Paused \(Unpause in settings\)', caseSensitive: false),
+          'Profile is paused (unpause in Profile → Discovery Settings)',
+        )
+        .replaceAll(
+          RegExp(r'\(Unpause in settings\)', caseSensitive: false),
+          '(unpause in Profile → Discovery Settings)',
+        )
+        .replaceAll(
+          RegExp(r'Profile is Hidden \(Unhide in settings\)', caseSensitive: false),
+          'Profile is hidden (turn off Incognito Mode in Profile → Discovery Settings)',
+        )
+        .replaceAll(
+          RegExp(r'\(Unhide in settings\)', caseSensitive: false),
+          '(turn off Incognito Mode in Profile → Discovery Settings)',
+        );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final missing = missingFields.isNotEmpty
+    final rawMissing = missingFields.isNotEmpty
         ? missingFields
         : (profile?.missingFields.isNotEmpty == true
               ? profile!.missingFields
@@ -1443,6 +1463,10 @@ class _ProfileIncompleteView extends StatelessWidget {
                   'Preferred Genders (Looking for)',
                   'Bio (at least 20 characters)',
                 ]);
+    final missing = rawMissing.map(_clarifySettingsCopy).toList();
+    final displayMessage = message != null
+        ? _clarifySettingsCopy(message!)
+        : 'Complete your profile setup to unlock the discovery feed and start matching.';
 
     return Center(
       child: SingleChildScrollView(
@@ -1474,8 +1498,7 @@ class _ProfileIncompleteView extends StatelessWidget {
             ),
             const SizedBox(height: 10),
             Text(
-              message ??
-                  'Complete your profile setup to unlock the discovery feed and start matching.',
+              displayMessage,
               textAlign: TextAlign.center,
               style: TextStyle(
                 color: SpyceColors.white.withValues(alpha: 0.7),

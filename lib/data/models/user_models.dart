@@ -2626,10 +2626,12 @@ class UserProfile {
       list.add('Face Verification');
     }
     if (isPaused) {
-      list.add('Profile is Paused (Unpause in settings)');
+      list.add('Profile is paused (unpause in Profile → Discovery Settings)');
     }
     if (isHidden) {
-      list.add('Profile is Hidden (Unhide in settings)');
+      list.add(
+        'Profile is hidden (turn off Incognito Mode in Profile → Discovery Settings)',
+      );
     }
     return list;
   }
