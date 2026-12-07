@@ -214,36 +214,6 @@ class CallOverlay extends ConsumerWidget {
                         ),
                       ),
                     ],
-                    if (call.isP2p != null || d.selectedLocalType != null) ...[
-                      const SizedBox(height: 8),
-                      GestureDetector(
-                        onTap: ctrl.toggleDiagnostics,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: call.isP2p == true
-                                ? SpyceColors.teal.withValues(alpha: 0.2)
-                                : SpyceColors.gold.withValues(alpha: 0.2),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Text(
-                            d.selectedLocalType != null
-                                ? d.pathLabel
-                                : (call.isP2p == true
-                                    ? 'P2P direct'
-                                    : 'Relay (TURN)'),
-                            style: TextStyle(
-                              color: call.isP2p == true
-                                  ? SpyceColors.teal
-                                  : SpyceColors.gold,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
                   ],
                 ),
               ),
