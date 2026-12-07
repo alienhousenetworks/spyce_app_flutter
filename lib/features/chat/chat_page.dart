@@ -2160,8 +2160,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
             }
             if (m.isVideo != isVideo) continue;
             final mu = m.mediaUrl;
-            if (mu == null || mu.isEmpty) continue;
-            if (!(mu.startsWith('http') || mu.startsWith('/media'))) continue;
+            if (mu == null || mu.isEmpty || mu == path) continue;
             if (m.createdAt == null) continue;
             if (DateTime.now().difference(m.createdAt!).inMinutes >= 10) {
               continue;
@@ -2179,29 +2178,43 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
             list = merged.where((m) => m.id != localId).toList();
             await ChatLocalStore.instance.save(widget.conversationId, list);
           } else {
-            // Keep optimistic in sending state (never a fake single tick)
-            list = merged
-                .map(
-                  (m) => m.id == localId
-                      ? m.copyWith(
-                          localStatus: ChatSendStatus.sending,
-                          text: isVideo
-                              ? '🎥 Processing video…'
-                              : '📷 Processing photo…',
-                        )
-                      : m,
-                )
-                .toList();
-            if (!list.any((m) => m.id == localId)) {
-              list = [
-                ...list,
-                optimistic.copyWith(
-                  localStatus: ChatSendStatus.sending,
-                  text: isVideo
-                      ? '🎥 Processing video…'
-                      : '📷 Processing photo…',
-                ),
-              ];
+            final alreadyReplacedByServer = merged.any(
+              (m) =>
+                  m.isMedia &&
+                  m.isMe &&
+                  m.isVideo == isVideo &&
+                  !m.id.startsWith('local-') &&
+                  !preExistingIds.contains(m.id),
+            );
+            if (alreadyReplacedByServer) {
+              foundMedia = true;
+              list = merged.where((m) => m.id != localId).toList();
+              await ChatLocalStore.instance.save(widget.conversationId, list);
+            } else {
+              // Keep optimistic in sending state (never a fake single tick)
+              list = merged
+                  .map(
+                    (m) => m.id == localId
+                        ? m.copyWith(
+                            localStatus: ChatSendStatus.sending,
+                            text: isVideo
+                                ? '🎥 Processing video…'
+                                : '📷 Processing photo…',
+                          )
+                        : m,
+                  )
+                  .toList();
+              if (!list.any((m) => m.id == localId)) {
+                list = [
+                  ...list,
+                  optimistic.copyWith(
+                    localStatus: ChatSendStatus.sending,
+                    text: isVideo
+                        ? '🎥 Processing video…'
+                        : '📷 Processing photo…',
+                  ),
+                ];
+              }
             }
           }
           if (mounted) {
