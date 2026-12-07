@@ -245,8 +245,10 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
     }
   }
 
-  /// Ensure each conversation has an accurate unread count even when
-  /// `GET /conversations/` omits `unread_count` or returns 0.
+  /// Ensure each conversation has an accurate unread count:
+  /// - Clears stale badges once the user has opened the chat after its latest message.
+  /// - Computes exact unread counts for chats with newer incoming messages even
+  ///   when `GET /conversations/` omits `unread_count` or returns 0.
   Future<List<ConversationItem>> _hydrateUnreadCounts(
     List<ConversationItem> convos,
     ChatRepository chat,
@@ -259,18 +261,30 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
     final toCheck = <int>[];
     for (var i = 0; i < updated.length; i++) {
       final c = updated[i];
+      final openedAt = lastOpened[c.id];
+      final updatedUtc = c.updatedAt?.toUtc();
+
+      // If the user already opened this chat at or after its latest message,
+      // clear any stale unread badge immediately.
+      if (openedAt != null &&
+          (updatedUtc == null || !updatedUtc.isAfter(openedAt))) {
+        if (c.unreadCount > 0) {
+          updated[i] = c.copyWith(unreadCount: 0);
+        }
+        continue;
+      }
+
       if (c.unreadCount > 0) continue;
       if (c.lastMessage?.trim().isEmpty ?? true) continue;
 
-      final openedAt = lastOpened[c.id];
       final lastFromPeer =
           c.lastMessageSenderId != null &&
           c.lastMessageSenderId!.isNotEmpty &&
           c.lastMessageSenderId != myId;
       final lastUnseen = lastFromPeer && c.lastMessageIsSeen != true;
       final newerThanOpen =
-          c.updatedAt != null &&
-          (openedAt == null || c.updatedAt!.toUtc().isAfter(openedAt));
+          updatedUtc != null &&
+          (openedAt == null || updatedUtc.isAfter(openedAt));
 
       if (lastUnseen || newerThanOpen) {
         toCheck.add(i);
@@ -284,11 +298,18 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
     await Future.wait(
       indices.map((idx) async {
         final c = updated[idx];
+        final openedAt = lastOpened[c.id];
         try {
           final msgs = await chat.getMessages(c.id, myId: myId);
-          final unread = msgs
-              .where((m) => !m.isMe && !m.isSeen && !m.isDeleted)
-              .length;
+          final unread = msgs.where((m) {
+            if (m.isMe || m.isSeen || m.isDeleted) return false;
+            if (openedAt != null &&
+                m.createdAt != null &&
+                !m.createdAt!.toUtc().isAfter(openedAt)) {
+              return false;
+            }
+            return true;
+          }).length;
           if (unread > 0) {
             updated[idx] = c.copyWith(unreadCount: unread);
           }
@@ -1060,8 +1081,17 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
                       final hasMsg = c.lastMessage?.isNotEmpty == true;
                       return InkWell(
                         onTap: () async {
+                          final nowUtc = DateTime.now().toUtc();
+                          final msgUtc = c.updatedAt?.toUtc();
+                          final openedAt =
+                              (msgUtc != null && msgUtc.isAfter(nowUtc))
+                              ? msgUtc
+                              : nowUtc;
                           unawaited(
-                            ChatLocalStore.instance.markConversationOpened(c.id),
+                            ChatLocalStore.instance.markConversationOpened(
+                              c.id,
+                              at: openedAt,
+                            ),
                           );
                           if (c.unreadCount > 0 && mounted) {
                             setState(() {
@@ -1086,8 +1116,14 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
                           );
 
                           if (!mounted) return;
+                          final returnNow = DateTime.now().toUtc();
+                          final returnAt =
+                              (msgUtc != null && msgUtc.isAfter(returnNow))
+                              ? msgUtc
+                              : returnNow;
                           await ChatLocalStore.instance.markConversationOpened(
                             c.id,
+                            at: returnAt,
                           );
                           await _rememberLocalPreview(c.id);
                           if (!mounted) return;
@@ -1353,6 +1389,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
         messages = upsertIncomingWsMessage(messages, incoming);
       });
       unawaited(ChatLocalStore.instance.save(widget.conversationId, messages));
+      _markThreadOpened(messages);
       if (!hadSameId) {
         _jumpBottom();
       }
@@ -1455,9 +1492,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
         loading = false;
       });
       _jumpBottom();
-      unawaited(
-        ChatLocalStore.instance.markConversationOpened(widget.conversationId),
-      );
+      _markThreadOpened(merged);
       _markIncomingSeen(merged);
       unawaited(_verifyActiveConfessionReplies(merged));
     } on ApiException catch (e) {
@@ -1645,6 +1680,22 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
     } catch (_) {
       // Network/API error — keep existing banners untouched.
     }
+  }
+
+  void _markThreadOpened(List<ChatMessage> list) {
+    var stamp = DateTime.now().toUtc();
+    for (final m in list) {
+      final t = m.createdAt?.toUtc();
+      if (t != null && t.isAfter(stamp)) {
+        stamp = t;
+      }
+    }
+    unawaited(
+      ChatLocalStore.instance.markConversationOpened(
+        widget.conversationId,
+        at: stamp,
+      ),
+    );
   }
 
   /// Mark unread *text* messages as seen.
@@ -2267,6 +2318,22 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
     return url.startsWith('/') || RegExp(r'^[A-Za-z]:[\\/]').hasMatch(url);
   }
 
+  bool _needsApiAuthHeaders(String url) {
+    final uri = Uri.tryParse(url);
+    final apiUri = Uri.tryParse(Env.apiBaseUrl);
+    if (uri == null || apiUri == null) return false;
+    if (uri.host.toLowerCase() != apiUri.host.toLowerCase()) return false;
+    final q = uri.query.toLowerCase();
+    // Presigned S3/R2/MinIO/GCS URLs reject requests that also carry an
+    // Authorization header (HTTP 400 "Only one auth mechanism allowed").
+    if (q.contains('x-amz-') ||
+        q.contains('signature=') ||
+        q.contains('x-goog-signature=')) {
+      return false;
+    }
+    return true;
+  }
+
   /// One-time media: open with viewer-username watermark; after close, receiver
   /// marks seen (server deletes file + soft-deletes message) ONLY if the media
   /// actually loaded/played so failed loads don't burn the one-time message.
@@ -2287,10 +2354,13 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
     }
 
     final stampName = ref.read(viewerUsernameProvider);
-    final token = await ref.read(tokenStorageProvider).getAccessToken();
-    final authHeaders = (token != null && token.isNotEmpty)
-        ? <String, String>{'Authorization': 'Bearer $token'}
-        : const <String, String>{};
+    Map<String, String> authHeaders = const <String, String>{};
+    if (!_isLocalMedia(url) && _needsApiAuthHeaders(url)) {
+      final token = await ref.read(tokenStorageProvider).getAccessToken();
+      if (token != null && token.isNotEmpty) {
+        authHeaders = <String, String>{'Authorization': 'Bearer $token'};
+      }
+    }
     var didView = false;
 
     if (!mounted) return;
@@ -3234,6 +3304,7 @@ class _MessageBubble extends StatelessWidget {
       final sending = m.localStatus == ChatSendStatus.sending;
       final canOpen = !sending && m.mediaUrl != null && m.mediaUrl!.isNotEmpty;
       return GestureDetector(
+        behavior: HitTestBehavior.opaque,
         onTap: canOpen ? onOpenMedia : null,
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -3405,7 +3476,8 @@ class _OneTimeMediaDialog extends StatelessWidget {
                               )
                             : CachedNetworkImage(
                                 imageUrl: url,
-                                httpHeaders: authHeaders,
+                                httpHeaders:
+                                    authHeaders.isEmpty ? null : authHeaders,
                                 fit: BoxFit.contain,
                                 imageBuilder: (ctx, provider) {
                                   onViewed();
@@ -3422,12 +3494,17 @@ class _OneTimeMediaDialog extends StatelessWidget {
                                     ),
                                   ),
                                 ),
-                                errorWidget: (_, _, _) => _buildLoadError(
-                                  icon: Icons.broken_image_outlined,
-                                  title: 'Unable to load photo',
-                                  subtitle:
-                                      'Could not fetch this photo right now. It was not deleted — close and try again.',
-                                ),
+                                errorWidget: (_, _, err) {
+                                  debugPrint(
+                                    '[ChatMedia] Photo load failed url=$url auth=${authHeaders.isNotEmpty} err=$err',
+                                  );
+                                  return _buildLoadError(
+                                    icon: Icons.broken_image_outlined,
+                                    title: 'Unable to load photo',
+                                    subtitle:
+                                        'Could not fetch this photo right now. It was not deleted — close and try again.',
+                                  );
+                                },
                               ),
                       ),
               ),
