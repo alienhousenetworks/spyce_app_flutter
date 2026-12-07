@@ -19,18 +19,18 @@ abstract final class SpyceColors {
   static const dark100 = Color(0xFFA0A0A0);
 
   /// Sampled from `assets/animations/flame` (bright fill #E07E42).
-  // New brand orange (buttons, accents, everything except Feed)
-  static const brand = Color(0xFFFF5122);
+  // New brand orange (buttons, toggles, filters, accents — everything except Feed)
+  static const brand = Color(0xFFD83A14);
   static const flame = brand;
-  static const flameMid = Color(0xFFE63E10);
+  static const flameMid = Color(0xFFB82E0D);
   static const flameSoft = Color(0xFFFF7A52);
   static const flamePale = Color(0xFFFFB9A3);
-  static const flameDim = Color(0x1FFF5122);
-  static const flameGlow = Color(0x40FF5122);
+  static const flameDim = Color(0x1FD83A14);
+  static const flameGlow = Color(0x40D83A14);
 
   // Deeper ember orange used in Chat (bubbles, send button, badges, accents)
-  static const chatFlame = Color(0xFFD83A14);
-  static const chatFlameDim = Color(0x1FD83A14);
+  static const chatFlame = brand;
+  static const chatFlameDim = flameDim;
 
   // Original orange, used ONLY by the Feed
   static const feedFlame = Color(0xFFE07E42);

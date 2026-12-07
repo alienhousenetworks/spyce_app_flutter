@@ -1210,10 +1210,6 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                         style: TextStyle(color: Colors.white),
                       ),
                       value: online,
-                      activeThumbColor: SpyceColors.flame,
-                      activeTrackColor: SpyceColors.flame.withValues(
-                        alpha: 0.45,
-                      ),
                       onChanged: (v) => setModal(() => online = v),
                     ),
                     const SizedBox(height: 16),
