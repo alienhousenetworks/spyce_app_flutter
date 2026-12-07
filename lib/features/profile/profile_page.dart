@@ -2231,10 +2231,10 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                         },
                       ),
                       _EditTile(
-                        label: 'Display Name',
-                        value: p?.name ?? '—',
+                        label: 'Display Name (optional)',
+                        value: p?.optionalName ?? 'No name set',
                         onTap: () => _editText(
-                          title: 'Display Name',
+                          title: 'Display Name (optional)',
                           field: 'name',
                           initial: p?.name,
                         ),
