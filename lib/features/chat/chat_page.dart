@@ -2321,14 +2321,16 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
   bool _needsApiAuthHeaders(String url) {
     final uri = Uri.tryParse(url);
     final apiUri = Uri.tryParse(Env.apiBaseUrl);
-    if (uri == null || apiUri == null) return false;
-    if (uri.host.toLowerCase() != apiUri.host.toLowerCase()) return false;
+    if (uri == null) return false;
+    final host = uri.host.toLowerCase();
+    final apiHost = apiUri?.host.toLowerCase() ?? '';
+    final isOurHost =
+        (apiHost.isNotEmpty && host == apiHost) ||
+        host.endsWith('spycenow.com');
+    if (!isOurHost) return false;
     final q = uri.query.toLowerCase();
-    // Presigned S3/R2/MinIO/GCS URLs reject requests that also carry an
-    // Authorization header (HTTP 400 "Only one auth mechanism allowed").
-    if (q.contains('x-amz-') ||
-        q.contains('signature=') ||
-        q.contains('x-goog-signature=')) {
+    // Presigned AWS/R2/GCS URLs reject requests that also carry Authorization.
+    if (q.contains('x-amz-') || q.contains('x-goog-signature=')) {
       return false;
     }
     return true;
@@ -2338,29 +2340,59 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
   /// marks seen (server deletes file + soft-deletes message) ONLY if the media
   /// actually loaded/played so failed loads don't burn the one-time message.
   Future<void> _openMedia(ChatMessage m) async {
+    debugPrint(
+      '[ChatMedia] Tap id=${m.id} type=${m.messageType} isMe=${m.isMe} '
+      'status=${m.localStatus} deleted=${m.isDeleted} rawUrl=${m.mediaUrl}',
+    );
     if (m.isDeleted) return;
-    final url = resolveChatMediaUrl(m.mediaUrl) ?? m.mediaUrl;
+    if (m.localStatus == ChatSendStatus.sending) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Still uploading…')));
+      }
+      return;
+    }
+
+    var target = m;
+    var url = resolveChatMediaUrl(target.mediaUrl) ?? target.mediaUrl;
+    // If mediaUrl is missing on this message, do one quick refresh to fetch it.
+    if ((url == null || url.isEmpty) && !target.id.startsWith('local-')) {
+      try {
+        final myId = ref.read(authControllerProvider).user?.id;
+        final remote = await ref
+            .read(chatRepositoryProvider)
+            .getMessages(widget.conversationId, myId: myId);
+        for (final rm in remote) {
+          if (rm.id == target.id &&
+              rm.mediaUrl != null &&
+              rm.mediaUrl!.isNotEmpty) {
+            target = rm;
+            url = resolveChatMediaUrl(rm.mediaUrl) ?? rm.mediaUrl;
+            break;
+          }
+        }
+      } catch (_) {}
+    }
+
+    if (!mounted) return;
     if (url == null || url.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            m.localStatus == ChatSendStatus.sending
-                ? 'Still uploading…'
-                : 'Media not available yet — pull to refresh',
-          ),
+        const SnackBar(
+          content: Text('Media not available yet — pull to refresh'),
         ),
       );
       return;
     }
 
+    final resolvedUrl = url;
     final stampName = ref.read(viewerUsernameProvider);
-    Map<String, String> authHeaders = const <String, String>{};
-    if (!_isLocalMedia(url) && _needsApiAuthHeaders(url)) {
-      final token = await ref.read(tokenStorageProvider).getAccessToken();
-      if (token != null && token.isNotEmpty) {
-        authHeaders = <String, String>{'Authorization': 'Bearer $token'};
-      }
-    }
+    final token = await ref.read(tokenStorageProvider).getAccessToken();
+    final bearerHeaders = (token != null && token.isNotEmpty)
+        ? <String, String>{'Authorization': 'Bearer $token'}
+        : const <String, String>{};
+    final preferAuth =
+        !_isLocalMedia(resolvedUrl) && _needsApiAuthHeaders(resolvedUrl);
     var didView = false;
 
     if (!mounted) return;
@@ -2369,18 +2401,19 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
       barrierColor: Colors.black87,
       barrierDismissible: true,
       builder: (ctx) => _OneTimeMediaDialog(
-        url: url,
-        isVideo: m.isVideo,
-        isLocal: _isLocalMedia(url),
-        authHeaders: authHeaders,
+        url: resolvedUrl,
+        isVideo: target.isVideo,
+        isLocal: _isLocalMedia(resolvedUrl),
+        authHeaders: bearerHeaders,
+        preferAuthHeaders: preferAuth,
         viewerUsername: stampName,
         onViewed: () => didView = true,
       ),
     );
 
-    // Receiver only: vanish after close ONLY when media actually loaded/played.
-    if (didView && !m.isMe && !m.id.startsWith('local-')) {
-      await _consumeOneTimeMedia(m);
+    // Receiver only: mark opened after close ONLY when media actually loaded/played.
+    if (didView && !target.isMe && !target.id.startsWith('local-')) {
+      await _consumeOneTimeMedia(target);
     }
   }
 
@@ -3246,15 +3279,19 @@ class _MessageBubble extends StatelessWidget {
                   ),
                 ),
               ],
-              Container(
-                padding: isMediaIcon
-                    ? const EdgeInsets.symmetric(horizontal: 14, vertical: 10)
-                    : const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                decoration: BoxDecoration(
-                  color: m.isMe ? SpyceColors.chatFlame : SpyceColors.dark700,
-                  borderRadius: BorderRadius.circular(22),
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: isMediaIcon ? onOpenMedia : null,
+                child: Container(
+                  padding: isMediaIcon
+                      ? const EdgeInsets.symmetric(horizontal: 14, vertical: 10)
+                      : const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: m.isMe ? SpyceColors.chatFlame : SpyceColors.dark700,
+                    borderRadius: BorderRadius.circular(22),
+                  ),
+                  child: _buildBody(context),
                 ),
-                child: _buildBody(context),
               ),
               if (time.isNotEmpty || m.isMe)
                 Padding(
@@ -3302,13 +3339,9 @@ class _MessageBubble extends StatelessWidget {
     // Icon-only one-time media (photo ≠ video icons)
     if (m.isMedia) {
       final sending = m.localStatus == ChatSendStatus.sending;
-      final canOpen = !sending && m.mediaUrl != null && m.mediaUrl!.isNotEmpty;
-      return GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: canOpen ? onOpenMedia : null,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
             Container(
               width: 40,
               height: 40,
@@ -3365,8 +3398,7 @@ class _MessageBubble extends StatelessWidget {
               ),
             ),
           ],
-        ),
-      );
+        );
     }
 
     return Text(
@@ -3377,13 +3409,14 @@ class _MessageBubble extends StatelessWidget {
 }
 
 /// Fullscreen one-time media viewer with viewer-username watermark only.
-class _OneTimeMediaDialog extends StatelessWidget {
+class _OneTimeMediaDialog extends StatefulWidget {
   const _OneTimeMediaDialog({
     required this.url,
     required this.isVideo,
     required this.isLocal,
     required this.onViewed,
     this.authHeaders = const {},
+    this.preferAuthHeaders = false,
     this.viewerUsername,
   });
 
@@ -3392,7 +3425,34 @@ class _OneTimeMediaDialog extends StatelessWidget {
   final bool isLocal;
   final VoidCallback onViewed;
   final Map<String, String> authHeaders;
+  final bool preferAuthHeaders;
   final String? viewerUsername;
+
+  @override
+  State<_OneTimeMediaDialog> createState() => _OneTimeMediaDialogState();
+}
+
+class _OneTimeMediaDialogState extends State<_OneTimeMediaDialog> {
+  late bool _useAuth;
+  bool _retriedAlternateAuth = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _useAuth = widget.preferAuthHeaders && widget.authHeaders.isNotEmpty;
+  }
+
+  Map<String, String> get _activeHeaders =>
+      _useAuth ? widget.authHeaders : const <String, String>{};
+
+  void _retryWithAlternateAuth() {
+    if (_retriedAlternateAuth || widget.authHeaders.isEmpty) return;
+    _retriedAlternateAuth = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      setState(() => _useAuth = !_useAuth);
+    });
+  }
 
   Widget _buildLoadError({
     required IconData icon,
@@ -3432,7 +3492,9 @@ class _OneTimeMediaDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final unreachable = !isLocal && isUnreachablePrivateMediaUrl(url);
+    final unreachable =
+        !widget.isLocal && isUnreachablePrivateMediaUrl(widget.url);
+    final headers = _activeHeaders;
     return Dialog(
       backgroundColor: Colors.black,
       insetPadding: const EdgeInsets.all(12),
@@ -3440,31 +3502,32 @@ class _OneTimeMediaDialog extends StatelessWidget {
         children: [
           Positioned.fill(
             child: MediaUserIdWatermark(
-              username: viewerUsername,
+              username: widget.viewerUsername,
               child: Center(
                 child: unreachable
                     ? _buildLoadError(
                         icon: Icons.cloud_off_rounded,
-                        title: isVideo
+                        title: widget.isVideo
                             ? 'Unable to play video'
                             : 'Unable to load photo',
                         subtitle:
-                            'The media server returned an unreachable address. Your one-time ${isVideo ? 'video' : 'photo'} was not deleted — please try again later.',
+                            'The media server returned an unreachable address. Your one-time ${widget.isVideo ? 'video' : 'photo'} was not deleted — please try again later.',
                       )
-                    : isVideo
+                    : widget.isVideo
                     ? _VideoOneTimeBody(
-                        url: url,
-                        isLocal: isLocal,
-                        authHeaders: authHeaders,
-                        onViewed: onViewed,
+                        key: ValueKey('vid_$_useAuth'),
+                        url: widget.url,
+                        isLocal: widget.isLocal,
+                        authHeaders: headers,
+                        onViewed: widget.onViewed,
                       )
                     : InteractiveViewer(
-                        child: isLocal
+                        child: widget.isLocal
                             ? Image.file(
-                                File(url),
+                                File(widget.url),
                                 fit: BoxFit.contain,
                                 frameBuilder: (ctx, child, frame, _) {
-                                  if (frame != null) onViewed();
+                                  if (frame != null) widget.onViewed();
                                   return child;
                                 },
                                 errorBuilder: (_, _, _) => _buildLoadError(
@@ -3475,12 +3538,12 @@ class _OneTimeMediaDialog extends StatelessWidget {
                                 ),
                               )
                             : CachedNetworkImage(
-                                imageUrl: url,
-                                httpHeaders:
-                                    authHeaders.isEmpty ? null : authHeaders,
+                                key: ValueKey('img_$_useAuth'),
+                                imageUrl: widget.url,
+                                httpHeaders: headers.isEmpty ? null : headers,
                                 fit: BoxFit.contain,
                                 imageBuilder: (ctx, provider) {
-                                  onViewed();
+                                  widget.onViewed();
                                   return Image(
                                     image: provider,
                                     fit: BoxFit.contain,
@@ -3496,8 +3559,20 @@ class _OneTimeMediaDialog extends StatelessWidget {
                                 ),
                                 errorWidget: (_, _, err) {
                                   debugPrint(
-                                    '[ChatMedia] Photo load failed url=$url auth=${authHeaders.isNotEmpty} err=$err',
+                                    '[ChatMedia] Photo load failed url=${widget.url} auth=$_useAuth retried=$_retriedAlternateAuth err=$err',
                                   );
+                                  if (!_retriedAlternateAuth &&
+                                      widget.authHeaders.isNotEmpty) {
+                                    _retryWithAlternateAuth();
+                                    return const SizedBox(
+                                      height: 240,
+                                      child: Center(
+                                        child: CircularProgressIndicator(
+                                          color: SpyceColors.chatFlame,
+                                        ),
+                                      ),
+                                    );
+                                  }
                                   return _buildLoadError(
                                     icon: Icons.broken_image_outlined,
                                     title: 'Unable to load photo',
@@ -3514,7 +3589,7 @@ class _OneTimeMediaDialog extends StatelessWidget {
             top: 8,
             left: 12,
             child: Text(
-              isVideo ? 'One-time video' : 'One-time photo',
+              widget.isVideo ? 'One-time video' : 'One-time photo',
               style: GoogleFonts.dmSans(
                 color: Colors.white70,
                 fontSize: 12,
@@ -3540,6 +3615,7 @@ class _OneTimeMediaDialog extends StatelessWidget {
 /// In-app video player inside the one-time dialog (never leaves the app).
 class _VideoOneTimeBody extends StatefulWidget {
   const _VideoOneTimeBody({
+    super.key,
     required this.url,
     required this.isLocal,
     required this.onViewed,

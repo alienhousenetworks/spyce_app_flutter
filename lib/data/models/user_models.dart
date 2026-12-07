@@ -1634,7 +1634,14 @@ class ChatMessage {
     if (content is Map) {
       text = (content['text'] ?? '').toString();
       mediaUrl =
-          (content['url'] ?? content['media_url'] ?? content['image_url'])
+          (content['url'] ??
+                  content['media_url'] ??
+                  content['image_url'] ??
+                  content['video_url'] ??
+                  content['file_url'] ??
+                  content['attachment_url'] ??
+                  content['src'] ??
+                  (content['media'] is String ? content['media'] : null))
               ?.toString();
       if (text.isEmpty && mediaUrl != null) {
         final mt = (json['message_type'] ?? 'text').toString().toLowerCase();
@@ -1651,7 +1658,14 @@ class ChatMessage {
     } else {
       text = (json['text'] ?? '').toString();
     }
-    mediaUrl ??= (json['media_url'] ?? json['url'])?.toString();
+    mediaUrl ??=
+        (json['media_url'] ??
+                json['url'] ??
+                json['image_url'] ??
+                json['video_url'] ??
+                json['file_url'] ??
+                (json['media'] is String ? json['media'] : null))
+            ?.toString();
     if (mediaUrl != null && mediaUrl.isEmpty) mediaUrl = null;
     mediaUrl = resolveChatMediaUrl(mediaUrl);
 
