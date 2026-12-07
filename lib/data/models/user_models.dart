@@ -2384,6 +2384,7 @@ class ConfessionPost {
   }
 
   ConfessionPost copyWith({
+    String? moodTag,
     int? relateCount,
     int? repostCount,
     bool? hasRelated,
@@ -2401,7 +2402,7 @@ class ConfessionPost {
     return ConfessionPost(
       id: id,
       text: text,
-      moodTag: moodTag,
+      moodTag: moodTag ?? this.moodTag,
       stylePreset: stylePreset ?? this.stylePreset,
       bgTheme: bgTheme ?? this.bgTheme,
       relateCount: relateCount ?? this.relateCount,

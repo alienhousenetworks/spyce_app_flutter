@@ -842,7 +842,13 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
           );
       if (!mounted) return;
       setState(() {
-        mine = [created.copyWith(isAuthor: true), ...mine];
+        mine = [
+          created.copyWith(
+            isAuthor: true,
+            moodTag: created.moodTag ?? result.moodTag,
+          ),
+          ...mine,
+        ];
         showMine = true;
       });
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1546,6 +1552,10 @@ class _MyConfessionsList extends StatelessWidget {
         final styleType = ConfessionStyleTypeExt.fromCode(
           p.effectiveStylePreset,
         );
+        final mood = (isRepost && p.original != null
+                ? p.original!.moodTag
+                : p.moodTag)
+            ?.trim();
 
         return Container(
           margin: const EdgeInsets.only(bottom: 12),
@@ -1566,33 +1576,83 @@ class _MyConfessionsList extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: isRepost
-                          ? SpyceColors.teal.withValues(alpha: 0.2)
-                          : theme.badgeColor,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                        color: (isRepost ? SpyceColors.teal : theme.accentColor)
-                            .withValues(alpha: 0.4),
-                        width: 0.6,
-                      ),
-                    ),
-                    child: Text(
-                      isRepost ? 'You reposted' : 'Yours · ${styleType.label}',
-                      style: TextStyle(
-                        color: isRepost ? SpyceColors.teal : theme.accentColor,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                      ),
+                  Expanded(
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: isRepost
+                                ? SpyceColors.teal.withValues(alpha: 0.2)
+                                : theme.badgeColor,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: (isRepost
+                                      ? SpyceColors.teal
+                                      : theme.accentColor)
+                                  .withValues(alpha: 0.4),
+                              width: 0.6,
+                            ),
+                          ),
+                          child: Text(
+                            isRepost
+                                ? 'You reposted'
+                                : 'Yours · ${styleType.label}',
+                            style: TextStyle(
+                              color: isRepost
+                                  ? SpyceColors.teal
+                                  : theme.accentColor,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        if (mood != null && mood.isNotEmpty)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: theme.accentColor.withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: theme.accentColor.withValues(alpha: 0.35),
+                                width: 0.6,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.auto_awesome,
+                                  size: 11,
+                                  color: theme.accentColor,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  mood.replaceAll('_', ' '),
+                                  style: TextStyle(
+                                    color: theme.accentColor,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
                     ),
                   ),
-                  const Spacer(),
+                  const SizedBox(width: 8),
                   Text(
                     when,
                     style: TextStyle(color: theme.metaColor, fontSize: 11),
