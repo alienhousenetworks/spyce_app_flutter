@@ -384,7 +384,11 @@ class ApiClient {
       final res = await _dio.post(
         path,
         data: formData,
-        options: Options(contentType: 'multipart/form-data'),
+        options: Options(
+          contentType: 'multipart/form-data',
+          sendTimeout: const Duration(minutes: 2),
+          receiveTimeout: const Duration(minutes: 1),
+        ),
       );
       return parser != null ? parser(res.data) : res.data as T;
     } on DioException catch (e) {

@@ -757,6 +757,7 @@ class ChatRepository {
     String filePath, {
     required String messageType,
   }) async {
+    final isVideo = messageType.contains('video');
     final name = filePath.split(RegExp(r'[/\\]')).last;
     final lower = name.toLowerCase();
     final contentType = lower.endsWith('.png')
@@ -773,15 +774,26 @@ class ChatRepository {
                             ? 'video/quicktime'
                             : lower.endsWith('.webm')
                                 ? 'video/webm'
-                                : messageType.contains('video')
-                                    ? 'video/mp4'
-                                    : 'image/jpeg';
+                                : lower.endsWith('.3gp')
+                                    ? 'video/3gpp'
+                                    : lower.endsWith('.mkv')
+                                        ? 'video/x-matroska'
+                                        : isVideo
+                                            ? 'video/mp4'
+                                            : 'image/jpeg';
+    final hasVideoExt =
+        lower.endsWith('.mp4') ||
+        lower.endsWith('.mov') ||
+        lower.endsWith('.webm') ||
+        lower.endsWith('.3gp') ||
+        lower.endsWith('.mkv');
+    final safeName = name.isEmpty
+        ? (isVideo ? 'video.mp4' : 'photo.jpg')
+        : (isVideo && !hasVideoExt ? '$name.mp4' : name);
     final form = FormData.fromMap({
       'media': await MultipartFile.fromFile(
         filePath,
-        filename: name.isEmpty
-            ? (messageType.contains('video') ? 'video.mp4' : 'photo.jpg')
-            : name,
+        filename: safeName,
         contentType: DioMediaType.parse(contentType),
       ),
       'message_type': messageType,

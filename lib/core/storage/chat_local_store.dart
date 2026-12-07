@@ -183,7 +183,12 @@ class ChatLocalStore {
           Map<String, dynamic>.from(item),
           myId: myId,
         );
-        if (vanish && m.createdAt != null && m.createdAt!.isBefore(cutoff)) {
+        // Keep opened one-time media banners ("Photo opened" / "Video opened") permanently.
+        final keepForever = m.isMedia && m.isDeleted;
+        if (vanish &&
+            !keepForever &&
+            m.createdAt != null &&
+            m.createdAt!.isBefore(cutoff)) {
           continue;
         }
         out.add(m);
@@ -222,6 +227,7 @@ class ChatLocalStore {
     final cutoff = DateTime.now().subtract(vanishAfter);
     final kept = dedupeChatMessages(messages).where((m) {
       if (!vanish) return true;
+      if (m.isMedia && m.isDeleted) return true;
       if (m.createdAt == null) return true;
       return !m.createdAt!.isBefore(cutoff);
     }).toList();
@@ -232,8 +238,9 @@ class ChatLocalStore {
   }
 
   /// Merge server list with local.
-  /// Server is source of truth for persisted ids (one-time media soft-deleted
-  /// server-side must drop out of local cache). Keep only optimistic locals.
+  /// Keeps optimistic local sends and preserves opened one-time media messages
+  /// ("Photo opened" / "Video opened") even after the backend soft-deletes and
+  /// stops returning them from `GET /messages/`.
   Future<List<ChatMessage>> mergeAndSave({
     required String conversationId,
     required List<ChatMessage> local,
@@ -241,6 +248,7 @@ class ChatLocalStore {
     String? myId,
   }) async {
     final localConfessionById = <String, ConfessionReplyContext>{};
+    final localMediaById = <String, ChatMessage>{};
     final byId = <String, ChatMessage>{};
     // Optimistic / failed sends that never hit the server yet
     for (final m in local) {
@@ -250,17 +258,29 @@ class ChatLocalStore {
       final id = m.id;
       if (id.startsWith('local-') || id.startsWith('temp')) {
         byId[id] = m;
+      } else if (m.isMedia && id.isNotEmpty) {
+        localMediaById[id] = m;
       }
     }
+    final remoteIds = <String>{};
     for (final m in remote) {
+      if (m.id.isNotEmpty) remoteIds.add(m.id);
       final localReply = localConfessionById[m.id];
+      final localMedia = localMediaById[m.id];
       var mergedMsg = m;
+      if (localMedia != null && localMedia.isDeleted && !mergedMsg.isDeleted) {
+        mergedMsg = mergedMsg.copyWith(
+          isDeleted: true,
+          isSeen: true,
+          clearMediaUrl: true,
+        );
+      }
       if (localReply != null) {
-        if (m.confessionReply == null) {
-          mergedMsg = m.copyWith(confessionReply: localReply);
-        } else if (localReply.isDeleted && !m.confessionReply!.isDeleted) {
-          mergedMsg = m.copyWith(
-            confessionReply: m.confessionReply!.markDeleted(),
+        if (mergedMsg.confessionReply == null) {
+          mergedMsg = mergedMsg.copyWith(confessionReply: localReply);
+        } else if (localReply.isDeleted && !mergedMsg.confessionReply!.isDeleted) {
+          mergedMsg = mergedMsg.copyWith(
+            confessionReply: mergedMsg.confessionReply!.markDeleted(),
           );
         }
       }
@@ -269,6 +289,18 @@ class ChatLocalStore {
       if (m.clientMessageId != null && m.clientMessageId!.isNotEmpty) {
         byId.remove(m.clientMessageId);
       }
+    }
+    // Preserve one-time media that was already opened (or dropped server-side
+    // after viewing) so "Photo opened" / "Video opened" stays visible in chat.
+    for (final entry in localMediaById.entries) {
+      if (remoteIds.contains(entry.key)) continue;
+      final m = entry.value;
+      byId[entry.key] = m.copyWith(
+        isDeleted: true,
+        isSeen: true,
+        clearMediaUrl: true,
+        localStatus: ChatSendStatus.sent,
+      );
     }
     final merged = await attachConfessionContexts(
       conversationId,
@@ -444,5 +476,6 @@ class ChatLocalStore {
         if (m.deliveredAt != null)
           'delivered_at': m.deliveredAt!.toIso8601String(),
         'is_deleted': m.isDeleted,
+        'local_status': m.localStatus.name,
       };
 }

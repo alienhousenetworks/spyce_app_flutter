@@ -1883,14 +1883,19 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
   }
 
   Future<void> _uploadMedia(String path, String messageType) async {
+    final isVideo = messageType == 'video';
     final myId = ref.read(authControllerProvider).user?.id ?? 'me';
     final localId = 'local-media-${DateTime.now().millisecondsSinceEpoch}';
+    final preExistingIds = messages
+        .map((m) => m.id)
+        .where((id) => id.isNotEmpty)
+        .toSet();
     // Keep local path so sender always sees media until server replaces it
     final optimistic = ChatMessage(
       id: localId,
       conversationId: widget.conversationId,
       senderId: myId,
-      text: messageType == 'video' ? '🎥 Sending video…' : '📷 Sending photo…',
+      text: isVideo ? '🎥 Sending video…' : '📷 Sending photo…',
       messageType: messageType,
       mediaUrl: path,
       createdAt: DateTime.now(),
@@ -1908,20 +1913,34 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
       final uploadRes = await ref
           .read(chatRepositoryProvider)
           .uploadMedia(widget.conversationId, path, messageType: messageType);
-      // Media is async (202 → Celery). Poll until remote media appears.
-      // Keep optimistic row until a real media message is found.
+      debugPrint(
+        '[ChatMedia] upload_media ($messageType) response=$uploadRes',
+      );
+      final uploadedMsgId =
+          (uploadRes['message_id'] ??
+                  (uploadRes['message'] is Map
+                      ? (uploadRes['message'] as Map)['id']
+                      : null) ??
+                  uploadRes['id'])
+              ?.toString()
+              .trim();
+      // Media is async (202 → Celery). Poll until the new remote media appears.
+      // Videos need a longer window than photos for upload + server processing.
       final myId2 = ref.read(authControllerProvider).user?.id;
+      final maxAttempts = isVideo ? 24 : 12;
       var list = messages;
       var foundMedia = false;
       ChatMessage? remoteMedia;
-      for (var attempt = 0; attempt < 12; attempt++) {
-        await Future.delayed(Duration(milliseconds: attempt == 0 ? 900 : 1400));
+      for (var attempt = 0; attempt < maxAttempts; attempt++) {
+        await Future.delayed(
+          Duration(milliseconds: attempt == 0 ? 900 : 1500),
+        );
         if (!mounted) return;
         try {
           final remote = await ref
               .read(chatRepositoryProvider)
               .getMessages(widget.conversationId, myId: myId2);
-          // Prefer keeping optimistic until we find real media with URL
+          // Prefer keeping optimistic until we find the new real media with URL
           final merged = await ChatLocalStore.instance.mergeAndSave(
             conversationId: widget.conversationId,
             local: messages,
@@ -1929,9 +1948,19 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
             myId: myId2,
           );
           remoteMedia = null;
-          for (final m in merged) {
+          for (final m in merged.reversed) {
             if (!m.isMedia || !m.isMe) continue;
             if (m.id == localId || m.id.startsWith('local-')) continue;
+            if (preExistingIds.contains(m.id)) continue;
+            if (uploadedMsgId != null &&
+                uploadedMsgId.isNotEmpty &&
+                m.id == uploadedMsgId) {
+              if (m.mediaUrl != null && m.mediaUrl!.isNotEmpty) {
+                remoteMedia = m;
+                break;
+              }
+            }
+            if (m.isVideo != isVideo) continue;
             final mu = m.mediaUrl;
             if (mu == null || mu.isEmpty) continue;
             if (!(mu.startsWith('http') || mu.startsWith('/media'))) continue;
@@ -1942,25 +1971,40 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
             remoteMedia = m;
             break;
           }
-          foundMedia = remoteMedia != null;
-          if (foundMedia) {
+          final confirmedMedia = remoteMedia;
+          foundMedia = confirmedMedia != null;
+          if (confirmedMedia != null) {
+            debugPrint(
+              '[ChatMedia] Server media ready ($messageType) id=${confirmedMedia.id} url=${confirmedMedia.mediaUrl}',
+            );
             // Drop optimistic local once server media is ready
             list = merged.where((m) => m.id != localId).toList();
             await ChatLocalStore.instance.save(widget.conversationId, list);
           } else {
-            // Keep optimistic (with local path) so sender media never vanishes
-            final stillHasLocal = merged.any((m) => m.id == localId);
-            list = stillHasLocal
-                ? merged
-                : [
-                    ...merged,
-                    optimistic.copyWith(
-                      localStatus: ChatSendStatus.sending,
-                      text: messageType == 'video'
-                          ? '🎥 Processing video…'
-                          : '📷 Processing photo…',
-                    ),
-                  ];
+            // Keep optimistic in sending state (never a fake single tick)
+            list = merged
+                .map(
+                  (m) => m.id == localId
+                      ? m.copyWith(
+                          localStatus: ChatSendStatus.sending,
+                          text: isVideo
+                              ? '🎥 Processing video…'
+                              : '📷 Processing photo…',
+                        )
+                      : m,
+                )
+                .toList();
+            if (!list.any((m) => m.id == localId)) {
+              list = [
+                ...list,
+                optimistic.copyWith(
+                  localStatus: ChatSendStatus.sending,
+                  text: isVideo
+                      ? '🎥 Processing video…'
+                      : '📷 Processing photo…',
+                ),
+              ];
+            }
           }
           if (mounted) {
             setState(() => messages = list);
@@ -1969,7 +2013,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
           if (foundMedia) break;
         } catch (e) {
           // surface last poll error only if never found
-          if (attempt == 11 && mounted) {
+          if (attempt == maxAttempts - 1 && mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
                 content: Text(
@@ -2080,7 +2124,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
   /// marks seen (server deletes file + soft-deletes message) ONLY if the media
   /// actually loaded/played so failed loads don't burn the one-time message.
   Future<void> _openMedia(ChatMessage m) async {
-    if (m.isDeleted && !m.isMe) return;
+    if (m.isDeleted) return;
     final url = resolveChatMediaUrl(m.mediaUrl) ?? m.mediaUrl;
     if (url == null || url.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -2124,10 +2168,20 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
   }
 
   Future<void> _consumeOneTimeMedia(ChatMessage m) async {
-    // Remove from UI immediately (one-time)
+    // Keep the bubble in chat as "🔒 Photo opened" / "🔒 Video opened" forever.
     if (mounted) {
       setState(() {
-        messages = messages.where((x) => x.id != m.id).toList();
+        messages = messages
+            .map(
+              (x) => x.id == m.id
+                  ? x.copyWith(
+                      isDeleted: true,
+                      isSeen: true,
+                      clearMediaUrl: true,
+                    )
+                  : x,
+            )
+            .toList();
       });
       await ChatLocalStore.instance.save(widget.conversationId, messages);
     }

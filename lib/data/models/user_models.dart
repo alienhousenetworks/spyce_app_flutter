@@ -1669,6 +1669,13 @@ class ChatMessage {
       contentMap: contentMap,
     );
 
+    final rawLocalStatus = json['local_status']?.toString().toLowerCase();
+    final localStatus = rawLocalStatus == 'sending'
+        ? ChatSendStatus.sending
+        : rawLocalStatus == 'failed'
+        ? ChatSendStatus.failed
+        : ChatSendStatus.sent;
+
     return ChatMessage(
       id: (json['id'] ?? json['message_id'] ?? json['client_message_id'] ?? '')
           .toString(),
@@ -1684,7 +1691,7 @@ class ChatMessage {
       isSeen: isSeen,
       deliveredAt: deliveredAt,
       isDeleted: isDeleted,
-      localStatus: ChatSendStatus.sent,
+      localStatus: localStatus,
       replyTo: replyTo,
       confessionReply: confessionReply,
     );
@@ -1697,6 +1704,7 @@ class ChatMessage {
     ChatSendStatus? localStatus,
     String? text,
     String? mediaUrl,
+    bool clearMediaUrl = false,
     String? id,
     bool? isDeleted,
     String? messageType,
@@ -1708,7 +1716,7 @@ class ChatMessage {
     senderId: senderId,
     text: text ?? this.text,
     messageType: messageType ?? this.messageType,
-    mediaUrl: mediaUrl ?? this.mediaUrl,
+    mediaUrl: clearMediaUrl ? null : (mediaUrl ?? this.mediaUrl),
     createdAt: createdAt,
     isMe: isMe ?? this.isMe,
     clientMessageId: clientMessageId,

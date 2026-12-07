@@ -1,4 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:spyce/core/storage/chat_local_store.dart';
 import 'package:spyce/core/utils/chat_message_merge.dart';
 import 'package:spyce/data/models/user_models.dart';
 
@@ -297,6 +299,75 @@ void main() {
       expect(merged.single.id, 'srv-reply-1');
       expect(merged.single.replyTo?.messageId, 'srv-orig-1');
       expect(merged.single.replyTo?.previewText, 'Are we meeting tonight?');
+    });
+
+    test('ChatLocalStore keeps opened photo/video banners permanently across reloads and vanish cutoff', () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatLocalStore.instance;
+      const convId = 'conv-media-opened';
+
+      final oldOpenedPhoto = ChatMessage(
+        id: 'srv-photo-99',
+        conversationId: convId,
+        senderId: 'me',
+        text: '📷 Photo',
+        messageType: 'image',
+        mediaUrl: 'https://cdn.spycenow.com/chat/photo.jpg',
+        createdAt: DateTime.now().subtract(const Duration(days: 5)),
+        isMe: true,
+        isDeleted: true,
+        isSeen: true,
+      );
+      final serverDeletedVideo = ChatMessage(
+        id: 'srv-video-100',
+        conversationId: convId,
+        senderId: 'peer',
+        text: '🎥 Video',
+        messageType: 'video',
+        mediaUrl: 'https://cdn.spycenow.com/chat/vid.mp4',
+        createdAt: DateTime.now(),
+        isMe: false,
+      );
+
+      // Server stops returning both after viewing; local merge must keep both as opened banners
+      final merged = await store.mergeAndSave(
+        conversationId: convId,
+        local: [oldOpenedPhoto, serverDeletedVideo],
+        remote: const [],
+        myId: 'me',
+      );
+
+      expect(merged.length, 2);
+      expect(merged.first.id, 'srv-photo-99');
+      expect(merged.first.isDeleted, isTrue);
+      expect(merged.first.mediaUrl, isNull);
+      expect(merged.last.id, 'srv-video-100');
+      expect(merged.last.isDeleted, isTrue);
+      expect(merged.last.isSeen, isTrue);
+      expect(merged.last.mediaUrl, isNull);
+    });
+
+    test('ChatLocalStore preserves sending/failed localStatus without faking a single tick', () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatLocalStore.instance;
+      const convId = 'conv-video-sending';
+
+      final sendingVideo = ChatMessage(
+        id: 'local-media-123',
+        conversationId: convId,
+        senderId: 'me',
+        text: '🎥 Processing video…',
+        messageType: 'video',
+        mediaUrl: '/tmp/vid.mp4',
+        createdAt: DateTime.now(),
+        isMe: true,
+        localStatus: ChatSendStatus.sending,
+      );
+
+      await store.save(convId, [sendingVideo]);
+      final reloaded = await store.load(convId, myId: 'me');
+      expect(reloaded.single.localStatus, ChatSendStatus.sending);
+      expect(reloaded.single.deliveryStatus, ChatDeliveryStatus.sending);
     });
   });
 }
