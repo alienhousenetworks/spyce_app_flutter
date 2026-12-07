@@ -22,6 +22,7 @@ class ChatLocalStore {
   static const _vanishKey = 'chat_vanish_mode';
   static const _confessionNotesKey = 'chat_confession_notes_v1';
   static const _deletedConfessionsKey = 'deleted_confession_ids_v1';
+  static const _lastOpenedKey = 'chat_last_opened_v1';
 
   Future<SharedPreferences> get _prefs => SharedPreferences.getInstance();
 
@@ -449,6 +450,41 @@ class ChatLocalStore {
   Future<void> clearConversation(String conversationId) async {
     final p = await _prefs;
     await p.remove(_key(conversationId));
+  }
+
+  /// Record the timestamp when the user last viewed [conversationId] so the
+  /// chat list can accurately compute unread counts even if the backend omits
+  /// `unread_count` on `GET /conversations/`.
+  Future<void> markConversationOpened(
+    String conversationId, {
+    DateTime? at,
+  }) async {
+    if (conversationId.isEmpty) return;
+    try {
+      final p = await _prefs;
+      final map = await getLastOpenedMap();
+      map[conversationId] = (at ?? DateTime.now()).toUtc();
+      final encoded = map.map((k, v) => MapEntry(k, v.toIso8601String()));
+      await p.setString(_lastOpenedKey, jsonEncode(encoded));
+    } catch (_) {}
+  }
+
+  Future<Map<String, DateTime>> getLastOpenedMap() async {
+    try {
+      final p = await _prefs;
+      final raw = p.getString(_lastOpenedKey);
+      if (raw == null || raw.isEmpty) return {};
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return {};
+      final out = <String, DateTime>{};
+      decoded.forEach((k, v) {
+        final dt = DateTime.tryParse(v.toString());
+        if (dt != null) out[k.toString()] = dt.toUtc();
+      });
+      return out;
+    } catch (_) {
+      return {};
+    }
   }
 
   Map<String, dynamic> _toMap(ChatMessage m) => {

@@ -1112,6 +1112,8 @@ class ConversationItem {
     this.peerUserId,
     this.isOnline = false,
     this.lastSeen,
+    this.lastMessageSenderId,
+    this.lastMessageIsSeen,
   });
 
   final String id;
@@ -1126,6 +1128,8 @@ class ConversationItem {
   final String? peerUserId;
   final bool isOnline;
   final String? lastSeen;
+  final String? lastMessageSenderId;
+  final bool? lastMessageIsSeen;
 
   /// WhatsApp-style primary line: @username
   String get displayUsername {
@@ -1156,6 +1160,8 @@ class ConversationItem {
     String? peerUserId,
     bool? isOnline,
     String? lastSeen,
+    String? lastMessageSenderId,
+    bool? lastMessageIsSeen,
   }) {
     return ConversationItem(
       id: id,
@@ -1168,6 +1174,8 @@ class ConversationItem {
       peerUserId: peerUserId ?? this.peerUserId,
       isOnline: isOnline ?? this.isOnline,
       lastSeen: lastSeen ?? this.lastSeen,
+      lastMessageSenderId: lastMessageSenderId ?? this.lastMessageSenderId,
+      lastMessageIsSeen: lastMessageIsSeen ?? this.lastMessageIsSeen,
     );
   }
 
@@ -1255,17 +1263,33 @@ class ConversationItem {
 
     final last = json['last_message'];
     String? lastText;
+    String? lastSenderId;
+    bool? lastIsSeen;
     if (last is Map) {
       final type = last['message_type']?.toString().toLowerCase();
       final content = last['content'];
-      if (type == 'image') {
+      if (type == 'image' || type == 'view_once') {
         lastText = '📷 Photo';
-      } else if (type == 'video') {
+      } else if (type == 'video' || type == 'view_once_video') {
         lastText = '🎥 Video';
       } else if (content is Map) {
         lastText = content['text']?.toString();
       } else {
         lastText = last['text']?.toString() ?? last['content']?.toString();
+      }
+      final sender = last['sender'];
+      lastSenderId =
+          (sender is Map ? sender['id'] : last['sender_id'] ?? sender)
+              ?.toString();
+      if (last.containsKey('is_seen') ||
+          last.containsKey('seen') ||
+          last.containsKey('seen_at') ||
+          last.containsKey('read_at')) {
+        lastIsSeen =
+            last['is_seen'] == true ||
+            last['seen'] == true ||
+            last['seen_at'] != null ||
+            last['read_at'] != null;
       }
     } else if (last is String) {
       lastText = last;
@@ -1273,8 +1297,19 @@ class ConversationItem {
 
     DateTime? updatedAt;
     final raw =
-        json['updated_at'] ?? json['last_message_at'] ?? json['created_at'];
+        json['updated_at'] ??
+        json['last_message_at'] ??
+        (last is Map ? last['created_at'] : null) ??
+        json['created_at'];
     if (raw != null) updatedAt = DateTime.tryParse(raw.toString());
+
+    final rawUnread =
+        json['unread_count'] ??
+        json['unread_messages_count'] ??
+        json['unread'];
+    final unreadCount = rawUnread is num
+        ? rawUnread.toInt()
+        : int.tryParse(rawUnread?.toString() ?? '') ?? 0;
 
     return ConversationItem(
       id: (json['id'] ?? '').toString(),
@@ -1283,10 +1318,12 @@ class ConversationItem {
       peerImage: peerImage,
       lastMessage: lastText,
       updatedAt: updatedAt,
-      unreadCount: (json['unread_count'] as num?)?.toInt() ?? 0,
+      unreadCount: unreadCount,
       peerUserId: peerUserId,
       isOnline: isOnline,
       lastSeen: lastSeen,
+      lastMessageSenderId: lastSenderId,
+      lastMessageIsSeen: lastIsSeen,
     );
   }
 }

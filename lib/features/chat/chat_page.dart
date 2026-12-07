@@ -67,6 +67,7 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
 
   /// Newest message known on this phone, shown until the server catches up.
   final Map<String, ({String text, DateTime at})> _localPreview = {};
+  Timer? _pollTimer;
 
   Future<void> _rememberLocalPreview(String conversationId) async {
     final myId = ref.read(authControllerProvider).user?.id;
@@ -97,10 +98,14 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _load();
+    _pollTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (mounted) _load(silent: true);
+    });
   }
 
   @override
   void dispose() {
+    _pollTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -185,6 +190,8 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
       // Enrich missing avatars from public profile (uploaded OR admin pool)
       convos = await _enrichConversationAvatars(convos, profile);
       convos = _applyLocalPreview(convos);
+      final myId = ref.read(authControllerProvider).user?.id;
+      convos = await _hydrateUnreadCounts(convos, chat, myId);
 
       // Permission: profile gender+sexuality flag AND /received/ API flag.
       // Button is hidden for combos that cannot see incoming likes.
@@ -236,6 +243,70 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
         loading = false;
       });
     }
+  }
+
+  /// Ensure each conversation has an accurate unread count even when
+  /// `GET /conversations/` omits `unread_count` or returns 0.
+  Future<List<ConversationItem>> _hydrateUnreadCounts(
+    List<ConversationItem> convos,
+    ChatRepository chat,
+    String? myId,
+  ) async {
+    if (convos.isEmpty) return convos;
+    final lastOpened = await ChatLocalStore.instance.getLastOpenedMap();
+    final updated = List<ConversationItem>.from(convos);
+
+    final toCheck = <int>[];
+    for (var i = 0; i < updated.length; i++) {
+      final c = updated[i];
+      if (c.unreadCount > 0) continue;
+      if (c.lastMessage?.trim().isEmpty ?? true) continue;
+
+      final openedAt = lastOpened[c.id];
+      final lastFromPeer =
+          c.lastMessageSenderId != null &&
+          c.lastMessageSenderId!.isNotEmpty &&
+          c.lastMessageSenderId != myId;
+      final lastUnseen = lastFromPeer && c.lastMessageIsSeen != true;
+      final newerThanOpen =
+          c.updatedAt != null &&
+          (openedAt == null || c.updatedAt!.toUtc().isAfter(openedAt));
+
+      if (lastUnseen || newerThanOpen) {
+        toCheck.add(i);
+      }
+    }
+
+    if (toCheck.isEmpty) return updated;
+
+    // Check up to 10 most recent candidate conversations in parallel.
+    final indices = toCheck.take(10).toList();
+    await Future.wait(
+      indices.map((idx) async {
+        final c = updated[idx];
+        try {
+          final msgs = await chat.getMessages(c.id, myId: myId);
+          final unread = msgs
+              .where((m) => !m.isMe && !m.isSeen && !m.isDeleted)
+              .length;
+          if (unread > 0) {
+            updated[idx] = c.copyWith(unreadCount: unread);
+          }
+        } catch (_) {
+          // If message fetch fails but last_message metadata says peer's
+          // latest message is unseen, show at least 1.
+          final lastFromPeer =
+              c.lastMessageSenderId != null &&
+              c.lastMessageSenderId!.isNotEmpty &&
+              c.lastMessageSenderId != myId;
+          if (lastFromPeer && c.lastMessageIsSeen != true) {
+            updated[idx] = c.copyWith(unreadCount: 1);
+          }
+        }
+      }),
+    );
+
+    return updated;
   }
 
   /// Load profile card for peers missing images → user photo or admin avatar pool.
@@ -989,6 +1060,20 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
                       final hasMsg = c.lastMessage?.isNotEmpty == true;
                       return InkWell(
                         onTap: () async {
+                          unawaited(
+                            ChatLocalStore.instance.markConversationOpened(c.id),
+                          );
+                          if (c.unreadCount > 0 && mounted) {
+                            setState(() {
+                              items = items
+                                  .map(
+                                    (x) => x.id == c.id
+                                        ? x.copyWith(unreadCount: 0)
+                                        : x,
+                                  )
+                                  .toList();
+                            });
+                          }
                           await context.push(
                             '/app/chat/${c.id}',
                             extra: {
@@ -1001,6 +1086,9 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
                           );
 
                           if (!mounted) return;
+                          await ChatLocalStore.instance.markConversationOpened(
+                            c.id,
+                          );
                           await _rememberLocalPreview(c.id);
                           if (!mounted) return;
                           setState(() => items = _applyLocalPreview(items));
@@ -1094,9 +1182,10 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
                                           const SizedBox(width: 8),
                                           Container(
                                             constraints: const BoxConstraints(
-                                              minWidth: 20,
-                                              minHeight: 20,
+                                              minWidth: 22,
+                                              minHeight: 22,
                                             ),
+                                            alignment: Alignment.center,
                                             padding: const EdgeInsets.symmetric(
                                               horizontal: 6,
                                               vertical: 2,
@@ -1104,15 +1193,18 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
                                             decoration: BoxDecoration(
                                               color: SpyceColors.chatFlame,
                                               borderRadius:
-                                                  BorderRadius.circular(10),
+                                                  BorderRadius.circular(11),
                                             ),
                                             child: Text(
-                                              '${c.unreadCount}',
+                                              c.unreadCount > 99
+                                                  ? '99+'
+                                                  : '${c.unreadCount}',
                                               textAlign: TextAlign.center,
                                               style: const TextStyle(
-                                                fontSize: 11,
+                                                fontSize: 11.5,
                                                 fontWeight: FontWeight.w700,
                                                 color: SpyceColors.white,
+                                                height: 1.1,
                                               ),
                                             ),
                                           ),
@@ -1363,6 +1455,9 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
         loading = false;
       });
       _jumpBottom();
+      unawaited(
+        ChatLocalStore.instance.markConversationOpened(widget.conversationId),
+      );
       _markIncomingSeen(merged);
       unawaited(_verifyActiveConfessionReplies(merged));
     } on ApiException catch (e) {
