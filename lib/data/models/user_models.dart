@@ -1790,10 +1790,12 @@ enum ChatDeliveryStatus { none, sending, sent, delivered, read, failed }
 class SubscriptionStatus {
   const SubscriptionStatus({
     this.hasAccess = true,
+    this.hasActiveSubscription = false,
     this.isPremium = false,
     this.requiresSubscription = false,
     this.isTrial = false,
     this.trialDaysRemaining,
+    this.expiresAt,
     this.price,
     this.currency,
     this.durationDays,
@@ -1802,10 +1804,12 @@ class SubscriptionStatus {
   });
 
   final bool hasAccess;
+  final bool hasActiveSubscription;
   final bool isPremium;
   final bool requiresSubscription;
   final bool isTrial;
   final int? trialDaysRemaining;
+  final DateTime? expiresAt;
   final num? price;
   final String? currency;
   final int? durationDays;
@@ -1818,8 +1822,10 @@ class SubscriptionStatus {
         isFree ||
         json['is_free_tier'] == true ||
         json['plan_code']?.toString().toLowerCase() == 'free';
+    final hasActiveSubscription = json['has_active_subscription'] == true;
     final hasAccess =
         isFree ||
+        hasActiveSubscription ||
         json['has_access'] == true ||
         json['is_active'] == true ||
         json['subscribed'] == true ||
@@ -1833,19 +1839,27 @@ class SubscriptionStatus {
             json['entitlements'] as Map<String, dynamic>,
           )
         : null;
-    final isPremium = entitlements != null
-        ? entitlements.isPremium
-        : (json['is_premium'] == true ||
-              (!isFreeTier &&
-                  (json['is_active'] == true ||
-                      json['subscribed'] == true ||
-                      json['status']?.toString().toLowerCase() == 'active')));
+    final isPremium =
+        hasActiveSubscription ||
+        (entitlements?.isPremium == true) ||
+        json['is_premium'] == true ||
+        (!isFreeTier &&
+            (json['is_active'] == true ||
+                json['subscribed'] == true ||
+                json['status']?.toString().toLowerCase() == 'active'));
+    final rawExpiry =
+        json['subscription_expires_at'] ?? json['expires_at'];
+    final expiresAt = rawExpiry != null
+        ? DateTime.tryParse(rawExpiry.toString())
+        : null;
 
     return SubscriptionStatus(
       hasAccess: hasAccess,
+      hasActiveSubscription: hasActiveSubscription,
       isPremium: isPremium,
       requiresSubscription:
           !isFree &&
+          !hasActiveSubscription &&
           (json['requires_subscription'] == true ||
               json['code'] == 'subscription_required'),
       isTrial:
@@ -1853,11 +1867,13 @@ class SubscriptionStatus {
           (json['trial_days_remaining'] != null &&
               (json['trial_days_remaining'] as num) > 0),
       trialDaysRemaining: (json['trial_days_remaining'] as num?)?.toInt(),
+      expiresAt: expiresAt,
       price: json['price'] is num
           ? (json['price'] as num)
           : (num.tryParse(json['price']?.toString() ?? '')),
       currency: json['currency']?.toString(),
       durationDays: (json['subscription_duration_days'] as num?)?.toInt(),
+      planName: (json['plan_name'] ?? entitlements?.planName)?.toString(),
       entitlements: entitlements,
     );
   }

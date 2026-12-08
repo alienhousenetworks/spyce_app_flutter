@@ -191,21 +191,27 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
 
   Future<void> _loadPremiumStatus() async {
     final subRepo = ref.read(subscriptionRepositoryProvider);
-    try {
-      final entitlements = await subRepo.getEntitlements();
-      if (!mounted) return;
-      setState(() => isPremium = entitlements.isPremium);
+    SubscriptionStatus? status;
+    UserEntitlements? entitlements;
+    await Future.wait([
+      subRepo.getStatus().then<void>((s) {
+        status = s;
+      }).catchError((Object _) {}),
+      subRepo.getEntitlements().then<void>((e) {
+        entitlements = e;
+      }).catchError((Object _) {}),
+    ]);
+    if (!mounted) return;
+    if (status == null && entitlements == null) {
+      // stay as-is (locked) if both checks fail — safer default
       return;
-    } catch (_) {
-      // Fall back to /subscription/me/ if entitlements endpoint is unavailable.
     }
-    try {
-      final status = await subRepo.getStatus();
-      if (!mounted) return;
-      setState(() => isPremium = status.isPremium);
-    } catch (_) {
-      // stay as-is (locked) if the check fails — safer default
-    }
+    setState(() {
+      isPremium =
+          (status?.hasActiveSubscription ?? false) ||
+          (status?.isPremium ?? false) ||
+          (entitlements?.isPremium ?? false);
+    });
   }
 
   Future<void> _openPremium() async {
@@ -2490,18 +2496,47 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                       Icons.workspace_premium,
                       color: SpyceColors.gold,
                     ),
-                    title: const Text(
-                      'SPYCE Premium',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w600,
-                      ),
+                    title: Row(
+                      children: [
+                        const Text(
+                          'SPYCE Premium',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        if (isPremium) ...[
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: SpyceColors.teal.withValues(alpha: 0.16),
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: SpyceColors.teal.withValues(alpha: 0.55),
+                              ),
+                            ),
+                            child: const Text(
+                              'ACTIVE',
+                              style: TextStyle(
+                                color: SpyceColors.teal,
+                                fontSize: 9,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.5,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                     trailing: const Icon(
                       Icons.chevron_right,
                       color: Colors.white54,
                     ),
-                    onTap: () => context.push('/app/premium'),
+                    onTap: _openPremium,
                   ),
                   ListTile(
                     contentPadding: EdgeInsets.zero,

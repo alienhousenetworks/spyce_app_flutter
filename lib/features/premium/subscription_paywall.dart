@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:in_app_purchase/in_app_purchase.dart';
+import 'package:intl/intl.dart';
 
 import '../../core/services/iap_service.dart';
 import '../../core/theme/spyce_colors.dart';
@@ -33,7 +34,10 @@ class SubscriptionPaywall extends ConsumerStatefulWidget {
 
 class _SubscriptionPaywallState extends ConsumerState<SubscriptionPaywall> {
   bool _loading = false;
+  bool _statusLoading = true;
   int _selectedPackageIndex = 0;
+  SubscriptionStatus? _status;
+  UserEntitlements? _entitlements;
   List<ProductDetails> _products = [];
   List<SubscriptionTierPlan> _tierPlans = [];
 
@@ -44,9 +48,17 @@ class _SubscriptionPaywallState extends ConsumerState<SubscriptionPaywall> {
     'spyce_call_pass_6hr',
   };
 
+  bool get _isActivePremium =>
+      (_status?.hasActiveSubscription ?? false) ||
+      (_status?.isPremium ?? false) ||
+      (_entitlements?.isPremium ?? false);
+
   @override
   void initState() {
     super.initState();
+    _status = widget.status;
+    _entitlements = widget.status?.entitlements;
+    _statusLoading = widget.status == null;
     _loadData();
   }
 
@@ -54,6 +66,37 @@ class _SubscriptionPaywallState extends ConsumerState<SubscriptionPaywall> {
     setState(() => _loading = true);
     try {
       final subRepo = ref.read(subscriptionRepositoryProvider);
+
+      // 1) Check live subscription status (/subscription/me/) + entitlements
+      SubscriptionStatus? freshStatus;
+      UserEntitlements? freshEntitlements;
+      await Future.wait([
+        subRepo.getStatus().then<void>((s) {
+          freshStatus = s;
+        }).catchError((Object e) {
+          debugPrint('[Paywall] getStatus failed: $e');
+        }),
+        subRepo.getEntitlements().then<void>((e) {
+          freshEntitlements = e;
+        }).catchError((Object e) {
+          debugPrint('[Paywall] getEntitlements failed: $e');
+        }),
+      ]);
+      if (mounted) {
+        setState(() {
+          if (freshStatus != null) _status = freshStatus;
+          if (freshEntitlements != null) {
+            _entitlements = freshEntitlements;
+          } else if (freshStatus?.entitlements != null) {
+            _entitlements = freshStatus!.entitlements;
+          }
+          _statusLoading = false;
+        });
+      }
+
+      if (_isActivePremium) return;
+
+      // 2) Load purchasable plans + store products only when not already active
       final plans = await subRepo.getAvailablePlans();
       if (mounted && plans.isNotEmpty) {
         setState(() {
@@ -80,7 +123,12 @@ class _SubscriptionPaywallState extends ConsumerState<SubscriptionPaywall> {
     } catch (e) {
       debugPrint('[Paywall] Failed to load store products or tier plans: $e');
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _statusLoading = false;
+        });
+      }
     }
   }
 
@@ -109,9 +157,182 @@ class _SubscriptionPaywallState extends ConsumerState<SubscriptionPaywall> {
     }
   }
 
+  Widget _buildActiveSubscriptionView(BuildContext context) {
+    final expiresAt = _status?.expiresAt;
+    final formattedExpiry = expiresAt != null
+        ? DateFormat('d MMM yyyy').format(expiresAt.toLocal())
+        : null;
+    final rawPlanName = _entitlements?.planName ?? _status?.planName;
+    final planLabel =
+        (rawPlanName != null &&
+            rawPlanName.trim().isNotEmpty &&
+            rawPlanName.toLowerCase() != 'basic free')
+        ? rawPlanName
+        : 'SPYCE Premium';
+
+    return Scaffold(
+      backgroundColor: SpyceColors.dark950.withValues(alpha: 0.96),
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            children: [
+              if (widget.allowClose)
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: IconButton(
+                    onPressed: () => Navigator.of(context).maybePop(),
+                    icon: const Icon(Icons.close),
+                  ),
+                ),
+              const SizedBox(height: 16),
+              Container(
+                width: 76,
+                height: 76,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: const LinearGradient(
+                    colors: [SpyceColors.pink, SpyceColors.gold],
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: SpyceColors.gold.withValues(alpha: 0.35),
+                      blurRadius: 28,
+                    ),
+                  ],
+                ),
+                child: const Icon(Icons.workspace_premium, size: 38),
+              ),
+              const SizedBox(height: 20),
+              Text(
+                'SPYCE Premium Active',
+                textAlign: TextAlign.center,
+                style: GoogleFonts.dmSans(
+                  fontSize: 24,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Your premium membership is active and all benefits are unlocked.',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: SpyceColors.dark100,
+                  fontSize: 13,
+                  height: 1.4,
+                ),
+              ),
+              const SizedBox(height: 24),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: SpyceColors.dark800,
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(
+                    color: SpyceColors.gold.withValues(alpha: 0.45),
+                  ),
+                ),
+                child: Column(
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          planLabel,
+                          style: GoogleFonts.dmSans(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: SpyceColors.white,
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: SpyceColors.teal.withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color: SpyceColors.teal.withValues(alpha: 0.6),
+                            ),
+                          ),
+                          child: const Text(
+                            'ACTIVE',
+                            style: TextStyle(
+                              color: SpyceColors.teal,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.6,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (formattedExpiry != null) ...[
+                      const SizedBox(height: 12),
+                      const Divider(color: SpyceColors.dark600, height: 1),
+                      const SizedBox(height: 12),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            'Valid until',
+                            style: TextStyle(
+                              color: SpyceColors.dark100,
+                              fontSize: 13,
+                            ),
+                          ),
+                          Text(
+                            formattedExpiry,
+                            style: GoogleFonts.dmSans(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                              color: SpyceColors.gold,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: 24),
+              const _Benefit('Unlimited scroll discovery & matches'),
+              const _Benefit('Incognito Mode & Hide Age unlocked'),
+              const _Benefit('Voice & video call access'),
+              const Spacer(),
+              if (widget.allowClose)
+                SpycePrimaryButton(
+                  label: 'Done',
+                  onPressed: () => Navigator.of(context).maybePop(),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final s = widget.status;
+    if (_statusLoading) {
+      return Scaffold(
+        backgroundColor: SpyceColors.dark950.withValues(alpha: 0.96),
+        body: const SafeArea(
+          child: Center(
+            child: CircularProgressIndicator(color: SpyceColors.pink),
+          ),
+        ),
+      );
+    }
+
+    if (_isActivePremium) {
+      return _buildActiveSubscriptionView(context);
+    }
+
+    final s = _status ?? widget.status;
     final price = s?.price;
     final currency = s?.currency ?? 'INR';
     final days = s?.durationDays ?? 30;
