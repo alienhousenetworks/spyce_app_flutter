@@ -269,24 +269,30 @@ class SpycePageHeader extends StatelessWidget {
           children: [
             Expanded(
               child: accentTitle
-                  ? Text.rich(
-                      TextSpan(
-                        style: GoogleFonts.syne(
-                          fontSize: 26,
-                          fontWeight: FontWeight.w800,
-                          color: SpyceColors.white,
-                          letterSpacing: -0.4,
-                        ),
-                        children: [
-                          TextSpan(text: title.substring(0, title.length.clamp(0, 2))),
-                          if (title.length > 2)
+                  ? Padding(
+                      padding: const EdgeInsets.only(left: 6),
+                      child: Text.rich(
+                        TextSpan(
+                          style: GoogleFonts.cookie(
+                            fontSize: 50,
+                            color: SpyceColors.white,
+                            height: 1.0,
+                          ),
+                          children: [
                             TextSpan(
-                              text: title[2],
-                              style: const TextStyle(color: SpyceColors.flame),
+                              text: title.substring(0, title.length.clamp(0, 2)),
                             ),
-                          if (title.length > 3)
-                            TextSpan(text: title.substring(3)),
-                        ],
+                            if (title.length > 2)
+                              TextSpan(
+                                text: title[2],
+                                style: const TextStyle(
+                                  color: SpyceColors.flame,
+                                ),
+                              ),
+                            if (title.length > 3)
+                              TextSpan(text: title.substring(3)),
+                          ],
+                        ),
                       ),
                     )
                   : Text(
