@@ -2860,12 +2860,26 @@ class _SectionCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
-      margin: const EdgeInsets.only(bottom: 14),
+      margin: const EdgeInsets.only(bottom: 16),
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
       decoration: BoxDecoration(
-        color: SpyceColors.dark800,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: SpyceColors.dark500),
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF131316), Color(0xFF09090B)],
+        ),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: SpyceColors.flame.withValues(alpha: 0.28),
+          width: 1.0,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: SpyceColors.flame.withValues(alpha: 0.26),
+            blurRadius: 16,
+            spreadRadius: 1,
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
