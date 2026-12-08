@@ -156,6 +156,10 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
 
   /// Flip discovery toggles immediately so the switch animates; then persist.
   Future<void> _toggleFlag(String field, bool value) async {
+    if (!isPremium && (field == 'is_hidden' || field == 'hide_age')) {
+      _openPremium();
+      return;
+    }
     final prev = profile;
     if (prev == null) return;
     setState(() {
@@ -186,13 +190,27 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
   }
 
   Future<void> _loadPremiumStatus() async {
+    final subRepo = ref.read(subscriptionRepositoryProvider);
     try {
-      final status = await ref.read(subscriptionRepositoryProvider).getStatus();
+      final entitlements = await subRepo.getEntitlements();
       if (!mounted) return;
-      setState(() => isPremium = status.hasAccess);
+      setState(() => isPremium = entitlements.isPremium);
+      return;
+    } catch (_) {
+      // Fall back to /subscription/me/ if entitlements endpoint is unavailable.
+    }
+    try {
+      final status = await subRepo.getStatus();
+      if (!mounted) return;
+      setState(() => isPremium = status.isPremium);
     } catch (_) {
       // stay as-is (locked) if the check fails — safer default
     }
+  }
+
+  Future<void> _openPremium() async {
+    await context.push('/app/premium');
+    if (mounted) _loadPremiumStatus();
   }
 
   /// Request device location permission, read GPS, reverse-geocode, PATCH profile.
@@ -2436,13 +2454,15 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                         subtitle: 'Hide profile completely',
                         value: p?.isHidden ?? false,
                         onChanged: (v) => _toggleFlag('is_hidden', v),
+                        locked: !isPremium,
+                        onLockedTap: _openPremium,
                       ),
                       _ToggleTile(
                         label: 'Hide Age',
                         value: p?.hideAge ?? false,
                         onChanged: (v) => _toggleFlag('hide_age', v),
                         locked: !isPremium,
-                        onLockedTap: () => context.push('/app/premium'),
+                        onLockedTap: _openPremium,
                       ),
                     ],
                   ),
@@ -2897,72 +2917,89 @@ class _ToggleTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final row = Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Opacity(
-        opacity: locked ? 0.5 : 1,
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Text(label, style: const TextStyle(fontSize: 14)),
-                      if (locked) ...[
-                        const SizedBox(width: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: SpyceColors.gold.withValues(alpha: 0.18),
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(
-                              color: SpyceColors.gold.withValues(alpha: 0.6),
-                            ),
-                          ),
-                          child: const Text(
-                            'PREMIUM',
-                            style: TextStyle(
-                              color: SpyceColors.gold,
-                              fontSize: 9,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 0.4,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                  if (subtitle != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 2),
-                      child: Text(
-                        subtitle!,
-                        style: const TextStyle(
-                          color: SpyceColors.dark200,
-                          fontSize: 11,
-                        ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Text(
+                      label,
+                      style: TextStyle(
+                        fontSize: 14,
+                        color: locked ? SpyceColors.dark200 : null,
                       ),
                     ),
-                ],
-              ),
+                    if (locked) ...[
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: SpyceColors.gold.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(
+                            color: SpyceColors.gold.withValues(alpha: 0.45),
+                          ),
+                        ),
+                        child: const Text(
+                          'PREMIUM',
+                          style: TextStyle(
+                            color: SpyceColors.gold,
+                            fontSize: 9,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.4,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                if (subtitle != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(
+                      subtitle!,
+                      style: TextStyle(
+                        color: locked
+                            ? SpyceColors.dark300
+                            : SpyceColors.dark200,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ),
+              ],
             ),
-            IgnorePointer(
-              ignoring: locked,
+          ),
+          IgnorePointer(
+            ignoring: locked,
+            child: Opacity(
+              opacity: locked ? 0.5 : 1,
               child: Switch.adaptive(
-                value: value,
-                onChanged: onChanged,
+                value: locked ? false : value,
+                onChanged: locked ? null : onChanged,
                 activeThumbColor: SpyceColors.pink,
                 activeTrackColor: SpyceColors.pink.withValues(alpha: 0.45),
                 inactiveThumbColor: Colors.white70,
                 inactiveTrackColor: Colors.white24,
+                thumbColor: locked
+                    ? const WidgetStatePropertyAll(SpyceColors.dark300)
+                    : null,
+                trackColor: locked
+                    ? const WidgetStatePropertyAll(SpyceColors.dark600)
+                    : null,
+                trackOutlineColor: locked
+                    ? const WidgetStatePropertyAll(SpyceColors.dark500)
+                    : null,
                 materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
 

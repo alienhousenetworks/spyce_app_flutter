@@ -1790,6 +1790,7 @@ enum ChatDeliveryStatus { none, sending, sent, delivered, read, failed }
 class SubscriptionStatus {
   const SubscriptionStatus({
     this.hasAccess = true,
+    this.isPremium = false,
     this.requiresSubscription = false,
     this.isTrial = false,
     this.trialDaysRemaining,
@@ -1801,6 +1802,7 @@ class SubscriptionStatus {
   });
 
   final bool hasAccess;
+  final bool isPremium;
   final bool requiresSubscription;
   final bool isTrial;
   final int? trialDaysRemaining;
@@ -1812,6 +1814,10 @@ class SubscriptionStatus {
 
   factory SubscriptionStatus.fromJson(Map<String, dynamic> json) {
     final isFree = json['is_free'] == true;
+    final isFreeTier =
+        isFree ||
+        json['is_free_tier'] == true ||
+        json['plan_code']?.toString().toLowerCase() == 'free';
     final hasAccess =
         isFree ||
         json['has_access'] == true ||
@@ -1820,9 +1826,24 @@ class SubscriptionStatus {
         (json['status']?.toString().toLowerCase() == 'active') ||
         (json['trial_days_remaining'] != null &&
             (json['trial_days_remaining'] as num) > 0);
+    final entitlements =
+        json['entitlements'] != null &&
+            json['entitlements'] is Map<String, dynamic>
+        ? UserEntitlements.fromJson(
+            json['entitlements'] as Map<String, dynamic>,
+          )
+        : null;
+    final isPremium = entitlements != null
+        ? entitlements.isPremium
+        : (json['is_premium'] == true ||
+              (!isFreeTier &&
+                  (json['is_active'] == true ||
+                      json['subscribed'] == true ||
+                      json['status']?.toString().toLowerCase() == 'active')));
 
     return SubscriptionStatus(
       hasAccess: hasAccess,
+      isPremium: isPremium,
       requiresSubscription:
           !isFree &&
           (json['requires_subscription'] == true ||
@@ -1837,13 +1858,7 @@ class SubscriptionStatus {
           : (num.tryParse(json['price']?.toString() ?? '')),
       currency: json['currency']?.toString(),
       durationDays: (json['subscription_duration_days'] as num?)?.toInt(),
-      entitlements:
-          json['entitlements'] != null &&
-              json['entitlements'] is Map<String, dynamic>
-          ? UserEntitlements.fromJson(
-              json['entitlements'] as Map<String, dynamic>,
-            )
-          : null,
+      entitlements: entitlements,
     );
   }
 }
