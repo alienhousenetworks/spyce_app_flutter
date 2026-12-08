@@ -32,6 +32,10 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
   final _pageCtrl = PageController();
   final _liked = <String>{};
   final _likedAtMs = <String, int>{};
+  final _matchedUserIds = <String>{};
+  final _matchedUsernames = <String>{};
+  final _sessionMatchedUserIds = <String>{};
+  final _sessionMatchedUsernames = <String>{};
 
   List<FeedProfile> profiles = [];
   bool loading = true;
@@ -83,8 +87,126 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
   }
 
   Future<void> _startFeed() async {
-    await _restoreLiked();
+    await Future.wait([
+      _restoreLiked(),
+      _refreshMatchedUsers(pruneCurrent: false),
+    ]);
     if (mounted) await _load(0);
+  }
+
+  String? _normalizeUsername(String? raw) {
+    if (raw == null) return null;
+    final clean = raw.trim().replaceFirst(RegExp(r'^@+'), '').toLowerCase();
+    return clean.isEmpty ? null : clean;
+  }
+
+  bool _isMatchedProfile(FeedProfile p) {
+    if (p.id.isNotEmpty &&
+        (_matchedUserIds.contains(p.id) ||
+            _sessionMatchedUserIds.contains(p.id))) {
+      return true;
+    }
+    final uid = p.userId;
+    if (uid != null &&
+        uid.isNotEmpty &&
+        (_matchedUserIds.contains(uid) ||
+            _sessionMatchedUserIds.contains(uid))) {
+      return true;
+    }
+    final uname = _normalizeUsername(p.username);
+    if (uname != null &&
+        (_matchedUsernames.contains(uname) ||
+            _sessionMatchedUsernames.contains(uname))) {
+      return true;
+    }
+    return false;
+  }
+
+  void _pruneMatchedProfilesFromList() {
+    final filtered = profiles.where((p) => !_isMatchedProfile(p)).toList();
+    if (filtered.length == profiles.length) return;
+    profiles = filtered;
+    if (_showVarietyBridge && _bridgePageIndex > profiles.length) {
+      _bridgePageIndex = profiles.length;
+    }
+  }
+
+  void _rememberMatchedProfile(FeedProfile p) {
+    if (p.id.isNotEmpty) {
+      _matchedUserIds.add(p.id);
+      _sessionMatchedUserIds.add(p.id);
+    }
+    final uid = p.userId;
+    if (uid != null && uid.isNotEmpty) {
+      _matchedUserIds.add(uid);
+      _sessionMatchedUserIds.add(uid);
+    }
+    final uname = _normalizeUsername(p.username);
+    if (uname != null) {
+      _matchedUsernames.add(uname);
+      _sessionMatchedUsernames.add(uname);
+    }
+    _pruneMatchedProfilesFromList();
+  }
+
+  Future<void> _refreshMatchedUsers({bool pruneCurrent = true}) async {
+    List<MatchItem>? matchesRes;
+    List<ConversationItem>? convosRes;
+    await Future.wait([
+      ref
+          .read(matchRepositoryProvider)
+          .getMatches()
+          .then<void>((list) {
+            matchesRes = list;
+          })
+          .catchError((Object _) {}),
+      ref
+          .read(chatRepositoryProvider)
+          .getConversations()
+          .then<void>((list) {
+            convosRes = list;
+          })
+          .catchError((Object _) {}),
+    ]);
+    if (!mounted) return;
+    if (matchesRes == null && convosRes == null) return;
+
+    final nextIds = <String>{..._sessionMatchedUserIds};
+    final nextUsernames = <String>{..._sessionMatchedUsernames};
+    for (final m in matchesRes ?? const <MatchItem>[]) {
+      if (m.userId != null && m.userId!.isNotEmpty) {
+        nextIds.add(m.userId!);
+      }
+      final u = _normalizeUsername(m.username);
+      if (u != null) nextUsernames.add(u);
+    }
+    for (final c in convosRes ?? const <ConversationItem>[]) {
+      if (c.peerUserId != null && c.peerUserId!.isNotEmpty) {
+        nextIds.add(c.peerUserId!);
+      }
+      final u = _normalizeUsername(c.peerUsername);
+      if (u != null) nextUsernames.add(u);
+    }
+
+    _matchedUserIds
+      ..clear()
+      ..addAll(nextIds);
+    _matchedUsernames
+      ..clear()
+      ..addAll(nextUsernames);
+
+    if (pruneCurrent) {
+      final before = profiles.length;
+      final remaining = profiles.where((p) => !_isMatchedProfile(p)).toList();
+      if (remaining.length != before) {
+        setState(() {
+          profiles = remaining;
+          if (_showVarietyBridge && _bridgePageIndex > profiles.length) {
+            _bridgePageIndex = profiles.length;
+          }
+        });
+      }
+    }
   }
 
   String get _likedPrefsKey {
@@ -306,7 +428,9 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     _isProfileIncomplete = false;
     _missingFields = [];
 
-    var resolved = _withResolvedLanguages(res.results);
+    var resolved = _withResolvedLanguages(res.results)
+        .where((p) => !_isMatchedProfile(p))
+        .toList();
     showPaywall = false;
     _pruneLiked();
     // Server like:ts TTL is the source of truth. Do not keep a card liked
@@ -379,6 +503,9 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
         _ensureLanguageCatalog();
       }
 
+      final Future<void>? matchesSync = (cursor == 0 && !append)
+          ? _refreshMatchedUsers(pruneCurrent: false)
+          : null;
       final res = await ref
           .read(feedRepositoryProvider)
           .getFeed(
@@ -386,6 +513,9 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
             refresh: refresh || (cursor == 0 && !append),
             filters: filters,
           );
+      if (matchesSync != null) {
+        await matchesSync;
+      }
       if (!mounted) return;
 
       if (res.profileIncomplete && _myProfile == null) {
@@ -528,6 +658,9 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
       final status = res['status']?.toString() ?? '';
       final retryAfter = int.tryParse('${res['retry_after_seconds'] ?? ''}');
       if (status == 'match') {
+        if (mounted) {
+          setState(() => _rememberMatchedProfile(p));
+        }
         ref.read(chatListRefreshProvider.notifier).state++;
         _showToast("It's a match! 💖");
       } else if (status == 'cooldown' || status == 'already_liked') {
@@ -1210,6 +1343,12 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<int>(chatListRefreshProvider, (prev, next) {
+      if (prev != next && mounted) {
+        unawaited(_refreshMatchedUsers(pruneCurrent: true));
+      }
+    });
+
     if (showPaywall) {
       return SubscriptionPaywall(
         status: paywallStatus,
