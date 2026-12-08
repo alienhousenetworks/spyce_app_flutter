@@ -300,7 +300,7 @@ class SpycePageHeader extends StatelessWidget {
                       child: Text(
                         title,
                         style: GoogleFonts.cookie(
-                          fontSize: 42,
+                          fontSize: 50,
                           color: SpyceColors.white,
                           height: 1.0,
                         ),
