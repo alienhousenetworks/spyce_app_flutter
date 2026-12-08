@@ -295,13 +295,15 @@ class SpycePageHeader extends StatelessWidget {
                         ),
                       ),
                     )
-                  : Text(
-                      title,
-                      style: GoogleFonts.syne(
-                        fontSize: 26,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -0.4,
-                        color: SpyceColors.white,
+                  : Padding(
+                      padding: const EdgeInsets.only(left: 4),
+                      child: Text(
+                        title,
+                        style: GoogleFonts.cookie(
+                          fontSize: 42,
+                          color: SpyceColors.white,
+                          height: 1.0,
+                        ),
                       ),
                     ),
             ),
