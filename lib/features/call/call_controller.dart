@@ -215,10 +215,16 @@ class CallController extends StateNotifier<CallUiState> {
   static const ringTimeout = Duration(seconds: 90); // 1.5 minutes
   Timer? _turnTimer;
   Timer? _heartbeat;
+  Timer? _reconnectTimer;
   Timer? _durationTimer;
   Timer? _failedDismissTimer;
   Timer? _ringTimer;
   Timer? _mediaWatchdog;
+  Future<void>? _connectingFuture;
+  String? _listeningUserId;
+  DateTime? _lastWsActivityAt;
+  int _reconnectAttempts = 0;
+  int _heartbeatTicks = 0;
   final _pendingRemoteCandidates = <RTCIceCandidate>[];
   final _pendingLocalCandidates = <Map<String, dynamic>>[];
   Map<String, dynamic>? _pendingOffer;
@@ -232,22 +238,94 @@ class CallController extends StateNotifier<CallUiState> {
   CallRepository get _calls => _ref.read(callRepositoryProvider);
   AuthRepository get _auth => _ref.read(authRepositoryProvider);
 
+  bool get _isSocketStale {
+    if (_ws == null) return true;
+    final last = _lastWsActivityAt;
+    if (last == null) return true;
+    return DateTime.now().difference(last) > const Duration(seconds: 35);
+  }
+
   /// Keep call signaling socket open so we can receive [call.incoming].
-  Future<void> startListening() async {
-    if (_listening) return;
+  Future<void> startListening({bool forceReconnect = false}) async {
+    final uid = _ref.read(authControllerProvider).user?.id;
+    if (uid == null || uid.isEmpty) {
+      debugPrint('[CALL] startListening skipped (not signed in)');
+      return;
+    }
+    final userChanged = _listeningUserId != null && _listeningUserId != uid;
     _listening = true;
+    _listeningUserId = uid;
+    final mustReconnect = forceReconnect || userChanged || _ws == null;
+    if (!mustReconnect) return;
     try {
-      await _connectSignaling();
-      debugPrint('[CALL] listening for incoming calls');
+      await _connectSignaling(forceReconnect: forceReconnect || userChanged);
+      debugPrint('[CALL] listening for incoming calls (uid=$uid)');
     } catch (e) {
       debugPrint('[CALL] startListening failed: $e');
-      // Retry once later
-      Future<void>.delayed(const Duration(seconds: 4), () {
-        if (_listening && _ws == null) {
-          unawaited(_connectSignaling().catchError((_) {}));
-        }
-      });
+      _scheduleReconnect();
     }
+  }
+
+  /// Called on app resume or before outgoing calls to verify the socket is alive.
+  Future<void> ensureListening({bool forceReconnect = false}) async {
+    final uid = _ref.read(authControllerProvider).user?.id;
+    if (uid == null || uid.isEmpty) return;
+    // Never tear down an already-live call's socket on app resume.
+    final shouldForce =
+        !state.isLive && (forceReconnect || _isSocketStale);
+    await startListening(forceReconnect: shouldForce);
+  }
+
+  /// Close signaling socket (e.g. on logout) so stale accounts don't stay bound.
+  Future<void> stopListening() async {
+    _listening = false;
+    _listeningUserId = null;
+    _reconnectAttempts = 0;
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+    await _closeSignalingSocket();
+    debugPrint('[CALL] stopped listening for incoming calls');
+  }
+
+  Future<void> _closeSignalingSocket() async {
+    _heartbeat?.cancel();
+    _heartbeat = null;
+    _lastWsActivityAt = null;
+    final sub = _wsSub;
+    _wsSub = null;
+    if (sub != null) {
+      try {
+        await sub.cancel();
+      } catch (_) {}
+    }
+    final ws = _ws;
+    _ws = null;
+    if (ws != null) {
+      try {
+        await ws.sink.close();
+      } catch (_) {}
+    }
+  }
+
+  void _scheduleReconnect() {
+    if (!_listening) return;
+    final uid = _ref.read(authControllerProvider).user?.id;
+    if (uid == null || uid.isEmpty) return;
+    if (_reconnectTimer?.isActive ?? false) return;
+    const delays = [2, 4, 8, 15];
+    final sec = delays[_reconnectAttempts.clamp(0, delays.length - 1)];
+    _reconnectAttempts++;
+    debugPrint('[CALL][WS] scheduling reconnect in ${sec}s (attempt=$_reconnectAttempts)');
+    _reconnectTimer = Timer(Duration(seconds: sec), () {
+      _reconnectTimer = null;
+      if (!_listening || _ws != null) return;
+      unawaited(
+        _connectSignaling().catchError((Object e) {
+          debugPrint('[CALL][WS] reconnect failed: $e');
+          _scheduleReconnect();
+        }),
+      );
+    });
   }
 
   Future<void> ensureRenderers() async {
@@ -317,7 +395,7 @@ class CallController extends StateNotifier<CallUiState> {
     );
 
     try {
-      await _connectSignaling();
+      await _connectSignaling(forceReconnect: _isSocketStale);
       // Join the signaling room before ICE gathering so early candidates
       // are not discarded ("no room") on the server.
       _wsSend({
@@ -516,7 +594,7 @@ class CallController extends StateNotifier<CallUiState> {
     if (!silent) {
       debugPrint('[CALL] hangup reason=$reason');
     }
-    if (shouldRecordLog && recordPeerId != null) {
+    if (shouldRecordLog) {
       unawaited(
         _recordCallHistory(
           peerId: recordPeerId,
@@ -712,58 +790,103 @@ class CallController extends StateNotifier<CallUiState> {
 
   // ── Signaling ──────────────────────────────────────────────
 
-  Future<void> _connectSignaling() async {
-    if (_ws != null) return;
+  Future<void> _connectSignaling({bool forceReconnect = false}) {
+    if (!forceReconnect && _ws != null) return Future<void>.value();
+    final inFlight = _connectingFuture;
+    if (inFlight != null && !forceReconnect) return inFlight;
+
+    final future = _doConnectSignaling(forceReconnect: forceReconnect);
+    _connectingFuture = future;
+    future.whenComplete(() {
+      if (identical(_connectingFuture, future)) {
+        _connectingFuture = null;
+      }
+    });
+    return future;
+  }
+
+  Future<void> _doConnectSignaling({required bool forceReconnect}) async {
+    if (forceReconnect) {
+      await _closeSignalingSocket();
+    } else if (_ws != null) {
+      return;
+    }
+
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+
     final ticket = await _auth.getWsTicket();
     if (ticket == null || ticket.isEmpty) {
       throw Exception('Could not get WS ticket for calls');
     }
     final url = Env.callWs(ticket);
     final channel = WebSocketChannel.connect(Uri.parse(url));
-    _ws = channel;
-    await channel.ready.timeout(
-      const Duration(seconds: 12),
-      onTimeout: () => throw Exception('Call signaling connection timeout'),
-    );
+    try {
+      await channel.ready.timeout(
+        const Duration(seconds: 12),
+        onTimeout: () => throw Exception('Call signaling connection timeout'),
+      );
+    } catch (_) {
+      try {
+        await channel.sink.close();
+      } catch (_) {}
+      rethrow;
+    }
+
+    // Only mark socket active AFTER channel.ready completes so failed connects
+    // never leave a poisoned non-null `_ws` blocking future reconnects.
     await _wsSub?.cancel();
+    _ws = channel;
+    _lastWsActivityAt = DateTime.now();
+    _reconnectAttempts = 0;
+    _heartbeatTicks = 0;
+    _listeningUserId = _ref.read(authControllerProvider).user?.id;
+    debugPrint('[CALL][WS] connected');
+
     _wsSub = channel.stream.listen(
       _onWsMessage,
       onError: (e) {
         debugPrint('[CALL][WS] error $e');
-        _ws = null;
-        if (_listening) {
-          Future<void>.delayed(const Duration(seconds: 3), () {
-            if (_listening && _ws == null) {
-              unawaited(_connectSignaling().catchError((_) {}));
-            }
-          });
+        if (identical(_ws, channel)) {
+          _ws = null;
+          _wsSub = null;
+          _heartbeat?.cancel();
+          _heartbeat = null;
         }
+        _scheduleReconnect();
       },
       onDone: () {
-        debugPrint('[CALL][WS] closed');
-        _ws = null;
-        _wsSub = null;
+        debugPrint('[CALL][WS] closed (code=${channel.closeCode})');
+        if (identical(_ws, channel)) {
+          _ws = null;
+          _wsSub = null;
+          _heartbeat?.cancel();
+          _heartbeat = null;
+        }
         if (_listening && state.isLive) {
           state = state.copyWith(
             statusText: 'Reconnecting signaling…',
           );
         }
-        if (_listening) {
-          Future<void>.delayed(const Duration(seconds: 2), () {
-            if (_listening && _ws == null) {
-              unawaited(_connectSignaling().catchError((_) {}));
-            }
-          });
-        }
+        _scheduleReconnect();
       },
       cancelOnError: false,
     );
+
     _heartbeat?.cancel();
     _heartbeat = Timer.periodic(const Duration(seconds: 5), (_) {
       if (_ws == null) return;
+      _heartbeatTicks++;
       if (state.phase == CallPhase.active) {
         _wsSend({
           'action': 'heartbeat',
+          'ts': DateTime.now().millisecondsSinceEpoch,
+        });
+      } else if (_heartbeatTicks % 5 == 0) {
+        // Keep idle signaling socket alive every 25s so proxies/mobile NAT
+        // don't drop incoming-call delivery.
+        _wsSend({
+          'action': 'ping',
           'ts': DateTime.now().millisecondsSinceEpoch,
         });
       }
@@ -771,20 +894,34 @@ class CallController extends StateNotifier<CallUiState> {
   }
 
   void _wsSend(Map<String, dynamic> msg) {
+    final ws = _ws;
+    if (ws == null) {
+      debugPrint('[CALL][WS] send dropped (socket not connected): ${msg['action']}');
+      _scheduleReconnect();
+      return;
+    }
     try {
-      _ws?.sink.add(jsonEncode(msg));
+      ws.sink.add(jsonEncode(msg));
+      _lastWsActivityAt = DateTime.now();
     } catch (e) {
       debugPrint('[CALL][WS] send failed: $e');
+      if (identical(_ws, ws)) {
+        unawaited(_closeSignalingSocket().then((_) => _scheduleReconnect()));
+      }
     }
   }
 
   void _onWsMessage(dynamic raw) {
+    _lastWsActivityAt = DateTime.now();
     try {
       final data = jsonDecode(raw as String) as Map<String, dynamic>;
       // call.signal is unwrapped by server to {action, sdp, ...}
       final type =
           data['type']?.toString() ?? data['action']?.toString() ?? '';
-      debugPrint('[CALL][WS] $type');
+      if (type == 'pong' || type == 'heartbeat_ack' || type == 'ping') {
+        return;
+      }
+      debugPrint('[CALL][WS] $type call_id=${data['call_id']}');
 
       switch (type) {
         case 'call.ringing':
@@ -809,6 +946,8 @@ class CallController extends StateNotifier<CallUiState> {
           }
           _flushLocalCandidates();
         case 'call.incoming':
+        case 'incoming_call':
+        case 'call_incoming':
           final ct = (data['call_type'] ?? 'VOICE').toString().toUpperCase();
           // Don't interrupt an active call with a second ring
           if (state.isLive && state.phase != CallPhase.incoming) {
@@ -1820,6 +1959,7 @@ class CallController extends StateNotifier<CallUiState> {
   void dispose() {
     _listening = false;
     _failedDismissTimer?.cancel();
+    _reconnectTimer?.cancel();
     _heartbeat?.cancel();
     _durationTimer?.cancel();
     _turnTimer?.cancel();
@@ -1857,7 +1997,14 @@ final callLogRevisionProvider = StateProvider<int>((ref) => 0);
 final callControllerProvider =
     StateNotifierProvider<CallController, CallUiState>((ref) {
   final ctrl = CallController(ref);
-  // Start listening as soon as provider is first read (app shell / chat)
-  // Actual connect happens after login when shell mounts.
+  ref.listen<AuthState>(authControllerProvider, (prev, next) {
+    final prevId = prev?.user?.id;
+    final nextId = next.user?.id;
+    if (nextId == null || nextId.isEmpty) {
+      unawaited(ctrl.stopListening());
+    } else if (nextId != prevId) {
+      unawaited(ctrl.startListening(forceReconnect: true));
+    }
+  });
   return ctrl;
 });

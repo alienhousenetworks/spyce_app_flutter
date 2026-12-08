@@ -26,14 +26,21 @@ class AppShell extends ConsumerStatefulWidget {
   ConsumerState<AppShell> createState() => _AppShellState();
 }
 
-class _AppShellState extends ConsumerState<AppShell> {
+class _AppShellState extends ConsumerState<AppShell>
+    with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      // Connect call signaling immediately so incoming calls arrive without
+      // waiting on GPS/location dialogs.
+      ref.read(callControllerProvider.notifier).startListening();
       _maybeMood();
       // Mark this device online while SPYCE is open (periodic + lifecycle)
       ref.read(presenceServiceProvider).start();
+      // Watch incoming confession note requests for badge & local notification
+      ref.read(confessionNotesWatcherProvider).start();
       // Enforce location permission & GPS on first open — user cannot proceed without it
       final locOk = await ref
           .read(locationBootstrapProvider)
@@ -41,11 +48,16 @@ class _AppShellState extends ConsumerState<AppShell> {
       if (!locOk && mounted) {
         _showLocationBlockingDialog();
       }
-      // Keep call signaling open so incoming rings reach this device
-      ref.read(callControllerProvider.notifier).startListening();
-      // Watch incoming confession note requests for badge & local notification
-      ref.read(confessionNotesWatcherProvider).start();
     });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      ref
+          .read(callControllerProvider.notifier)
+          .ensureListening(forceReconnect: true);
+    }
   }
 
   void _showLocationBlockingDialog() {
@@ -106,6 +118,7 @@ class _AppShellState extends ConsumerState<AppShell> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     // Don't stop presence here if shell rebuilds; provider dispose handles it.
     super.dispose();
   }
