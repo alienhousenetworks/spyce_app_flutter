@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:ui';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -3770,6 +3771,11 @@ class _OneTimeMediaDialogState extends State<_OneTimeMediaDialog> {
                         url: widget.url,
                         isLocal: widget.isLocal,
                         authHeaders: headers,
+                        alternateHeaders: widget.authHeaders.isEmpty
+                            ? null
+                            : (_useAuth
+                                  ? const <String, String>{}
+                                  : widget.authHeaders),
                         onViewed: widget.onViewed,
                       )
                     : InteractiveViewer(
@@ -3871,12 +3877,14 @@ class _VideoOneTimeBody extends StatefulWidget {
     required this.isLocal,
     required this.onViewed,
     this.authHeaders = const {},
+    this.alternateHeaders,
   });
 
   final String url;
   final bool isLocal;
   final VoidCallback onViewed;
   final Map<String, String> authHeaders;
+  final Map<String, String>? alternateHeaders;
 
   @override
   State<_VideoOneTimeBody> createState() => _VideoOneTimeBodyState();
@@ -3884,6 +3892,7 @@ class _VideoOneTimeBody extends StatefulWidget {
 
 class _VideoOneTimeBodyState extends State<_VideoOneTimeBody> {
   VideoPlayerController? _controller;
+  File? _tempFile;
   bool _loading = true;
   String? _error;
 
@@ -3893,23 +3902,173 @@ class _VideoOneTimeBodyState extends State<_VideoOneTimeBody> {
     _initPlayer();
   }
 
-  Future<void> _initPlayer() async {
+  String _guessVideoExt(String url) {
+    final path = (Uri.tryParse(url)?.path ?? url).toLowerCase();
+    for (final ext in const ['.mp4', '.mov', '.webm', '.3gp', '.mkv', '.m4v']) {
+      if (path.endsWith(ext)) return ext;
+    }
+    return '.mp4';
+  }
+
+  Future<VideoPlayerController?> _tryInitController(
+    VideoPlayerController ctrl,
+    String label,
+  ) async {
     try {
-      final ctrl = widget.isLocal
-          ? VideoPlayerController.file(File(widget.url))
-          : VideoPlayerController.networkUrl(
-              Uri.parse(widget.url),
-              httpHeaders: widget.authHeaders,
-            );
-      _controller = ctrl;
       await ctrl.initialize();
-      await ctrl.setLooping(true);
-      await ctrl.play();
-      widget.onViewed();
-      if (mounted) {
-        setState(() => _loading = false);
+      return ctrl;
+    } catch (e) {
+      debugPrint(
+        '[ChatMedia] Video init failed ($label) url=${widget.url} err=$e',
+      );
+      try {
+        await ctrl.dispose();
+      } catch (_) {}
+      return null;
+    }
+  }
+
+  Future<File?> _downloadToTemp(List<Map<String, String>> headerSets) async {
+    final dio = Dio(
+      BaseOptions(
+        connectTimeout: const Duration(seconds: 20),
+        receiveTimeout: const Duration(seconds: 90),
+        followRedirects: true,
+        maxRedirects: 5,
+      ),
+    );
+    final ext = _guessVideoExt(widget.url);
+    for (var i = 0; i < headerSets.length; i++) {
+      final headers = headerSets[i];
+      final file = File(
+        '${Directory.systemTemp.path}${Platform.pathSeparator}spyce_vid_${DateTime.now().millisecondsSinceEpoch}_$i$ext',
+      );
+      try {
+        await dio.download(
+          widget.url,
+          file.path,
+          options: Options(
+            headers: headers.isEmpty ? null : headers,
+          ),
+        );
+        if (await file.exists() && await file.length() > 0) {
+          return file;
+        }
+        if (await file.exists()) await file.delete();
+      } catch (e) {
+        debugPrint(
+          '[ChatMedia] Video temp download failed (attempt=$i auth=${headers.isNotEmpty}) url=${widget.url} err=$e',
+        );
+        try {
+          if (await file.exists()) await file.delete();
+        } catch (_) {}
       }
-    } catch (_) {
+    }
+    return null;
+  }
+
+  Future<void> _cleanupTempFile() async {
+    final f = _tempFile;
+    _tempFile = null;
+    if (f != null) {
+      try {
+        if (await f.exists()) await f.delete();
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _initPlayer() async {
+    if (mounted) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
+    final oldCtrl = _controller;
+    _controller = null;
+    if (oldCtrl != null) {
+      try {
+        await oldCtrl.dispose();
+      } catch (_) {}
+    }
+    await _cleanupTempFile();
+
+    VideoPlayerController? ready;
+    try {
+      if (widget.isLocal) {
+        ready = await _tryInitController(
+          VideoPlayerController.file(File(widget.url)),
+          'local',
+        );
+      } else {
+        final uri = Uri.parse(widget.url);
+        final headerSets = <Map<String, String>>[
+          widget.authHeaders,
+          if (widget.alternateHeaders != null) widget.alternateHeaders!,
+        ];
+
+        // 1) Try direct streaming with primary, then alternate auth headers.
+        for (var i = 0; i < headerSets.length && ready == null; i++) {
+          if (!mounted) return;
+          final headers = headerSets[i];
+          ready = await _tryInitController(
+            VideoPlayerController.networkUrl(uri, httpHeaders: headers),
+            'network#$i auth=${headers.isNotEmpty}',
+          );
+        }
+
+        // 2) Fallback: download to a temporary file and play locally to bypass
+        // ExoPlayer HTTP redirect / Range / Content-Type / auth-header quirks.
+        if (ready == null && mounted) {
+          final downloaded = await _downloadToTemp(headerSets);
+          if (!mounted) {
+            if (downloaded != null) {
+              try {
+                if (await downloaded.exists()) await downloaded.delete();
+              } catch (_) {}
+            }
+            return;
+          }
+          if (downloaded != null) {
+            _tempFile = downloaded;
+            ready = await _tryInitController(
+              VideoPlayerController.file(downloaded),
+              'downloaded-temp',
+            );
+            if (ready == null) {
+              await _cleanupTempFile();
+            }
+          }
+        }
+      }
+
+      if (!mounted) {
+        if (ready != null) {
+          try {
+            await ready.dispose();
+          } catch (_) {}
+        }
+        await _cleanupTempFile();
+        return;
+      }
+
+      if (ready != null) {
+        _controller = ready;
+        await ready.setLooping(true);
+        await ready.play();
+        widget.onViewed();
+        if (mounted) {
+          setState(() => _loading = false);
+        }
+      } else {
+        setState(() {
+          _loading = false;
+          _error = 'Unable to play video. Please try again.';
+        });
+      }
+    } catch (e) {
+      debugPrint('[ChatMedia] Video playback unexpected error: $e');
+      await _cleanupTempFile();
       if (mounted) {
         setState(() {
           _loading = false;
@@ -3922,6 +4081,15 @@ class _VideoOneTimeBodyState extends State<_VideoOneTimeBody> {
   @override
   void dispose() {
     _controller?.dispose();
+    final f = _tempFile;
+    _tempFile = null;
+    if (f != null) {
+      unawaited(
+        f.exists().then<void>((exists) async {
+          if (exists) await f.delete();
+        }).catchError((Object _) {}),
+      );
+    }
     super.dispose();
   }
 
@@ -3970,6 +4138,15 @@ class _VideoOneTimeBodyState extends State<_VideoOneTimeBody> {
               _error ?? 'Could not load video.',
               textAlign: TextAlign.center,
               style: GoogleFonts.dmSans(color: Colors.white70, fontSize: 13),
+            ),
+            const SizedBox(height: 16),
+            TextButton.icon(
+              onPressed: _initPlayer,
+              icon: const Icon(Icons.refresh_rounded, size: 18),
+              label: const Text('Retry'),
+              style: TextButton.styleFrom(
+                foregroundColor: SpyceColors.chatFlame,
+              ),
             ),
           ],
         ),
