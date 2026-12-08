@@ -39,6 +39,50 @@ final chatListRefreshProvider = StateProvider<int>((ref) => 0);
 /// collapse its confession reply banner to "Replied to a confession".
 final confessionDeletedRefreshProvider = StateProvider<int>((ref) => 0);
 
+/// Temporary (auto-dismissing) subscription prompt banner.
+/// Uses an inline button inside [SnackBar.content] instead of [SnackBar.action]
+/// because Material 3 keeps snackbars with a [SnackBarAction] pinned on screen
+/// indefinitely.
+void _showSubscriptionSnackBar(BuildContext context) {
+  final messenger = ScaffoldMessenger.of(context);
+  messenger.hideCurrentSnackBar();
+  messenger.showSnackBar(
+    SnackBar(
+      backgroundColor: SpyceColors.dark800,
+      duration: const Duration(seconds: 3),
+      behavior: SnackBarBehavior.floating,
+      dismissDirection: DismissDirection.horizontal,
+      content: Row(
+        children: [
+          const Expanded(
+            child: Text(
+              'You need a subscription to use this feature.',
+              style: TextStyle(color: SpyceColors.white),
+            ),
+          ),
+          const SizedBox(width: 8),
+          TextButton(
+            onPressed: () {
+              messenger.hideCurrentSnackBar();
+              context.push('/app/premium');
+            },
+            style: TextButton.styleFrom(
+              foregroundColor: SpyceColors.flameSoft,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            child: const Text(
+              'Upgrade',
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
 /// Chat tab: WhatsApp-style horizontal matches on top + conversation list.
 class ConversationsPage extends ConsumerStatefulWidget {
   const ConversationsPage({super.key});
@@ -475,20 +519,7 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
     } on ApiException catch (e) {
       if (!mounted) return;
       if (e.isSubscriptionRequired) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            backgroundColor: SpyceColors.dark800,
-            content: const Text(
-              'You need a subscription to use this feature.',
-              style: TextStyle(color: SpyceColors.white),
-            ),
-            action: SnackBarAction(
-              label: 'Upgrade',
-              textColor: SpyceColors.flameSoft,
-              onPressed: () => context.push('/app/premium'),
-            ),
-          ),
-        );
+        _showSubscriptionSnackBar(context);
       } else {
         ScaffoldMessenger.of(
           context,
@@ -1498,20 +1529,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
     } on ApiException catch (e) {
       if (!mounted) return;
       if (e.isSubscriptionRequired) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            backgroundColor: SpyceColors.dark800,
-            content: const Text(
-              'You need a subscription to use this feature.',
-              style: TextStyle(color: SpyceColors.white),
-            ),
-            action: SnackBarAction(
-              label: 'Upgrade',
-              textColor: SpyceColors.flameSoft,
-              onPressed: () => context.push('/app/premium'),
-            ),
-          ),
-        );
+        _showSubscriptionSnackBar(context);
       }
       if (cached.isEmpty) {
         setState(() {
@@ -1938,21 +1956,9 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
         sending = false;
       });
       await ChatLocalStore.instance.save(widget.conversationId, messages);
+      if (!mounted) return;
       if (e is ApiException && (e.isSubscriptionRequired || e.isForbidden)) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            backgroundColor: SpyceColors.dark800,
-            content: const Text(
-              'You need a subscription to use this feature.',
-              style: TextStyle(color: SpyceColors.white),
-            ),
-            action: SnackBarAction(
-              label: 'Upgrade',
-              textColor: SpyceColors.flameSoft,
-              onPressed: () => context.push('/app/premium'),
-            ),
-          ),
-        );
+        _showSubscriptionSnackBar(context);
       }
     }
   }
