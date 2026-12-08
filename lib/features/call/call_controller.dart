@@ -9,7 +9,10 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../../core/config/env.dart';
 import '../../core/notifications/incoming_call_kit.dart';
+import '../../core/storage/chat_local_store.dart';
+import '../../data/models/user_models.dart';
 import '../../data/repositories/api_repositories.dart';
+import '../auth/auth_controller.dart';
 
 bool get _isAndroid =>
     !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
@@ -101,6 +104,7 @@ class CallUiState {
     this.phase = CallPhase.idle,
     this.kind = CallKind.voice,
     this.callId,
+    this.conversationId,
     this.peerId,
     this.peerName,
     this.muted = false,
@@ -118,6 +122,7 @@ class CallUiState {
   final CallPhase phase;
   final CallKind kind;
   final String? callId;
+  final String? conversationId;
   final String? peerId;
   final String? peerName;
   final bool muted;
@@ -141,6 +146,7 @@ class CallUiState {
     CallPhase? phase,
     CallKind? kind,
     String? callId,
+    String? conversationId,
     String? peerId,
     String? peerName,
     bool? muted,
@@ -159,6 +165,7 @@ class CallUiState {
       phase: phase ?? this.phase,
       kind: kind ?? this.kind,
       callId: callId ?? this.callId,
+      conversationId: conversationId ?? this.conversationId,
       peerId: peerId ?? this.peerId,
       peerName: peerName ?? this.peerName,
       muted: muted ?? this.muted,
@@ -197,6 +204,7 @@ class CallController extends StateNotifier<CallUiState> {
   bool _listening = false;
   bool _hasInboundMedia = false;
   bool _metricsSubmitted = false;
+  bool _callLogRecorded = false;
   bool _networkProfileSent = false;
   int _delayedTurnMs = 3500;
   int _setupGeneration = 0;
@@ -216,6 +224,7 @@ class CallController extends StateNotifier<CallUiState> {
   Map<String, dynamic>? _pendingOffer;
   DateTime? _connectedAt;
   DateTime? _callStartedAt;
+  DateTime? _negotiationStartedAt;
   DateTime? _iceConnectedAt;
   String _lastIceState = 'new';
   Future<void> _signalChain = Future<void>.value();
@@ -272,6 +281,7 @@ class CallController extends StateNotifier<CallUiState> {
     required String peerUserId,
     required CallKind kind,
     String? peerName,
+    String? conversationId,
   }) async {
     if (state.isLive) return;
     final ok = await _permissions(kind);
@@ -292,11 +302,14 @@ class CallController extends StateNotifier<CallUiState> {
     _isInitiator = true;
     _acceptInFlight = false;
     _metricsSubmitted = false;
+    _callLogRecorded = false;
     _callStartedAt = DateTime.now();
+    _negotiationStartedAt = null;
     await _configureNativeAudio();
     state = state.copyWith(
       phase: CallPhase.connecting,
       kind: kind,
+      conversationId: conversationId,
       peerId: peerUserId,
       peerName: peerName,
       statusText: 'Connecting…',
@@ -313,8 +326,10 @@ class CallController extends StateNotifier<CallUiState> {
         'call_type': kind == CallKind.video ? 'VIDEO' : 'VOICE',
       });
       await _setupPeer(isInitiator: true, kind: kind);
-      state = state.copyWith(phase: CallPhase.ringing, statusText: 'Ringing…');
-      _startRingTimeout();
+      if (_negotiationStartedAt == null) {
+        state = state.copyWith(phase: CallPhase.ringing, statusText: 'Ringing…');
+        _startRingTimeout();
+      }
     } catch (e, st) {
       debugPrint('[CALL] start failed: $e\n$st');
       await _teardownMedia();
@@ -328,15 +343,19 @@ class CallController extends StateNotifier<CallUiState> {
     String? peerId,
     String? peerName,
     CallKind kind = CallKind.voice,
+    String? conversationId,
   }) async {
     if (state.isLive && state.callId == callId) return;
     if (state.isLive && state.phase != CallPhase.incoming) {
       debugPrint('[CALL] ignore push incoming while busy');
       return;
     }
+    _isInitiator = false;
+    _callLogRecorded = false;
     state = state.copyWith(
       phase: CallPhase.incoming,
       callId: callId,
+      conversationId: conversationId,
       peerId: peerId,
       peerName: peerName ?? 'Incoming',
       kind: kind,
@@ -400,6 +419,7 @@ class CallController extends StateNotifier<CallUiState> {
     _isInitiator = false;
     _metricsSubmitted = false;
     _callStartedAt = DateTime.now();
+    _negotiationStartedAt = DateTime.now();
     await _configureNativeAudio();
     state = state.copyWith(
       phase: CallPhase.connecting,
@@ -435,7 +455,7 @@ class CallController extends StateNotifier<CallUiState> {
     final callId = state.callId;
     if (callId != null) {
       try {
-        _wsSend({'action': 'end', 'call_id': callId});
+        _wsSend({'action': 'end', 'call_id': callId, 'reason': 'rejected'});
       } catch (_) {}
     }
     unawaited(hangup(reason: 'rejected', silent: true));
@@ -446,11 +466,39 @@ class CallController extends StateNotifier<CallUiState> {
     String reason = 'ended_by_user',
     bool silent = false,
   }) async {
+    final prevPhase = state.phase;
+    final wasLiveCall =
+        prevPhase == CallPhase.active ||
+        prevPhase == CallPhase.ringing ||
+        prevPhase == CallPhase.incoming ||
+        prevPhase == CallPhase.connecting;
+    final recordPeerId = state.peerId;
+    final recordCallId = state.callId;
+    final recordConversationId = state.conversationId;
+    final recordKind = state.kind;
+    final recordWasInitiator = _isInitiator;
+    final recordWasConnected = _connectedAt != null || state.durationSec > 0;
+    var recordDurationSec = state.durationSec;
+    if (_connectedAt != null) {
+      final elapsed = DateTime.now().difference(_connectedAt!).inSeconds;
+      if (elapsed > recordDurationSec) recordDurationSec = elapsed;
+      if (recordDurationSec <= 0) recordDurationSec = 1;
+    }
+    final shouldRecordLog =
+        wasLiveCall &&
+        !_callLogRecorded &&
+        recordPeerId != null &&
+        recordPeerId.isNotEmpty;
+    if (shouldRecordLog) {
+      _callLogRecorded = true;
+    }
+
     _failedDismissTimer?.cancel();
     _turnTimer?.cancel();
     _durationTimer?.cancel();
     _mediaWatchdog?.cancel();
     _cancelRingTimeout();
+    _negotiationStartedAt = null;
     _acceptInFlight = false;
     _pendingOffer = null;
     _pendingLocalCandidates.clear();
@@ -467,6 +515,124 @@ class CallController extends StateNotifier<CallUiState> {
     state = const CallUiState().copyWith(renderersReady: _renderersReady);
     if (!silent) {
       debugPrint('[CALL] hangup reason=$reason');
+    }
+    if (shouldRecordLog) {
+      unawaited(
+        _recordCallHistory(
+          peerId: recordPeerId,
+          callId: recordCallId,
+          conversationId: recordConversationId,
+          kind: recordKind,
+          wasInitiator: recordWasInitiator,
+          wasConnected: recordWasConnected,
+          durationSec: recordDurationSec,
+          reason: reason,
+        ),
+      );
+    }
+  }
+
+  Future<void> _recordCallHistory({
+    required String peerId,
+    required String? callId,
+    required String? conversationId,
+    required CallKind kind,
+    required bool wasInitiator,
+    required bool wasConnected,
+    required int durationSec,
+    required String reason,
+  }) async {
+    try {
+      final chat = _ref.read(chatRepositoryProvider);
+      var convId = conversationId?.trim() ?? '';
+      if (convId.isEmpty) {
+        try {
+          final convos = await chat.getConversations();
+          for (final c in convos) {
+            if (c.peerUserId == peerId && c.id.isNotEmpty) {
+              convId = c.id;
+              break;
+            }
+          }
+        } catch (e) {
+          debugPrint('[CALL] resolve conversation for call log failed: $e');
+        }
+      }
+      if (convId.isEmpty) return;
+
+      final myId = _ref.read(authControllerProvider).user?.id ?? '';
+      final now = DateTime.now().toUtc();
+      final effectiveCallId = (callId != null && callId.isNotEmpty)
+          ? callId
+          : 'call-${now.millisecondsSinceEpoch}';
+
+      final String status;
+      final int spokenSec;
+      if (wasConnected && durationSec > 0) {
+        status = 'completed';
+        spokenSec = durationSec;
+      } else {
+        spokenSec = 0;
+        if (reason == 'no_answer') {
+          status = 'missed';
+        } else if (reason == 'rejected') {
+          status = 'declined';
+        } else if (wasInitiator) {
+          status = reason == 'remote_end' ? 'declined' : 'cancelled';
+        } else {
+          status = reason == 'ended_by_user' ? 'declined' : 'missed';
+        }
+      }
+
+      final callLog = CallLogData(
+        callId: effectiveCallId,
+        kind: kind == CallKind.video ? 'video' : 'voice',
+        status: status,
+        durationSec: spokenSec,
+        callerId: wasInitiator ? myId : peerId,
+        endedAt: now,
+      );
+
+      final localId = 'local-call-$effectiveCallId';
+      final localMsg = ChatMessage(
+        id: localId,
+        conversationId: convId,
+        senderId: wasInitiator ? myId : peerId,
+        text: callLog.summaryText,
+        messageType: 'text',
+        createdAt: now,
+        isMe: wasInitiator,
+        isSeen: true,
+        localStatus: ChatSendStatus.sent,
+        callLog: callLog,
+      );
+
+      // Save immediately to device storage so it appears right away and stays
+      // in chat forever (exempt from the 48h vanish filter).
+      await ChatLocalStore.instance.append(convId, localMsg);
+      _ref.read(callLogRevisionProvider.notifier).state++;
+
+      // Caller posts the canonical call-history message to the backend so both
+      // peers receive one synced entry without duplicates.
+      if (wasInitiator) {
+        try {
+          final sent = await chat.sendMessage(
+            convId,
+            callLog.summaryText,
+            myId: myId.isEmpty ? null : myId,
+            callLog: callLog,
+          );
+          final confirmed = sent.callLog != null
+              ? sent
+              : sent.copyWith(callLog: callLog);
+          await ChatLocalStore.instance.append(convId, confirmed);
+          _ref.read(callLogRevisionProvider.notifier).state++;
+        } catch (e) {
+          debugPrint('[CALL] sync call history to server failed: $e');
+        }
+      }
+    } catch (e) {
+      debugPrint('[CALL] recordCallHistory failed: $e');
     }
   }
 
@@ -622,20 +788,26 @@ class CallController extends StateNotifier<CallUiState> {
 
       switch (type) {
         case 'call.ringing':
-          state = state.copyWith(
-            callId: data['call_id']?.toString() ?? state.callId,
-            phase: CallPhase.ringing,
-            statusText: 'Ringing…',
-          );
+          if (_negotiationStartedAt == null) {
+            state = state.copyWith(
+              callId: data['call_id']?.toString() ?? state.callId,
+              phase: CallPhase.ringing,
+              statusText: 'Ringing…',
+            );
+            final ringSec = int.tryParse(
+              data['ring_timeout_seconds']?.toString() ?? '',
+            );
+            _startRingTimeout(
+              duration: ringSec != null
+                  ? Duration(seconds: ringSec)
+                  : ringTimeout,
+            );
+          } else {
+            state = state.copyWith(
+              callId: data['call_id']?.toString() ?? state.callId,
+            );
+          }
           _flushLocalCandidates();
-          final ringSec = int.tryParse(
-            data['ring_timeout_seconds']?.toString() ?? '',
-          );
-          _startRingTimeout(
-            duration: ringSec != null
-                ? Duration(seconds: ringSec)
-                : ringTimeout,
-          );
         case 'call.incoming':
           final ct = (data['call_type'] ?? 'VOICE').toString().toUpperCase();
           // Don't interrupt an active call with a second ring
@@ -643,9 +815,13 @@ class CallController extends StateNotifier<CallUiState> {
             debugPrint('[CALL] ignore incoming while busy');
             return;
           }
+          _isInitiator = false;
+          _callLogRecorded = false;
           state = state.copyWith(
             phase: CallPhase.incoming,
             callId: data['call_id']?.toString(),
+            conversationId:
+                (data['conversation_id'] ?? data['conversation'])?.toString(),
             peerId: data['caller_id']?.toString(),
             peerName: (data['caller_name']?.toString().trim().isNotEmpty ?? false)
                 ? data['caller_name'].toString().trim()
@@ -669,11 +845,16 @@ class CallController extends StateNotifier<CallUiState> {
           }));
         case 'call.accepted':
           _cancelRingTimeout();
+          _negotiationStartedAt = DateTime.now();
           state = state.copyWith(
             callId: data['call_id']?.toString() ?? state.callId,
-            statusText: 'Accepted — negotiating P2P…',
+            phase: CallPhase.connecting,
+            statusText: 'Connecting…',
           );
           _flushLocalCandidates();
+          if (_peerReady) {
+            _startTurnTimer();
+          }
           if (_isInitiator && _peerReady) {
             unawaited(_createOffer());
           } else if (_isInitiator && !_peerReady) {
@@ -682,7 +863,10 @@ class CallController extends StateNotifier<CallUiState> {
               for (var i = 0; i < 20 && !_peerReady; i++) {
                 await Future<void>.delayed(const Duration(milliseconds: 100));
               }
-              if (_isInitiator && _peerReady) await _createOffer();
+              if (_isInitiator && _peerReady) {
+                _startTurnTimer();
+                await _createOffer();
+              }
             }());
           }
         case 'call.connected':
@@ -1057,15 +1241,27 @@ class CallController extends StateNotifier<CallUiState> {
     _peerReady = true;
     _startMediaWatchdog();
 
-    if (!_turnEscalated && _delayedTurnMs > 0) {
-      _turnTimer = Timer(Duration(milliseconds: _delayedTurnMs), () {
-        if (_hasInboundMedia) {
-          debugPrint('[CALL][ICE] media already flowing — skip TURN');
-          return;
-        }
-        unawaited(_escalateToTurn());
-      });
+    // Only start the delayed TURN fallback timer once negotiation has begun
+    // (callee immediately on accept; caller after receiving call.accepted).
+    if (!isInitiator || _negotiationStartedAt != null) {
+      _startTurnTimer();
     }
+  }
+
+  void _startTurnTimer() {
+    _turnTimer?.cancel();
+    if (_turnEscalated || _delayedTurnMs <= 0) return;
+    _turnTimer = Timer(Duration(milliseconds: _delayedTurnMs), () {
+      if (_hasInboundMedia) {
+        debugPrint('[CALL][ICE] media already flowing — skip TURN');
+        return;
+      }
+      if (state.phase == CallPhase.ringing ||
+          state.phase == CallPhase.incoming) {
+        return;
+      }
+      unawaited(_escalateToTurn());
+    });
   }
 
   Future<void> _attachRemoteTrack(RTCTrackEvent e) async {
@@ -1143,6 +1339,9 @@ class CallController extends StateNotifier<CallUiState> {
   Future<void> _escalateToTurn() async {
     if (_pc == null) return;
     if (_hasInboundMedia) return;
+    if (state.phase == CallPhase.ringing || state.phase == CallPhase.incoming) {
+      return;
+    }
     if (_turnEscalated) {
       if (_isInitiator) {
         _iceRestartCount += 1;
@@ -1157,7 +1356,7 @@ class CallController extends StateNotifier<CallUiState> {
     }
     _turnEscalated = true;
     state = state.copyWith(
-      statusText: 'P2P timed out — trying TURN relay…',
+      statusText: 'Connecting…',
       isP2p: false,
     );
     debugPrint('[CALL][ICE] Escalating to TURN (no inbound media yet)');
@@ -1342,11 +1541,12 @@ class CallController extends StateNotifier<CallUiState> {
       );
       _onMediaActive();
     }
-    final started = _callStartedAt;
+    final negStarted = _negotiationStartedAt;
     if (!_hasInboundMedia &&
         !_turnEscalated &&
-        started != null &&
-        DateTime.now().difference(started).inMilliseconds > _delayedTurnMs) {
+        state.phase == CallPhase.connecting &&
+        negStarted != null &&
+        DateTime.now().difference(negStarted).inMilliseconds > _delayedTurnMs) {
       unawaited(_escalateToTurn());
     }
   }
@@ -1649,6 +1849,10 @@ class _RtcStatsSnap {
   String? localType;
   String? remoteType;
 }
+
+/// Incremented whenever a call log entry is saved locally or synced so open
+/// chat threads and the conversation list update immediately.
+final callLogRevisionProvider = StateProvider<int>((ref) => 0);
 
 final callControllerProvider =
     StateNotifierProvider<CallController, CallUiState>((ref) {
