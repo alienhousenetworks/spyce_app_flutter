@@ -15,8 +15,11 @@ class ApiException implements Exception {
   bool get isForbidden => statusCode == 403;
   bool get isRateLimited => statusCode == 429;
   bool get isSubscriptionRequired =>
+      statusCode == 402 ||
       code == 'subscription_required' ||
-      (message.toLowerCase().contains('subscription'));
+      data?['requires_subscription'] == true ||
+      data?['code'] == 'subscription_required' ||
+      message.toLowerCase().contains('subscription');
 
   /// Full server response for debugging / testing (status + body).
   String get fullDetail {

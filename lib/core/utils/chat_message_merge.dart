@@ -13,10 +13,38 @@ ConfessionReplyContext? _mergeConfessionReply(
   return incoming.confessionText.trim().isNotEmpty ? incoming : existing;
 }
 
+CallLogData? _mergeCallLog(CallLogData? existing, CallLogData? incoming) {
+  if (existing == null) return incoming;
+  if (incoming == null) return existing;
+  final callId = incoming.callId.isNotEmpty ? incoming.callId : existing.callId;
+  final durationSec = incoming.durationSec > existing.durationSec
+      ? incoming.durationSec
+      : existing.durationSec;
+  final status = durationSec > 0
+      ? 'completed'
+      : (incoming.status.isNotEmpty ? incoming.status : existing.status);
+  return CallLogData(
+    callId: callId,
+    kind: incoming.kind.isNotEmpty ? incoming.kind : existing.kind,
+    status: status,
+    durationSec: durationSec,
+    callerId: incoming.callerId ?? existing.callerId,
+    endedAt: incoming.endedAt ?? existing.endedAt,
+  );
+}
+
 /// Merge two copies of the same chat message (e.g. WebSocket echo + HTTP
 /// response) without duplicating or regressing delivery/read/deleted state.
 ChatMessage mergeChatMessage(ChatMessage existing, ChatMessage incoming) {
-  final id = incoming.id.isNotEmpty ? incoming.id : existing.id;
+  final incomingIsLocal =
+      incoming.id.isEmpty || incoming.id.startsWith('local-');
+  final existingIsLocal =
+      existing.id.isEmpty || existing.id.startsWith('local-');
+  final id = !incomingIsLocal
+      ? incoming.id
+      : (!existingIsLocal
+            ? existing.id
+            : (incoming.id.isNotEmpty ? incoming.id : existing.id));
   final conversationId = incoming.conversationId.isNotEmpty
       ? incoming.conversationId
       : existing.conversationId;
@@ -44,7 +72,7 @@ ChatMessage mergeChatMessage(ChatMessage existing, ChatMessage incoming) {
     messageType: messageType,
     mediaUrl: incoming.mediaUrl ?? existing.mediaUrl,
     createdAt: incoming.createdAt ?? existing.createdAt,
-    isMe: existing.isMe || incoming.isMe,
+    isMe: !incomingIsLocal ? incoming.isMe : (existing.isMe || incoming.isMe),
     clientMessageId: incoming.clientMessageId ?? existing.clientMessageId,
     isSeen: existing.isSeen || incoming.isSeen,
     deliveredAt: incoming.deliveredAt ?? existing.deliveredAt,
@@ -55,26 +83,38 @@ ChatMessage mergeChatMessage(ChatMessage existing, ChatMessage incoming) {
       existing.confessionReply,
       incoming.confessionReply,
     ),
+    callLog: _mergeCallLog(existing.callLog, incoming.callLog),
   );
 }
 
-/// Collapse duplicate messages sharing the same non-empty server/local ID while
-/// preserving chronological list order.
+/// Collapse duplicate messages sharing the same non-empty server/local ID or
+/// call history `callId` while preserving chronological list order.
 List<ChatMessage> dedupeChatMessages(List<ChatMessage> list) {
   final out = <ChatMessage>[];
   final indexById = <String, int>{};
+  final indexByCallId = <String, int>{};
 
   for (final m in list) {
-    if (m.id.isEmpty) {
-      out.add(m);
-      continue;
+    final callId = m.callLog?.callId ?? '';
+    int? existingIdx;
+    if (m.id.isNotEmpty && indexById.containsKey(m.id)) {
+      existingIdx = indexById[m.id];
+    } else if (callId.isNotEmpty && indexByCallId.containsKey(callId)) {
+      existingIdx = indexByCallId[callId];
     }
-    final existingIdx = indexById[m.id];
+
     if (existingIdx != null) {
-      out[existingIdx] = mergeChatMessage(out[existingIdx], m);
+      final merged = mergeChatMessage(out[existingIdx], m);
+      out[existingIdx] = merged;
+      if (merged.id.isNotEmpty) indexById[merged.id] = existingIdx;
+      if (m.id.isNotEmpty) indexById[m.id] = existingIdx;
+      final mergedCallId = merged.callLog?.callId ?? '';
+      if (mergedCallId.isNotEmpty) indexByCallId[mergedCallId] = existingIdx;
     } else {
-      indexById[m.id] = out.length;
+      final idx = out.length;
       out.add(m);
+      if (m.id.isNotEmpty) indexById[m.id] = idx;
+      if (callId.isNotEmpty) indexByCallId[callId] = idx;
     }
   }
   return out;
@@ -93,6 +133,36 @@ List<ChatMessage> upsertIncomingWsMessage(
   if (existingIdx >= 0) {
     updated[existingIdx] = mergeChatMessage(updated[existingIdx], incoming);
     return dedupeChatMessages(updated);
+  }
+
+  // Match an existing local call log placeholder by callId (works for both
+  // caller and callee when the caller's server call-log message arrives).
+  final incomingCallId = incoming.callLog?.callId ?? '';
+  if (incomingCallId.isNotEmpty) {
+    final callIdx = updated.indexWhere(
+      (m) => m.callLog?.callId == incomingCallId,
+    );
+    if (callIdx >= 0) {
+      updated[callIdx] = mergeChatMessage(updated[callIdx], incoming);
+      return dedupeChatMessages(updated);
+    }
+  } else if (incoming.isCallLog) {
+    // Fallback if server stripped call_id: match local call log with same text
+    // created within 60 seconds.
+    final callIdx = updated.indexWhere(
+      (m) =>
+          m.id.startsWith('local-call-') &&
+          m.isCallLog &&
+          m.text == incoming.text &&
+          (m.createdAt == null ||
+              incoming.createdAt == null ||
+              m.createdAt!.difference(incoming.createdAt!).inSeconds.abs() <=
+                  60),
+    );
+    if (callIdx >= 0) {
+      updated[callIdx] = mergeChatMessage(updated[callIdx], incoming);
+      return dedupeChatMessages(updated);
+    }
   }
 
   if (incoming.isMe) {

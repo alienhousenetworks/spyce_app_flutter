@@ -796,6 +796,18 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
         _load(silent: true);
       }
     });
+    ref.listen<int>(callLogRevisionProvider, (prev, next) {
+      if (prev != next && mounted) {
+        unawaited(() async {
+          for (final c in items) {
+            await _rememberLocalPreview(c.id);
+          }
+          if (!mounted) return;
+          setState(() => items = _applyLocalPreview(items));
+          _load(silent: true);
+        }());
+      }
+    });
 
     if (_subscriptionRequired) {
       return SubscriptionPaywall(
@@ -1552,6 +1564,31 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
     }
   }
 
+  /// Pull newly recorded call history logs from device storage right after a
+  /// call ends so the call card appears in chat immediately.
+  Future<void> _refreshLocalCallLogs() async {
+    final myId = ref.read(authControllerProvider).user?.id;
+    final stored = await ChatLocalStore.instance.load(
+      widget.conversationId,
+      myId: myId,
+    );
+    if (!mounted) return;
+    final prevLen = messages.length;
+    final merged = dedupeChatMessages([...messages, ...stored])
+      ..sort((a, b) {
+        final aT = a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+        final bT = b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+        return aT.compareTo(bT);
+      });
+    setState(() {
+      messages = merged;
+      loading = false;
+    });
+    if (merged.length > prevLen) {
+      _jumpBottom();
+    }
+  }
+
   /// Re-check locally recorded deleted confessions and collapse any matching
   /// active banners immediately (used when a confession is deleted while a
   /// chat thread is already open).
@@ -1957,8 +1994,28 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
       });
       await ChatLocalStore.instance.save(widget.conversationId, messages);
       if (!mounted) return;
-      if (e is ApiException && (e.isSubscriptionRequired || e.isForbidden)) {
-        _showSubscriptionSnackBar(context);
+      if (e is ApiException) {
+        if (e.isSubscriptionRequired) {
+          _showSubscriptionSnackBar(context);
+        } else {
+          final msg = e.message.trim().isNotEmpty
+              ? e.message.trim()
+              : 'Could not send message.';
+          final messenger = ScaffoldMessenger.of(context);
+          messenger.hideCurrentSnackBar();
+          messenger.showSnackBar(
+            SnackBar(
+              backgroundColor: SpyceColors.dark800,
+              duration: const Duration(seconds: 3),
+              behavior: SnackBarBehavior.floating,
+              dismissDirection: DismissDirection.horizontal,
+              content: Text(
+                msg,
+                style: const TextStyle(color: SpyceColors.white),
+              ),
+            ),
+          );
+        }
       }
     }
   }
@@ -2483,7 +2540,12 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
     }
     await ref
         .read(callControllerProvider.notifier)
-        .startCall(peerUserId: peerId, kind: kind, peerName: widget.title);
+        .startCall(
+          peerUserId: peerId,
+          kind: kind,
+          peerName: widget.title,
+          conversationId: widget.conversationId,
+        );
   }
 
   Future<void> _onMenu(String value) async {
@@ -2685,6 +2747,11 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
         unawaited(_reapplyDeletedConfessions());
       }
     });
+    ref.listen<int>(callLogRevisionProvider, (prev, next) {
+      if (prev != next && mounted) {
+        unawaited(_refreshLocalCallLogs());
+      }
+    });
     return Scaffold(
       appBar: AppBar(
         titleSpacing: 0,
@@ -2844,24 +2911,29 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
                       final myId = ref.read(authControllerProvider).user?.id;
                       final reply = m.replyTo;
                       final showDate = _shouldShowDateHeader(i);
-                      final bubble = _SwipeToReply(
-                        key: _keyForMessage(m.id),
-                        onReply: () => _startReply(m),
-                        child: _MessageBubble(
-                          message: m,
-                          highlighted: _highlightedMessageId == m.id,
-                          replyHeader: reply != null
-                              ? _resolveReplyHeader(m, reply, myId)
-                              : null,
-                          replyText: reply != null
-                              ? _resolveReplyText(reply)
-                              : null,
-                          onTapReply: reply != null
-                              ? () => _jumpToMessage(reply.messageId)
-                              : null,
-                          onOpenMedia: () => _openMedia(m),
-                        ),
-                      );
+                      final Widget bubble = m.isCallLog
+                          ? _CallHistoryBubble(
+                              key: _keyForMessage(m.id),
+                              message: m,
+                            )
+                          : _SwipeToReply(
+                              key: _keyForMessage(m.id),
+                              onReply: () => _startReply(m),
+                              child: _MessageBubble(
+                                message: m,
+                                highlighted: _highlightedMessageId == m.id,
+                                replyHeader: reply != null
+                                    ? _resolveReplyHeader(m, reply, myId)
+                                    : null,
+                                replyText: reply != null
+                                    ? _resolveReplyText(reply)
+                                    : null,
+                                onTapReply: reply != null
+                                    ? () => _jumpToMessage(reply.messageId)
+                                    : null,
+                                onOpenMedia: () => _openMedia(m),
+                              ),
+                            );
                       if (!showDate) return bubble;
                       return Column(
                         mainAxisSize: MainAxisSize.min,
@@ -3162,6 +3234,166 @@ class _ReplyPreviewBar extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Permanent in-chat call history bubble showing call type, direction, and
+/// spoken duration (or missed / declined / cancelled status).
+class _CallHistoryBubble extends StatelessWidget {
+  const _CallHistoryBubble({super.key, required this.message});
+
+  final ChatMessage message;
+
+  @override
+  Widget build(BuildContext context) {
+    final m = message;
+    final log = m.callLog;
+    final isVideo = log?.isVideo ?? false;
+    final isCompleted = log != null && log.isCompleted && log.durationSec > 0;
+    final isMissedLike = !isCompleted;
+    final isOutgoing = m.isMe;
+
+    final String title;
+    if (!isOutgoing &&
+        isMissedLike &&
+        (log == null || log.isMissed || log.isCancelled)) {
+      title = isVideo ? 'Missed video call' : 'Missed voice call';
+    } else {
+      title = isVideo ? 'Video call' : 'Voice call';
+    }
+
+    final String subtitle;
+    if (log != null && log.isCompleted && log.durationSec > 0) {
+      subtitle = log.formattedDuration;
+    } else if (log?.isDeclined == true) {
+      subtitle = 'Declined';
+    } else if (isOutgoing && log?.isCancelled == true) {
+      subtitle = 'Cancelled';
+    } else if (isOutgoing) {
+      subtitle = 'No answer';
+    } else {
+      subtitle = 'Missed';
+    }
+
+    final IconData mainIcon;
+    if (isMissedLike && !isOutgoing && !isVideo) {
+      mainIcon = Icons.phone_missed_rounded;
+    } else if (isVideo) {
+      mainIcon = Icons.videocam_rounded;
+    } else {
+      mainIcon = Icons.call_rounded;
+    }
+
+    final IconData dirIcon = isOutgoing
+        ? Icons.call_made_rounded
+        : (isMissedLike
+              ? Icons.call_missed_rounded
+              : Icons.call_received_rounded);
+
+    final Color accentColor = isMissedLike
+        ? SpyceColors.error
+        : SpyceColors.onlineSoft;
+    final Color borderColor = isMissedLike
+        ? SpyceColors.error.withValues(alpha: 0.32)
+        : (isOutgoing
+              ? SpyceColors.chatFlame.withValues(alpha: 0.42)
+              : Colors.white.withValues(alpha: 0.1));
+
+    final time = m.createdAt != null
+        ? DateFormat.jm().format(m.createdAt!.toLocal())
+        : '';
+
+    return Align(
+      alignment: isOutgoing ? Alignment.centerRight : Alignment.centerLeft,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 10),
+        constraints: BoxConstraints(
+          maxWidth: MediaQuery.of(context).size.width * 0.72,
+        ),
+        child: Column(
+          crossAxisAlignment: isOutgoing
+              ? CrossAxisAlignment.end
+              : CrossAxisAlignment.start,
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+              decoration: BoxDecoration(
+                color: SpyceColors.dark700,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: borderColor, width: 1),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: accentColor.withValues(alpha: 0.16),
+                    ),
+                    child: Icon(mainIcon, color: accentColor, size: 20),
+                  ),
+                  const SizedBox(width: 12),
+                  Flexible(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.dmSans(
+                            color: SpyceColors.white,
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w600,
+                            height: 1.25,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(dirIcon, size: 13.5, color: accentColor),
+                            const SizedBox(width: 4),
+                            Flexible(
+                              child: Text(
+                                subtitle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.dmSans(
+                                  color: isMissedLike
+                                      ? SpyceColors.error.withValues(alpha: 0.9)
+                                      : SpyceColors.dark100,
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (time.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 3, left: 4, right: 4),
+                child: Text(
+                  time,
+                  style: const TextStyle(
+                    color: SpyceColors.dark200,
+                    fontSize: 10,
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }

@@ -1274,6 +1274,13 @@ class ConversationItem {
         lastText = '🎥 Video';
       } else if (content is Map) {
         lastText = content['text']?.toString();
+        if (lastText == null || lastText.trim().isEmpty) {
+          final cl = CallLogData.tryFromJson(
+            Map<String, dynamic>.from(last),
+            contentMap: Map<String, dynamic>.from(content),
+          );
+          if (cl != null) lastText = cl.summaryText;
+        }
       } else {
         lastText = last['text']?.toString() ?? last['content']?.toString();
       }
@@ -1558,6 +1565,188 @@ class ConfessionReplyContext {
   }
 }
 
+/// Structured call history metadata stored on a permanent chat log entry.
+class CallLogData {
+  const CallLogData({
+    required this.callId,
+    required this.kind,
+    required this.status,
+    this.durationSec = 0,
+    this.callerId,
+    this.endedAt,
+  });
+
+  final String callId;
+
+  /// `'voice'` or `'video'`
+  final String kind;
+
+  /// `'completed'`, `'missed'`, `'declined'`, or `'cancelled'`
+  final String status;
+
+  /// Time spoken in seconds (0 if the call was not answered).
+  final int durationSec;
+  final String? callerId;
+  final DateTime? endedAt;
+
+  bool get isVideo => kind == 'video';
+  bool get isCompleted => status == 'completed' || durationSec > 0;
+  bool get isMissed => status == 'missed';
+  bool get isDeclined => status == 'declined';
+  bool get isCancelled => status == 'cancelled';
+
+  String get formattedDuration {
+    if (durationSec <= 0) return '';
+    final h = durationSec ~/ 3600;
+    final m = (durationSec % 3600) ~/ 60;
+    final s = durationSec % 60;
+    if (h > 0) {
+      if (s > 0) return '${h}h ${m}m ${s}s';
+      if (m > 0) return '${h}h ${m}m';
+      return '${h}h';
+    }
+    if (m > 0) {
+      return s > 0 ? '$m min $s sec' : '$m min';
+    }
+    return '$s sec';
+  }
+
+  /// Human-readable summary used as fallback text and inbox preview.
+  String get summaryText {
+    final emoji = isVideo ? '📹' : '📞';
+    final label = isVideo ? 'Video call' : 'Voice call';
+    final kindLower = isVideo ? 'video' : 'voice';
+    if (isCompleted && durationSec > 0) {
+      return '$emoji $label · $formattedDuration';
+    }
+    switch (status) {
+      case 'declined':
+        return '$emoji Declined $kindLower call';
+      case 'cancelled':
+        return '$emoji Cancelled $kindLower call';
+      default:
+        return '$emoji Missed $kindLower call';
+    }
+  }
+
+  Map<String, dynamic> toJson() => {
+    'call_id': callId,
+    'kind': kind,
+    'status': status,
+    'duration_sec': durationSec,
+    if (callerId != null && callerId!.isNotEmpty) 'caller_id': callerId,
+    if (endedAt != null) 'ended_at': endedAt!.toUtc().toIso8601String(),
+  };
+
+  static CallLogData? tryFromJson(
+    Map<String, dynamic> json, {
+    Map<String, dynamic>? contentMap,
+    String? fallbackText,
+  }) {
+    final raw = contentMap?['call_log'] ?? json['call_log'];
+    if (raw is Map) {
+      final m = Map<String, dynamic>.from(raw);
+      final rawKind = (m['kind'] ?? m['call_type'] ?? 'voice')
+          .toString()
+          .toLowerCase();
+      final kind = rawKind.contains('video') ? 'video' : 'voice';
+      final duration = (m['duration_sec'] is num)
+          ? (m['duration_sec'] as num).toInt()
+          : int.tryParse((m['duration_sec'] ?? '').toString()) ?? 0;
+      final rawStatus = (m['status'] ?? (duration > 0 ? 'completed' : 'missed'))
+          .toString()
+          .toLowerCase();
+      final status =
+          (rawStatus == 'completed' ||
+              rawStatus == 'missed' ||
+              rawStatus == 'declined' ||
+              rawStatus == 'cancelled')
+          ? rawStatus
+          : (duration > 0 ? 'completed' : 'missed');
+      return CallLogData(
+        callId: (m['call_id'] ?? json['call_id'] ?? '').toString(),
+        kind: kind,
+        status: status,
+        durationSec: duration < 0 ? 0 : duration,
+        callerId: m['caller_id']?.toString(),
+        endedAt: m['ended_at'] != null
+            ? DateTime.tryParse(m['ended_at'].toString())
+            : null,
+      );
+    }
+
+    final msgType = (json['message_type'] ?? '').toString().toLowerCase();
+    if (msgType == 'call') {
+      final src = contentMap ?? json;
+      final rawKind = (src['kind'] ?? src['call_type'] ?? 'voice')
+          .toString()
+          .toLowerCase();
+      final duration = (src['duration_sec'] is num)
+          ? (src['duration_sec'] as num).toInt()
+          : int.tryParse((src['duration_sec'] ?? '').toString()) ?? 0;
+      return CallLogData(
+        callId: (src['call_id'] ?? json['id'] ?? '').toString(),
+        kind: rawKind.contains('video') ? 'video' : 'voice',
+        status: (src['status'] ?? (duration > 0 ? 'completed' : 'missed'))
+            .toString()
+            .toLowerCase(),
+        durationSec: duration < 0 ? 0 : duration,
+        callerId: src['caller_id']?.toString(),
+        endedAt: src['ended_at'] != null
+            ? DateTime.tryParse(src['ended_at'].toString())
+            : null,
+      );
+    }
+
+    if (fallbackText != null && fallbackText.isNotEmpty) {
+      return _tryParseFallbackText(fallbackText);
+    }
+    return null;
+  }
+
+  static CallLogData? _tryParseFallbackText(String raw) {
+    final t = raw.trim();
+    if (!t.startsWith('📞 ') && !t.startsWith('📹 ')) return null;
+    final isVideo = t.startsWith('📹 ');
+    final kind = isVideo ? 'video' : 'voice';
+    final lower = t.toLowerCase();
+    if (lower.contains('missed')) {
+      return CallLogData(callId: '', kind: kind, status: 'missed');
+    }
+    if (lower.contains('declined')) {
+      return CallLogData(callId: '', kind: kind, status: 'declined');
+    }
+    if (lower.contains('cancelled')) {
+      return CallLogData(callId: '', kind: kind, status: 'cancelled');
+    }
+    final sepIdx = t.indexOf('·');
+    if (sepIdx > 0) {
+      final durPart = t.substring(sepIdx + 1).trim();
+      final sec = _parseFormattedDuration(durPart);
+      if (sec > 0) {
+        return CallLogData(
+          callId: '',
+          kind: kind,
+          status: 'completed',
+          durationSec: sec,
+        );
+      }
+    }
+    return null;
+  }
+
+  static int _parseFormattedDuration(String s) {
+    var total = 0;
+    final hMatch = RegExp(r'(\d+)\s*h\b').firstMatch(s);
+    if (hMatch != null) total += int.parse(hMatch.group(1)!) * 3600;
+    final mMatch = RegExp(r'(\d+)\s*(?:min|m)\b').firstMatch(s);
+    if (mMatch != null) total += int.parse(mMatch.group(1)!) * 60;
+    final sMatch = RegExp(r'(\d+)\s*(?:sec|s)\b').firstMatch(s);
+    if (sMatch != null) total += int.parse(sMatch.group(1)!);
+    return total;
+  }
+}
+
 class ChatMessage {
   const ChatMessage({
     required this.id,
@@ -1575,6 +1764,7 @@ class ChatMessage {
     this.localStatus = ChatSendStatus.sent,
     this.replyTo,
     this.confessionReply,
+    this.callLog,
   });
 
   final String id;
@@ -1600,6 +1790,11 @@ class ChatMessage {
 
   /// Optional confession metadata when this message originated as a confession note.
   final ConfessionReplyContext? confessionReply;
+
+  /// Optional structured call history metadata (persists forever in chat).
+  final CallLogData? callLog;
+
+  bool get isCallLog => callLog != null || messageType == 'call';
 
   bool get isMedia =>
       messageType == 'image' ||
@@ -1722,6 +1917,13 @@ class ChatMessage {
       json,
       contentMap: contentMap,
     );
+    final callLog = CallLogData.tryFromJson(
+      json,
+      contentMap: contentMap,
+      fallbackText: text,
+    );
+    final effectiveText =
+        text.isEmpty && callLog != null ? callLog.summaryText : text;
 
     final rawLocalStatus = json['local_status']?.toString().toLowerCase();
     final localStatus = rawLocalStatus == 'sending'
@@ -1736,7 +1938,7 @@ class ChatMessage {
       conversationId: (json['conversation'] ?? json['conversation_id'] ?? '')
           .toString(),
       senderId: senderId,
-      text: text,
+      text: effectiveText,
       messageType: messageType,
       mediaUrl: mediaUrl,
       createdAt: createdAt,
@@ -1748,6 +1950,7 @@ class ChatMessage {
       localStatus: localStatus,
       replyTo: replyTo,
       confessionReply: confessionReply,
+      callLog: callLog,
     );
   }
 
@@ -1764,6 +1967,7 @@ class ChatMessage {
     String? messageType,
     ChatReplyPreview? replyTo,
     ConfessionReplyContext? confessionReply,
+    CallLogData? callLog,
   }) => ChatMessage(
     id: id ?? this.id,
     conversationId: conversationId,
@@ -1780,6 +1984,7 @@ class ChatMessage {
     localStatus: localStatus ?? this.localStatus,
     replyTo: replyTo ?? this.replyTo,
     confessionReply: confessionReply ?? this.confessionReply,
+    callLog: callLog ?? this.callLog,
   );
 }
 

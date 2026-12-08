@@ -516,7 +516,7 @@ class CallController extends StateNotifier<CallUiState> {
     if (!silent) {
       debugPrint('[CALL] hangup reason=$reason');
     }
-    if (shouldRecordLog) {
+    if (shouldRecordLog && recordPeerId != null) {
       unawaited(
         _recordCallHistory(
           peerId: recordPeerId,

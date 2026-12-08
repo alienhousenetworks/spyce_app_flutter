@@ -184,8 +184,8 @@ class ChatLocalStore {
           Map<String, dynamic>.from(item),
           myId: myId,
         );
-        // Keep opened one-time media banners ("Photo opened" / "Video opened") permanently.
-        final keepForever = m.isMedia && m.isDeleted;
+        // Keep opened one-time media banners and call history logs permanently.
+        final keepForever = (m.isMedia && m.isDeleted) || m.isCallLog;
         if (vanish &&
             !keepForever &&
             m.createdAt != null &&
@@ -228,7 +228,7 @@ class ChatLocalStore {
     final cutoff = DateTime.now().subtract(vanishAfter);
     final kept = dedupeChatMessages(messages).where((m) {
       if (!vanish) return true;
-      if (m.isMedia && m.isDeleted) return true;
+      if ((m.isMedia && m.isDeleted) || m.isCallLog) return true;
       if (m.createdAt == null) return true;
       return !m.createdAt!.isBefore(cutoff);
     }).toList();
@@ -250,11 +250,16 @@ class ChatLocalStore {
   }) async {
     final localConfessionById = <String, ConfessionReplyContext>{};
     final localMediaById = <String, ChatMessage>{};
+    final localCallLogs = <ChatMessage>[];
     final byId = <String, ChatMessage>{};
     // Optimistic / failed sends that never hit the server yet
     for (final m in local) {
       if (m.confessionReply != null && m.id.isNotEmpty) {
         localConfessionById[m.id] = m.confessionReply!;
+      }
+      if (m.isCallLog) {
+        localCallLogs.add(m);
+        continue;
       }
       final id = m.id;
       if (id.startsWith('local-') || id.startsWith('temp')) {
@@ -264,8 +269,15 @@ class ChatLocalStore {
       }
     }
     final remoteIds = <String>{};
+    final remoteCallIds = <String>{};
+    final remoteCallLogs = <ChatMessage>[];
     for (final m in remote) {
       if (m.id.isNotEmpty) remoteIds.add(m.id);
+      if (m.isCallLog) {
+        remoteCallLogs.add(m);
+        final cid = m.callLog?.callId ?? '';
+        if (cid.isNotEmpty) remoteCallIds.add(cid);
+      }
       final localReply = localConfessionById[m.id];
       final localMedia = localMediaById[m.id];
       var mergedMsg = m;
@@ -289,6 +301,23 @@ class ChatLocalStore {
       // Drop matching optimistic row if server returned real id via client_message_id
       if (m.clientMessageId != null && m.clientMessageId!.isNotEmpty) {
         byId.remove(m.clientMessageId);
+      }
+    }
+    // Preserve call history logs permanently — even after the backend drops
+    // older messages past the 48h vanish window — while avoiding duplicates
+    // when the server already returned the same call.
+    for (final lc in localCallLogs) {
+      if (lc.id.isNotEmpty && remoteIds.contains(lc.id)) continue;
+      final cid = lc.callLog?.callId ?? '';
+      if (cid.isNotEmpty && remoteCallIds.contains(cid)) continue;
+      final matchedRemoteFallback = remoteCallLogs.any((rm) {
+        if (rm.text != lc.text) return false;
+        if (rm.createdAt == null || lc.createdAt == null) return false;
+        return rm.createdAt!.difference(lc.createdAt!).inSeconds.abs() <= 60;
+      });
+      if (matchedRemoteFallback) continue;
+      if (lc.id.isNotEmpty) {
+        byId[lc.id] = lc;
       }
     }
     // Preserve one-time media that was already opened (or dropped server-side
@@ -499,12 +528,14 @@ class ChatLocalStore {
           if (m.replyTo != null) 'reply_to': m.replyTo!.toJson(),
           if (m.confessionReply != null)
             'confession_reply': m.confessionReply!.toJson(),
+          if (m.callLog != null) 'call_log': m.callLog!.toJson(),
         },
         'message_type': m.messageType,
         if (m.mediaUrl != null) 'media_url': m.mediaUrl,
         if (m.replyTo != null) 'reply_to': m.replyTo!.toJson(),
         if (m.confessionReply != null)
           'confession_reply': m.confessionReply!.toJson(),
+        if (m.callLog != null) 'call_log': m.callLog!.toJson(),
         if (m.createdAt != null) 'created_at': m.createdAt!.toIso8601String(),
         'is_me': m.isMe,
         if (m.clientMessageId != null) 'client_message_id': m.clientMessageId,

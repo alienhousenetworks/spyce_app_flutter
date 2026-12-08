@@ -369,5 +369,112 @@ void main() {
       expect(reloaded.single.localStatus, ChatSendStatus.sending);
       expect(reloaded.single.deliveryStatus, ChatDeliveryStatus.sending);
     });
+
+    test('CallLogData formats duration and parses both JSON and fallback text', () {
+      const voice = CallLogData(
+        callId: 'call-42',
+        kind: 'voice',
+        status: 'completed',
+        durationSec: 135,
+      );
+      expect(voice.formattedDuration, '2 min 15 sec');
+      expect(voice.summaryText, '📞 Voice call · 2 min 15 sec');
+
+      final fromJson = ChatMessage.fromJson({
+        'id': 'srv-call-1',
+        'conversation': 'conv-1',
+        'sender_id': 'me',
+        'message_type': 'text',
+        'content': {
+          'text': voice.summaryText,
+          'call_log': voice.toJson(),
+        },
+      }, myId: 'me');
+      expect(fromJson.isCallLog, isTrue);
+      expect(fromJson.callLog?.callId, 'call-42');
+      expect(fromJson.callLog?.durationSec, 135);
+
+      // Even if a server strips content.call_log, fallback text still parses.
+      final fromFallback = ChatMessage.fromJson({
+        'id': 'srv-call-2',
+        'conversation': 'conv-1',
+        'sender_id': 'peer',
+        'message_type': 'text',
+        'content': {'text': '📹 Video call · 1h 5m 10s'},
+      }, myId: 'me');
+      expect(fromFallback.isCallLog, isTrue);
+      expect(fromFallback.callLog?.isVideo, isTrue);
+      expect(fromFallback.callLog?.durationSec, 3910);
+    });
+
+    test('call history logs dedupe by callId and remain in chat forever past 48h vanish cutoff', () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatLocalStore.instance;
+      const convId = 'conv-call-forever';
+
+      const oldCallLog = CallLogData(
+        callId: 'call-old-1',
+        kind: 'voice',
+        status: 'completed',
+        durationSec: 84,
+      );
+      final oldCallMsg = ChatMessage(
+        id: 'srv-call-old',
+        conversationId: convId,
+        senderId: 'me',
+        text: oldCallLog.summaryText,
+        createdAt: DateTime.now().subtract(const Duration(days: 10)),
+        isMe: true,
+        isSeen: true,
+        callLog: oldCallLog,
+      );
+
+      const newCallLog = CallLogData(
+        callId: 'call-new-2',
+        kind: 'video',
+        status: 'completed',
+        durationSec: 45,
+      );
+      final localNewCall = ChatMessage(
+        id: 'local-call-call-new-2',
+        conversationId: convId,
+        senderId: 'me',
+        text: newCallLog.summaryText,
+        createdAt: DateTime.now(),
+        isMe: true,
+        isSeen: true,
+        callLog: newCallLog,
+      );
+      final serverNewCall = ChatMessage(
+        id: 'srv-call-new-2',
+        conversationId: convId,
+        senderId: 'me',
+        text: newCallLog.summaryText,
+        createdAt: DateTime.now(),
+        isMe: true,
+        isSeen: true,
+        callLog: newCallLog,
+      );
+
+      // WS echo replaces local placeholder cleanly without duplicating.
+      final wsMerged = upsertIncomingWsMessage([localNewCall], serverNewCall);
+      expect(wsMerged.length, 1);
+      expect(wsMerged.single.id, 'srv-call-new-2');
+
+      // Server drops the 10-day-old call past vanish window; local merge must
+      // keep the old call forever while deduping the new one.
+      final merged = await store.mergeAndSave(
+        conversationId: convId,
+        local: [oldCallMsg, localNewCall],
+        remote: [serverNewCall],
+        myId: 'me',
+      );
+
+      expect(merged.length, 2);
+      expect(merged.first.id, 'srv-call-old');
+      expect(merged.first.callLog?.formattedDuration, '1 min 24 sec');
+      expect(merged.last.id, 'srv-call-new-2');
+      expect(merged.last.callLog?.isVideo, isTrue);
+    });
   });
 }
