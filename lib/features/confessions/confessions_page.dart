@@ -263,140 +263,20 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
       (value: 'OTHER', label: 'Other'),
     ];
 
-    String? selectedReason;
-    final descCtrl = TextEditingController();
-
-    final submitted = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: SpyceColors.dark800,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (ctx, setLocal) {
-            return Padding(
-              padding: EdgeInsets.fromLTRB(
-                20,
-                16,
-                20,
-                20 + MediaQuery.of(ctx).viewInsets.bottom,
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Center(
-                    child: Container(
-                      width: 40,
-                      height: 4,
-                      margin: const EdgeInsets.only(bottom: 14),
-                      decoration: BoxDecoration(
-                        color: SpyceColors.dark500,
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                    ),
-                  ),
-                  Text(
-                    'Report confession',
-                    style: GoogleFonts.syne(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  const Text(
-                    'Choose a reason below. Reported confessions are hidden from your feed and reviewed by safety moderators.',
-                    style: TextStyle(color: SpyceColors.dark100, fontSize: 13),
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    'Reason *',
-                    style: GoogleFonts.syne(
-                      fontWeight: FontWeight.w600,
-                      fontSize: 14,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: reasons.map((r) {
-                      final on = selectedReason == r.value;
-                      return ChoiceChip(
-                        label: Text(r.label),
-                        selected: on,
-                        onSelected: (_) =>
-                            setLocal(() => selectedReason = r.value),
-                        selectedColor: SpyceColors.pinkDim,
-                        checkmarkColor: SpyceColors.pink,
-                        labelStyle: TextStyle(
-                          color: on ? SpyceColors.pinkSoft : SpyceColors.white,
-                          fontWeight: FontWeight.w600,
-                          fontSize: 13,
-                        ),
-                        side: BorderSide(
-                          color: on
-                              ? SpyceColors.pink.withValues(alpha: 0.5)
-                              : SpyceColors.dark400,
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                  const SizedBox(height: 16),
-                  TextField(
-                    controller: descCtrl,
-                    maxLines: 4,
-                    maxLength: 500,
-                    style: const TextStyle(color: SpyceColors.white),
-                    decoration: InputDecoration(
-                      labelText: selectedReason == 'OTHER'
-                          ? 'Description *'
-                          : 'Description (optional)',
-                      hintText: 'What is wrong with this confession?',
-                      alignLabelWithHint: true,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  SpycePrimaryButton(
-                    label: 'Continue',
-                    onPressed: selectedReason == null
-                        ? null
-                        : () {
-                            final desc = descCtrl.text.trim();
-                            if (selectedReason == 'OTHER' && desc.isEmpty) {
-                              ScaffoldMessenger.of(ctx).showSnackBar(
-                                const SnackBar(
-                                  content: Text(
-                                    'Please describe the issue for “Other”.',
-                                  ),
-                                ),
-                              );
-                              return;
-                            }
-                            Navigator.pop(ctx, true);
-                          },
-                  ),
-                  TextButton(
-                    onPressed: () => Navigator.pop(ctx, false),
-                    child: const Text(
-                      'Cancel',
-                      style: TextStyle(color: SpyceColors.dark100),
-                    ),
-                  ),
-                ],
-              ),
-            );
-          },
+    final draft =
+        await showModalBottomSheet<({String reason, String description})>(
+          context: context,
+          isScrollControlled: true,
+          backgroundColor: SpyceColors.dark800,
+          shape: const RoundedRectangleBorder(
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          builder: (_) => _ReportConfessionSheet(reasons: reasons),
         );
-      },
-    );
 
-    final description = descCtrl.text.trim();
-    descCtrl.dispose();
-    final reason = selectedReason;
-    if (submitted != true || reason == null || !mounted) return;
+    if (draft == null || !mounted) return;
+    final reason = draft.reason;
+    final description = draft.description;
 
     final reasonLabel = reasons
         .firstWhere((r) => r.value == reason, orElse: () => reasons.last)
@@ -627,124 +507,67 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
       );
       return;
     }
-    final ctrl = TextEditingController();
-    final ok = await showModalBottomSheet<bool>(
+    final noteText = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
       backgroundColor: SpyceColors.dark800,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (ctx) {
-        return Padding(
-          padding: EdgeInsets.fromLTRB(
-            20,
-            16,
-            20,
-            20 + MediaQuery.of(ctx).viewInsets.bottom,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'Send a note',
-                style: GoogleFonts.syne(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'Only if you both prefer each other\'s gender. If they accept, you can chat. Profiles stay hidden until then.',
-                style: TextStyle(color: SpyceColors.dark100, fontSize: 13),
-              ),
-              const SizedBox(height: 14),
-              TextField(
-                controller: ctrl,
-                maxLines: 4,
-                maxLength: 300,
-                style: const TextStyle(color: SpyceColors.white),
-                decoration: const InputDecoration(
-                  hintText: 'Your note (10–300 chars)…',
-                ),
-              ),
-              const SizedBox(height: 12),
-              SpycePrimaryButton(
-                label: 'Send request',
-                onPressed: () {
-                  if (ctrl.text.trim().length < 10) {
-                    ScaffoldMessenger.of(ctx).showSnackBar(
-                      const SnackBar(
-                        content: Text('Write at least 10 characters'),
-                      ),
-                    );
-                    return;
-                  }
-                  Navigator.pop(ctx, true);
-                },
-              ),
-            ],
-          ),
-        );
-      },
+      builder: (_) => const _SendConfessionNoteSheet(),
     );
-    if (ok == true) {
-      try {
-        final noteText = ctrl.text.trim();
-        final res = await ref
-            .read(socialRepositoryProvider)
-            .chatRequest(p.id, noteText);
-        final convId = res['conversation_id']?.toString();
-        final serverMsg = res['message']?.toString().trim();
-        await ChatLocalStore.instance.saveConfessionNoteContext(
-          conversationId: convId,
-          noteText: noteText,
-          context: ConfessionReplyContext(
-            confessionId: p.id,
-            confessionText: p.displayText,
-            confessionCreatedAt: p.createdAt,
-            confessionExpiresAt: p.expiresAt,
-            bgTheme: p.effectiveBgTheme,
-          ),
+    if (noteText == null || noteText.isEmpty || !mounted) return;
+    try {
+      final res = await ref
+          .read(socialRepositoryProvider)
+          .chatRequest(p.id, noteText);
+      final convId = res['conversation_id']?.toString();
+      final serverMsg = res['message']?.toString().trim();
+      await ChatLocalStore.instance.saveConfessionNoteContext(
+        conversationId: convId,
+        noteText: noteText,
+        context: ConfessionReplyContext(
+          confessionId: p.id,
+          confessionText: p.displayText,
+          confessionCreatedAt: p.createdAt,
+          confessionExpiresAt: p.expiresAt,
+          bgTheme: p.effectiveBgTheme,
+        ),
+      );
+      if (convId != null && convId.isNotEmpty) {
+        ref.read(chatListRefreshProvider.notifier).state++;
+      }
+      if (!mounted) return;
+      setState(() {
+        feed = feed
+            .map(
+              (e) => e.id == p.id
+                  ? e.copyWith(hasRequestedChat: true, canRequestChat: false)
+                  : e,
+            )
+            .toList();
+      });
+      final confirmation = (serverMsg != null && serverMsg.isNotEmpty)
+          ? serverMsg
+          : (convId != null && convId.isNotEmpty)
+          ? 'Note sent to your chat!'
+          : 'Note sent — waiting for their accept';
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(confirmation)));
+    } on ApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not send note. Try again.')),
         );
-        if (convId != null && convId.isNotEmpty) {
-          ref.read(chatListRefreshProvider.notifier).state++;
-        }
-        setState(() {
-          feed = feed
-              .map(
-                (e) => e.id == p.id
-                    ? e.copyWith(hasRequestedChat: true, canRequestChat: false)
-                    : e,
-              )
-              .toList();
-        });
-        if (mounted) {
-          final confirmation = (serverMsg != null && serverMsg.isNotEmpty)
-              ? serverMsg
-              : (convId != null && convId.isNotEmpty)
-              ? 'Note sent to your chat!'
-              : 'Note sent — waiting for their accept';
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(SnackBar(content: Text(confirmation)));
-        }
-      } on ApiException catch (e) {
-        if (mounted) {
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(SnackBar(content: Text(e.message)));
-        }
-      } catch (_) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Could not send note. Try again.')),
-          );
-        }
       }
     }
-    ctrl.dispose();
   }
 
   Future<bool> _promptUgcEulaAcceptance() async {
@@ -1807,6 +1630,215 @@ class _Action extends StatelessWidget {
             Text(label, style: TextStyle(color: color, fontSize: 13)),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _ReportConfessionSheet extends StatefulWidget {
+  const _ReportConfessionSheet({required this.reasons});
+
+  final List<({String value, String label})> reasons;
+
+  @override
+  State<_ReportConfessionSheet> createState() => _ReportConfessionSheetState();
+}
+
+class _ReportConfessionSheetState extends State<_ReportConfessionSheet> {
+  final _descCtrl = TextEditingController();
+  String? _selectedReason;
+  String? _errorText;
+
+  @override
+  void dispose() {
+    _descCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        20,
+        16,
+        20,
+        20 + MediaQuery.of(context).viewInsets.bottom,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Center(
+            child: Container(
+              width: 40,
+              height: 4,
+              margin: const EdgeInsets.only(bottom: 14),
+              decoration: BoxDecoration(
+                color: SpyceColors.dark500,
+                borderRadius: BorderRadius.circular(4),
+              ),
+            ),
+          ),
+          Text(
+            'Report confession',
+            style: GoogleFonts.syne(fontSize: 20, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            'Choose a reason below. Reported confessions are hidden from your feed and reviewed by safety moderators.',
+            style: TextStyle(color: SpyceColors.dark100, fontSize: 13),
+          ),
+          const SizedBox(height: 16),
+          Text(
+            'Reason *',
+            style: GoogleFonts.syne(fontWeight: FontWeight.w600, fontSize: 14),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: widget.reasons.map((r) {
+              final on = _selectedReason == r.value;
+              return ChoiceChip(
+                label: Text(r.label),
+                selected: on,
+                onSelected: (_) => setState(() {
+                  _selectedReason = r.value;
+                  _errorText = null;
+                }),
+                selectedColor: SpyceColors.pinkDim,
+                checkmarkColor: SpyceColors.pink,
+                labelStyle: TextStyle(
+                  color: on ? SpyceColors.pinkSoft : SpyceColors.white,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 13,
+                ),
+                side: BorderSide(
+                  color: on
+                      ? SpyceColors.pink.withValues(alpha: 0.5)
+                      : SpyceColors.dark400,
+                ),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _descCtrl,
+            maxLines: 4,
+            maxLength: 500,
+            onChanged: (_) {
+              if (_errorText != null) setState(() => _errorText = null);
+            },
+            style: const TextStyle(color: SpyceColors.white),
+            decoration: InputDecoration(
+              labelText: _selectedReason == 'OTHER'
+                  ? 'Description *'
+                  : 'Description (optional)',
+              hintText: 'What is wrong with this confession?',
+              errorText: _errorText,
+              alignLabelWithHint: true,
+            ),
+          ),
+          const SizedBox(height: 12),
+          SpycePrimaryButton(
+            label: 'Continue',
+            onPressed: _selectedReason == null
+                ? null
+                : () {
+                    final desc = _descCtrl.text.trim();
+                    if (_selectedReason == 'OTHER' && desc.isEmpty) {
+                      setState(
+                        () => _errorText =
+                            'Please describe the issue for “Other”.',
+                      );
+                      return;
+                    }
+                    Navigator.pop(
+                      context,
+                      (reason: _selectedReason!, description: desc),
+                    );
+                  },
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text(
+              'Cancel',
+              style: TextStyle(color: SpyceColors.dark100),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SendConfessionNoteSheet extends StatefulWidget {
+  const _SendConfessionNoteSheet();
+
+  @override
+  State<_SendConfessionNoteSheet> createState() =>
+      _SendConfessionNoteSheetState();
+}
+
+class _SendConfessionNoteSheetState extends State<_SendConfessionNoteSheet> {
+  final _ctrl = TextEditingController();
+  String? _errorText;
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        20,
+        16,
+        20,
+        20 + MediaQuery.of(context).viewInsets.bottom,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Send a note',
+            style: GoogleFonts.syne(fontSize: 20, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Only if you both prefer each other\'s gender. If they accept, you can chat. Profiles stay hidden until then.',
+            style: TextStyle(color: SpyceColors.dark100, fontSize: 13),
+          ),
+          const SizedBox(height: 14),
+          TextField(
+            controller: _ctrl,
+            maxLines: 4,
+            maxLength: 300,
+            onChanged: (_) {
+              if (_errorText != null) setState(() => _errorText = null);
+            },
+            style: const TextStyle(color: SpyceColors.white),
+            decoration: InputDecoration(
+              hintText: 'Your note (10–300 chars)…',
+              errorText: _errorText,
+            ),
+          ),
+          const SizedBox(height: 12),
+          SpycePrimaryButton(
+            label: 'Send request',
+            onPressed: () {
+              final text = _ctrl.text.trim();
+              if (text.length < 10) {
+                setState(() => _errorText = 'Write at least 10 characters');
+                return;
+              }
+              Navigator.pop(context, text);
+            },
+          ),
+        ],
       ),
     );
   }
