@@ -398,14 +398,26 @@ class CallController extends StateNotifier<CallUiState> {
       await _connectSignaling(forceReconnect: _isSocketStale);
       // Join the signaling room before ICE gathering so early candidates
       // are not discarded ("no room") on the server.
+      debugPrint(
+        '[CALL][WS] send initiate callee_id=$peerUserId type=${kind == CallKind.video ? 'VIDEO' : 'VOICE'}',
+      );
       _wsSend({
         'action': 'initiate',
         'callee_id': peerUserId,
         'call_type': kind == CallKind.video ? 'VIDEO' : 'VOICE',
       });
       await _setupPeer(isInitiator: true, kind: kind);
-      if (_negotiationStartedAt == null) {
-        state = state.copyWith(phase: CallPhase.ringing, statusText: 'Ringing…');
+      // Do not overwrite a server error or already-accepted call with a fake
+      // "Ringing…" status. Wait for server `call.ringing` to flip to Ringing,
+      // or stay on "Calling…" until `call.ringing` arrives.
+      if (state.phase == CallPhase.failed || state.error != null) {
+        return;
+      }
+      if (_negotiationStartedAt == null && state.phase == CallPhase.connecting) {
+        state = state.copyWith(
+          phase: CallPhase.ringing,
+          statusText: state.callId != null ? 'Ringing…' : 'Calling…',
+        );
         _startRingTimeout();
       }
     } catch (e, st) {
@@ -921,7 +933,9 @@ class CallController extends StateNotifier<CallUiState> {
       if (type == 'pong' || type == 'heartbeat_ack' || type == 'ping') {
         return;
       }
-      debugPrint('[CALL][WS] $type call_id=${data['call_id']}');
+      debugPrint(
+        '[CALL][WS] recv type=$type call_id=${data['call_id']} raw=${type == 'call.signal' || type == 'ice' || type == 'offer' || type == 'answer' ? '<signal>' : raw}',
+      );
 
       switch (type) {
         case 'call.ringing':
@@ -1046,11 +1060,20 @@ class CallController extends StateNotifier<CallUiState> {
           }
         case 'error':
           final msg = data['message']?.toString() ?? 'Call error';
-          debugPrint('[CALL] server error: $msg');
-          // Don't hard-crash the UI mid-accept for non-fatal errors
-          if (state.phase == CallPhase.connecting ||
-              state.phase == CallPhase.ringing ||
-              state.phase == CallPhase.incoming) {
+          debugPrint('[CALL] server error (phase=${state.phase}): $msg');
+          // Ignore idle keepalive/unknown-action errors when no call is active.
+          if (state.phase == CallPhase.idle) {
+            return;
+          }
+          // If the server rejected an outgoing call (e.g. quota, subscription,
+          // peer unavailable), stop ringing and surface the exact reason.
+          if (_isInitiator &&
+              (state.phase == CallPhase.connecting ||
+                  state.phase == CallPhase.ringing)) {
+            _cancelRingTimeout();
+            unawaited(_teardownMedia());
+            _showFailed(msg);
+          } else if (state.phase == CallPhase.incoming) {
             state = state.copyWith(error: msg, statusText: msg);
           } else if (state.phase == CallPhase.active) {
             state = state.copyWith(error: msg);
