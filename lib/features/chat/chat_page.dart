@@ -2282,7 +2282,10 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
             }
           }
           if (mounted) {
-            setState(() => messages = list);
+            setState(() {
+              messages = list;
+              if (foundMedia) uploadingMedia = false;
+            });
             _jumpBottom();
           }
           if (foundMedia) break;
@@ -2991,19 +2994,10 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
                         onPressed: (sending || uploadingMedia)
                             ? null
                             : _pickAndSendMedia,
-                        icon: uploadingMedia
-                            ? const SizedBox(
-                                width: 22,
-                                height: 22,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: SpyceColors.chatFlame,
-                                ),
-                              )
-                            : const Icon(
-                                Icons.attach_file_rounded,
-                                color: SpyceColors.chatFlame,
-                              ),
+                        icon: const Icon(
+                          Icons.attach_file_rounded,
+                          color: SpyceColors.chatFlame,
+                        ),
                       ),
                       Expanded(
                         child: TextField(
@@ -3024,7 +3018,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
                       ),
                       const SizedBox(width: 4),
                       IconButton.filled(
-                        onPressed: (sending || uploadingMedia) ? null : _send,
+                        onPressed: sending ? null : _send,
                         style: IconButton.styleFrom(
                           backgroundColor: SpyceColors.chatFlame,
                           foregroundColor: SpyceColors.white,
