@@ -265,27 +265,29 @@ class _HeroPage extends StatelessWidget {
     final photoW = size.width * 0.59;
     final h = photoW * 1.2;
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 10, 20, 4),
-      child: Column(
-        children: [
-          // Scrollable identity block — photo, name, meta, bio.
-          // Uses all remaining height; never steals space from the action row.
-          Expanded(
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                return SingleChildScrollView(
-                  // Scroll only when expanded bio / small screens overflow
-                  physics: const ClampingScrollPhysics(),
-                  primary: false,
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(
-                      minHeight: constraints.maxHeight,
+    return Stack(
+      children: [
+        // Scrollable identity block — photo, name, meta, bio.
+        // Short bios sit cleanly above the pinned button with no overlap;
+        // long bios that reach down smoothly flow beneath the elevated medallion.
+        Positioned.fill(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              return SingleChildScrollView(
+                physics: const ClampingScrollPhysics(),
+                primary: false,
+                padding: const EdgeInsets.fromLTRB(20, 10, 20, 96),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    minHeight: (constraints.maxHeight - 106).clamp(
+                      0.0,
+                      double.infinity,
                     ),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
+                  ),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
                         // Small top inset so content sits higher than before
                         SizedBox(height: hasBio ? 20 : 28),
                         // Frameless hero — fills box, transparent areas show feed bg
@@ -412,8 +414,6 @@ class _HeroPage extends StatelessWidget {
                           const SizedBox(height: 10),
                           _HeroBioBlock(bio: p.bio!.trim()),
                         ],
-                        // Breathing room above the pinned like button
-                        const SizedBox(height: 12),
                       ],
                     ),
                   ),
@@ -421,56 +421,85 @@ class _HeroPage extends StatelessWidget {
               },
             ),
           ),
-          // ── Pinned action footer: like always; message when DM matrix allows ──
-          Padding(
-            padding: const EdgeInsets.only(top: 4, bottom: 6),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (liked) ...[
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: SpyceColors.feedFlame.withValues(alpha: 0.35),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(
-                        color: SpyceColors.feedFlameSoft.withValues(alpha: 0.6),
-                      ),
-                    ),
-                    child: Text(
-                      'Already liked',
-                      style: GoogleFonts.dmSans(
-                        color: Colors.white,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.2,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                ],
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    // Message (gender+sexuality DirectMessagePermission) — left of like
-                    if (p.canDirectMessage && onMessage != null) ...[
-                      _RoundAction(
-                        icon: Icons.chat_bubble_outline_rounded,
-                        filled: false,
-                        onTap: onMessage!,
-                      ),
-                      const SizedBox(width: 20),
-                    ],
-                    _LikeButton(liked: liked, onTap: onLike),
+        // Subtle bottom vignette so long bios fade smoothly under the medallion.
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          child: IgnorePointer(
+            child: Container(
+              height: 92,
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Colors.transparent,
+                    Colors.black.withValues(alpha: 0.38),
+                    Colors.black.withValues(alpha: 0.72),
                   ],
                 ),
-              ],
+              ),
             ),
           ),
-        ],
+        ),
+        // Pinned action footer: sits below short bios, overlaps cleanly over long bios.
+        Positioned(
+          left: 20,
+          right: 20,
+          bottom: 10,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (liked) ...[
+                const _AlreadyLikedPill(),
+                const SizedBox(height: 8),
+              ],
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  // Message (gender+sexuality DirectMessagePermission) — left of like
+                  if (p.canDirectMessage && onMessage != null) ...[
+                    _RoundAction(
+                      icon: Icons.chat_bubble_outline_rounded,
+                      filled: false,
+                      onTap: onMessage!,
+                    ),
+                    const SizedBox(width: 20),
+                  ],
+                  _LikeButton(liked: liked, onTap: onLike),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _AlreadyLikedPill extends StatelessWidget {
+  const _AlreadyLikedPill();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+      decoration: BoxDecoration(
+        color: SpyceColors.feedFlame.withValues(alpha: 0.35),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: SpyceColors.feedFlameSoft.withValues(alpha: 0.6),
+        ),
+      ),
+      child: Text(
+        'Already liked',
+        style: GoogleFonts.dmSans(
+          color: Colors.white,
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.2,
+        ),
       ),
     );
   }
@@ -495,11 +524,28 @@ class _HeroBioBlockState extends State<_HeroBioBlock> {
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
       decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.40),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: Colors.white24),
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Colors.black.withValues(alpha: 0.48),
+            Colors.black.withValues(alpha: 0.34),
+          ],
+        ),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.22),
+          width: 1.0,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.28),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
+          ),
+        ],
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -629,25 +675,39 @@ class _LikeButton extends StatelessWidget {
         curve: Curves.easeOutBack,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 220),
-          width: 72,
-          height: 72,
+          width: 74,
+          height: 74,
+          padding: const EdgeInsets.all(3),
           decoration: BoxDecoration(
             shape: BoxShape.circle,
+            color: const Color(0xFF101012),
+            border: Border.all(
+              color: liked
+                  ? SpyceColors.feedFlameSoft.withValues(alpha: 0.85)
+                  : Colors.white.withValues(alpha: 0.24),
+              width: 1.5,
+            ),
             boxShadow: [
               BoxShadow(
+                color: Colors.black.withValues(alpha: 0.65),
+                blurRadius: 18,
+                offset: const Offset(0, 6),
+              ),
+              BoxShadow(
                 color: SpyceColors.feedFlame.withValues(
-                  alpha: liked ? 0.45 : 0.18,
+                  alpha: liked ? 0.55 : 0.24,
                 ),
-                blurRadius: liked ? 16 : 10,
+                blurRadius: liked ? 22 : 14,
+                spreadRadius: liked ? 1 : 0,
               ),
             ],
           ),
           child: Opacity(
-            opacity: liked ? 1 : 0.82,
+            opacity: liked ? 1 : 0.92,
             child: Image.asset(
               'assets/icons/like_button.png',
-              width: 72,
-              height: 72,
+              width: 68,
+              height: 68,
               filterQuality: FilterQuality.high,
             ),
           ),
