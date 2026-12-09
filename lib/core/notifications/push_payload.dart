@@ -24,7 +24,30 @@ class PushPayload {
   final String? peerName;
   final Map<String, String> raw;
 
-  bool get isIncomingCall => type == 'INCOMING_CALL';
+  bool get isCallEnded =>
+      type == 'CALL_ENDED' ||
+      type == 'CALL.ENDED' ||
+      type == 'CALL_CANCELLED' ||
+      type == 'CALL_CANCELED' ||
+      type == 'MISSED_CALL' ||
+      type == 'CALL_REJECTED';
+
+  bool get isIncomingCall {
+    if (isCallEnded) return false;
+    if (type == 'INCOMING_CALL' ||
+        type == 'CALL_INCOMING' ||
+        type == 'CALL.INCOMING' ||
+        type == 'INCOMING_VOICE_CALL' ||
+        type == 'INCOMING_VIDEO_CALL' ||
+        type == 'VOICE_CALL' ||
+        type == 'VIDEO_CALL' ||
+        type == 'CALL_INVITE') {
+      return true;
+    }
+    return (callId != null && callId!.isNotEmpty) &&
+        ((callType != null && callType!.isNotEmpty) ||
+            (callerId != null && callerId!.isNotEmpty));
+  }
 
   bool get isConfessionNote =>
       type == 'CONFESSION_NOTE' ||
@@ -75,17 +98,28 @@ class PushPayload {
       if (key == null || value == null) return;
       map[key.toString()] = value.toString();
     });
-    final type = (map['type'] ?? map['event_type'] ?? '').toUpperCase();
+    final type = (map['type'] ?? map['event_type'] ?? map['event'] ?? '')
+        .trim()
+        .toUpperCase();
+    final callId = map['call_id'] ?? map['call_session_id'] ?? map['session_id'];
+    final callerId = map['caller_id'] ?? map['from_user_id'] ?? map['sender_id'];
+    final callerName =
+        map['caller_name'] ??
+        map['caller_username'] ??
+        map['sender_name'] ??
+        map['name'] ??
+        map['peer_name'] ??
+        map['username'];
     return PushPayload(
       type: type,
       route: map['route'],
-      conversationId: map['conversation_id'],
-      callId: map['call_id'],
-      callerId: map['caller_id'],
-      callerName: map['caller_name'] ?? map['name'] ?? map['peer_name'],
-      callType: map['call_type'],
-      peerUserId: map['peer_user_id'] ?? map['sender_id'] ?? map['caller_id'],
-      peerName: map['peer_name'] ?? map['name'] ?? map['caller_name'],
+      conversationId: map['conversation_id'] ?? map['conversation'],
+      callId: callId,
+      callerId: callerId,
+      callerName: callerName,
+      callType: map['call_type'] ?? map['kind'],
+      peerUserId: map['peer_user_id'] ?? map['sender_id'] ?? callerId,
+      peerName: map['peer_name'] ?? map['name'] ?? callerName,
       raw: map,
     );
   }

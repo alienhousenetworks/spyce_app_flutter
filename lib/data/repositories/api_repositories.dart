@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/config/env.dart';
@@ -272,7 +273,8 @@ class AuthRepository {
         },
       );
       return true;
-    } catch (_) {
+    } catch (e) {
+      debugPrint('[FCM] registerPushToken failed: $e');
       return false;
     }
   }

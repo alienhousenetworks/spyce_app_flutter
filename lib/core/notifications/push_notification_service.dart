@@ -33,6 +33,10 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
       'title': message.notification!.title,
     if (message.notification?.body != null) 'body': message.notification!.body,
   });
+  if (payload.isCallEnded) {
+    await IncomingCallKit.instance.end(payload.callId);
+    return;
+  }
   if (payload.isIncomingCall) {
     await IncomingCallKit.instance.showIncoming(payload);
     return;
@@ -59,6 +63,7 @@ class PushNotificationService {
 
   final Ref _ref;
   bool _initialized = false;
+  bool _tokenSynced = false;
 
   AuthRepository get _auth => _ref.read(authRepositoryProvider);
 
@@ -86,14 +91,12 @@ class PushNotificationService {
       final fcmOk =
           settings.authorizationStatus == AuthorizationStatus.authorized ||
           settings.authorizationStatus == AuthorizationStatus.provisional;
-      if (fcmOk || androidGranted) {
-        debugPrint(
-          '[FCM] Push notification permission granted (android=$androidGranted fcm=$fcmOk).',
-        );
-        await syncTokenWithBackend();
-      } else {
-        debugPrint('[FCM] Push notification permission denied/declined.');
-      }
+      debugPrint(
+        '[FCM] Notification permission status (android=$androidGranted fcm=$fcmOk).',
+      );
+      // Always register the FCM token while signed in so data-only incoming
+      // call pushes / CallKit still work even if banner permission was deferred.
+      await syncTokenWithBackend();
 
       if (_initialized) return;
       _initialized = true;
@@ -135,7 +138,11 @@ class PushNotificationService {
       if (message.notification?.body != null)
         'body': message.notification!.body,
     });
-    debugPrint('[FCM] foreground type=${payload.type}');
+    debugPrint('[FCM] foreground type=${payload.type} callId=${payload.callId}');
+    if (payload.isCallEnded) {
+      await IncomingCallKit.instance.end(payload.callId);
+      return;
+    }
     if (payload.isIncomingCall) {
       final resumed =
           WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
@@ -171,6 +178,12 @@ class PushNotificationService {
     await PushBridge.dispatch?.call(payload);
   }
 
+  /// Retry token registration if it previously failed (e.g. offline at startup).
+  Future<void> ensureTokenSynced() async {
+    if (kIsWeb || _tokenSynced) return;
+    await syncTokenWithBackend();
+  }
+
   /// Fetch FCM Token and register with Django backend.
   Future<void> syncTokenWithBackend() async {
     try {
@@ -195,11 +208,14 @@ class PushNotificationService {
         deviceType: deviceType,
       );
       if (success) {
+        _tokenSynced = true;
         debugPrint('[FCM] Registered FCM token successfully with backend.');
       } else {
+        _tokenSynced = false;
         debugPrint('[FCM] Backend rejected or failed FCM token registration.');
       }
     } catch (e) {
+      _tokenSynced = false;
       debugPrint('[FCM] Error sending token to backend: $e');
     }
   }

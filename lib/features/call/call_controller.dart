@@ -2,13 +2,16 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:web_socket_channel/io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../../core/config/env.dart';
 import '../../core/notifications/incoming_call_kit.dart';
+import '../../core/notifications/push_payload.dart';
 import '../../core/storage/chat_local_store.dart';
 import '../../data/models/user_models.dart';
 import '../../data/repositories/api_repositories.dart';
@@ -221,10 +224,10 @@ class CallController extends StateNotifier<CallUiState> {
   Timer? _ringTimer;
   Timer? _mediaWatchdog;
   Future<void>? _connectingFuture;
+  int _wsConnectGen = 0;
   String? _listeningUserId;
-  DateTime? _lastWsActivityAt;
+  DateTime? _lastWsReceivedAt;
   int _reconnectAttempts = 0;
-  int _heartbeatTicks = 0;
   final _pendingRemoteCandidates = <RTCIceCandidate>[];
   final _pendingLocalCandidates = <Map<String, dynamic>>[];
   Map<String, dynamic>? _pendingOffer;
@@ -240,9 +243,9 @@ class CallController extends StateNotifier<CallUiState> {
 
   bool get _isSocketStale {
     if (_ws == null) return true;
-    final last = _lastWsActivityAt;
+    final last = _lastWsReceivedAt;
     if (last == null) return true;
-    return DateTime.now().difference(last) > const Duration(seconds: 35);
+    return DateTime.now().difference(last) > const Duration(seconds: 60);
   }
 
   /// Keep call signaling socket open so we can receive [call.incoming].
@@ -278,6 +281,7 @@ class CallController extends StateNotifier<CallUiState> {
 
   /// Close signaling socket (e.g. on logout) so stale accounts don't stay bound.
   Future<void> stopListening() async {
+    _wsConnectGen++;
     _listening = false;
     _listeningUserId = null;
     _reconnectAttempts = 0;
@@ -290,7 +294,7 @@ class CallController extends StateNotifier<CallUiState> {
   Future<void> _closeSignalingSocket() async {
     _heartbeat?.cancel();
     _heartbeat = null;
-    _lastWsActivityAt = null;
+    _lastWsReceivedAt = null;
     final sub = _wsSub;
     _wsSub = null;
     if (sub != null) {
@@ -463,12 +467,14 @@ class CallController extends StateNotifier<CallUiState> {
     String? peerId,
     String? peerName,
     CallKind kind = CallKind.voice,
+    String? conversationId,
   }) async {
     await presentIncomingFromPush(
       callId: callId,
       peerId: peerId,
       peerName: peerName,
       kind: kind,
+      conversationId: conversationId,
     );
     await acceptIncoming();
   }
@@ -818,6 +824,7 @@ class CallController extends StateNotifier<CallUiState> {
   }
 
   Future<void> _doConnectSignaling({required bool forceReconnect}) async {
+    final gen = ++_wsConnectGen;
     if (forceReconnect) {
       await _closeSignalingSocket();
     } else if (_ws != null) {
@@ -828,11 +835,20 @@ class CallController extends StateNotifier<CallUiState> {
     _reconnectTimer = null;
 
     final ticket = await _auth.getWsTicket();
+    if (gen != _wsConnectGen) return;
     if (ticket == null || ticket.isEmpty) {
       throw Exception('Could not get WS ticket for calls');
     }
     final url = Env.callWs(ticket);
-    final channel = WebSocketChannel.connect(Uri.parse(url));
+    // Use native RFC 6455 WebSocket pingInterval on mobile so proxies/NAT
+    // keep the signaling socket alive and half-open dead sockets close fast
+    // without sending non-standard JSON actions to Django Channels.
+    final WebSocketChannel channel = kIsWeb
+        ? WebSocketChannel.connect(Uri.parse(url))
+        : IOWebSocketChannel.connect(
+            Uri.parse(url),
+            pingInterval: const Duration(seconds: 20),
+          );
     try {
       await channel.ready.timeout(
         const Duration(seconds: 12),
@@ -845,15 +861,29 @@ class CallController extends StateNotifier<CallUiState> {
       rethrow;
     }
 
+    // If a newer connect/stop superseded this attempt while awaiting `ready`,
+    // immediately close this stale channel instead of leaking it.
+    if (gen != _wsConnectGen || (!_listening && !state.isLive)) {
+      try {
+        await channel.sink.close();
+      } catch (_) {}
+      return;
+    }
+
     // Only mark socket active AFTER channel.ready completes so failed connects
     // never leave a poisoned non-null `_ws` blocking future reconnects.
-    await _wsSub?.cancel();
+    await _closeSignalingSocket();
+    if (gen != _wsConnectGen) {
+      try {
+        await channel.sink.close();
+      } catch (_) {}
+      return;
+    }
     _ws = channel;
-    _lastWsActivityAt = DateTime.now();
+    _lastWsReceivedAt = DateTime.now();
     _reconnectAttempts = 0;
-    _heartbeatTicks = 0;
     _listeningUserId = _ref.read(authControllerProvider).user?.id;
-    debugPrint('[CALL][WS] connected');
+    debugPrint('[CALL][WS] connected (uid=$_listeningUserId)');
 
     _wsSub = channel.stream.listen(
       _onWsMessage,
@@ -888,17 +918,9 @@ class CallController extends StateNotifier<CallUiState> {
     _heartbeat?.cancel();
     _heartbeat = Timer.periodic(const Duration(seconds: 5), (_) {
       if (_ws == null) return;
-      _heartbeatTicks++;
       if (state.phase == CallPhase.active) {
         _wsSend({
           'action': 'heartbeat',
-          'ts': DateTime.now().millisecondsSinceEpoch,
-        });
-      } else if (_heartbeatTicks % 5 == 0) {
-        // Keep idle signaling socket alive every 25s so proxies/mobile NAT
-        // don't drop incoming-call delivery.
-        _wsSend({
-          'action': 'ping',
           'ts': DateTime.now().millisecondsSinceEpoch,
         });
       }
@@ -914,7 +936,6 @@ class CallController extends StateNotifier<CallUiState> {
     }
     try {
       ws.sink.add(jsonEncode(msg));
-      _lastWsActivityAt = DateTime.now();
     } catch (e) {
       debugPrint('[CALL][WS] send failed: $e');
       if (identical(_ws, ws)) {
@@ -924,29 +945,49 @@ class CallController extends StateNotifier<CallUiState> {
   }
 
   void _onWsMessage(dynamic raw) {
-    _lastWsActivityAt = DateTime.now();
+    _lastWsReceivedAt = DateTime.now();
     try {
       final data = jsonDecode(raw as String) as Map<String, dynamic>;
       // call.signal is unwrapped by server to {action, sdp, ...}
-      final type =
-          data['type']?.toString() ?? data['action']?.toString() ?? '';
+      final rawType =
+          data['type']?.toString() ??
+          data['event']?.toString() ??
+          data['action']?.toString() ??
+          '';
+      final type = rawType.trim().toLowerCase();
       if (type == 'pong' || type == 'heartbeat_ack' || type == 'ping') {
         return;
       }
+      final nested = data['data'] is Map
+          ? Map<String, dynamic>.from(data['data'] as Map)
+          : (data['payload'] is Map
+                ? Map<String, dynamic>.from(data['payload'] as Map)
+                : null);
+      String? pickStr(List<String> keys) {
+        for (final k in keys) {
+          final v = data[k] ?? nested?[k];
+          if (v != null && v.toString().trim().isNotEmpty) {
+            return v.toString().trim();
+          }
+        }
+        return null;
+      }
+
       debugPrint(
-        '[CALL][WS] recv type=$type call_id=${data['call_id']} raw=${type == 'call.signal' || type == 'ice' || type == 'offer' || type == 'answer' ? '<signal>' : raw}',
+        '[CALL][WS] recv type=$type call_id=${pickStr(['call_id', 'call_session_id', 'session_id'])} raw=${type == 'call.signal' || type == 'ice' || type == 'offer' || type == 'answer' ? '<signal>' : raw}',
       );
 
       switch (type) {
         case 'call.ringing':
+          final ringCallId = pickStr(['call_id', 'call_session_id', 'session_id']);
           if (_negotiationStartedAt == null) {
             state = state.copyWith(
-              callId: data['call_id']?.toString() ?? state.callId,
+              callId: ringCallId ?? state.callId,
               phase: CallPhase.ringing,
               statusText: 'Ringing…',
             );
             final ringSec = int.tryParse(
-              data['ring_timeout_seconds']?.toString() ?? '',
+              pickStr(['ring_timeout_seconds']) ?? '',
             );
             _startRingTimeout(
               duration: ringSec != null
@@ -955,14 +996,25 @@ class CallController extends StateNotifier<CallUiState> {
             );
           } else {
             state = state.copyWith(
-              callId: data['call_id']?.toString() ?? state.callId,
+              callId: ringCallId ?? state.callId,
             );
           }
           _flushLocalCandidates();
         case 'call.incoming':
         case 'incoming_call':
         case 'call_incoming':
-          final ct = (data['call_type'] ?? 'VOICE').toString().toUpperCase();
+        case 'call_invite':
+          final ct = (pickStr(['call_type', 'kind']) ?? 'VOICE').toUpperCase();
+          final inCallId = pickStr(['call_id', 'call_session_id', 'session_id']);
+          final inCallerId = pickStr(['caller_id', 'from_user_id', 'sender_id']);
+          final inCallerName = pickStr([
+            'caller_name',
+            'caller_username',
+            'sender_name',
+            'name',
+            'username',
+          ]);
+          final inConvId = pickStr(['conversation_id', 'conversation']);
           // Don't interrupt an active call with a second ring
           if (state.isLive && state.phase != CallPhase.incoming) {
             debugPrint('[CALL] ignore incoming while busy');
@@ -972,12 +1024,11 @@ class CallController extends StateNotifier<CallUiState> {
           _callLogRecorded = false;
           state = state.copyWith(
             phase: CallPhase.incoming,
-            callId: data['call_id']?.toString(),
-            conversationId:
-                (data['conversation_id'] ?? data['conversation'])?.toString(),
-            peerId: data['caller_id']?.toString(),
-            peerName: (data['caller_name']?.toString().trim().isNotEmpty ?? false)
-                ? data['caller_name'].toString().trim()
+            callId: inCallId,
+            conversationId: inConvId,
+            peerId: inCallerId,
+            peerName: (inCallerName != null && inCallerName.isNotEmpty)
+                ? inCallerName
                 : 'Incoming',
             kind: ct.contains('VIDEO') ? CallKind.video : CallKind.voice,
             statusText:
@@ -985,13 +1036,33 @@ class CallController extends StateNotifier<CallUiState> {
             clearError: true,
           );
           final inRingSec = int.tryParse(
-            data['ring_timeout_seconds']?.toString() ?? '',
+            pickStr(['ring_timeout_seconds']) ?? '',
           );
           _startRingTimeout(
             duration: inRingSec != null
                 ? Duration(seconds: inRingSec)
                 : ringTimeout,
           );
+          // If the app is backgrounded/inactive when WS delivers the ring,
+          // also raise the native CallKit/full-screen incoming notification.
+          final lifecycle = WidgetsBinding.instance.lifecycleState;
+          if (!kIsWeb &&
+              lifecycle != AppLifecycleState.resumed &&
+              inCallId != null &&
+              inCallId.isNotEmpty) {
+            unawaited(
+              IncomingCallKit.instance.showIncoming(
+                PushPayload(
+                  type: 'INCOMING_CALL',
+                  callId: inCallId,
+                  callerId: inCallerId,
+                  callerName: inCallerName,
+                  callType: ct,
+                  conversationId: inConvId,
+                ),
+              ),
+            );
+          }
           // Socket should already be open via startListening
           unawaited(_connectSignaling().catchError((e) {
             debugPrint('[CALL] ensure socket on incoming: $e');
@@ -2029,5 +2100,9 @@ final callControllerProvider =
       unawaited(ctrl.startListening(forceReconnect: true));
     }
   });
+  final initialUid = ref.read(authControllerProvider).user?.id;
+  if (initialUid != null && initialUid.isNotEmpty) {
+    unawaited(ctrl.startListening());
+  }
   return ctrl;
 });

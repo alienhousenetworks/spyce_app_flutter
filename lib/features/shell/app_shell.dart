@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/location/location_bootstrap.dart';
 import '../../core/notifications/confession_notes_notifier.dart';
+import '../../core/notifications/push_notification_service.dart';
 import '../../core/presence/presence_service.dart';
 import '../../core/theme/spyce_colors.dart';
 import '../../data/repositories/api_repositories.dart';
@@ -57,6 +58,7 @@ class _AppShellState extends ConsumerState<AppShell>
       ref
           .read(callControllerProvider.notifier)
           .ensureListening(forceReconnect: true);
+      ref.read(pushNotificationServiceProvider).ensureTokenSynced();
     }
   }
 
