@@ -26,6 +26,7 @@ import '../../core/utils/media_url.dart';
 import '../../core/utils/presence_labels.dart';
 import '../../data/models/user_models.dart';
 import '../../data/repositories/api_repositories.dart';
+import '../../shared/widgets/image_crop_page.dart';
 import '../../shared/widgets/media_user_id_watermark.dart';
 import '../../shared/widgets/spyce_loaders.dart';
 import '../../shared/widgets/spyce_widgets.dart';
@@ -2282,9 +2283,9 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
       } else {
         file = await _picker.pickImage(
           source: source,
-          imageQuality: 78,
-          maxWidth: 1080,
-          maxHeight: 1350,
+          imageQuality: 90,
+          maxWidth: 1600,
+          maxHeight: 2000,
         );
       }
     } catch (e) {
@@ -2296,7 +2297,20 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
       return;
     }
     if (file == null || !mounted) return;
-    await _uploadMedia(file.path, isVideo ? 'video' : 'image');
+
+    var uploadPath = file.path;
+    if (!isVideo) {
+      final cropped = await showImageCropper(
+        context,
+        imageFile: File(file.path),
+        title: 'Crop photo',
+        confirmLabel: 'Send',
+        initialAspectRatio: null,
+      );
+      if (cropped == null || !mounted) return;
+      uploadPath = cropped.path;
+    }
+    await _uploadMedia(uploadPath, isVideo ? 'video' : 'image');
   }
 
   Future<void> _uploadMedia(String path, String messageType) async {

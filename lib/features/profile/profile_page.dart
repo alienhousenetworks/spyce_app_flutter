@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -22,6 +23,7 @@ import '../../data/models/user_models.dart';
 import '../../data/repositories/api_repositories.dart';
 import '../../shared/widgets/language_picker.dart';
 import '../../shared/widgets/delete_account_flow.dart';
+import '../../shared/widgets/image_crop_page.dart';
 import '../../shared/widgets/photo_guidelines_sheet.dart';
 import '../../shared/widgets/spyce_loaders.dart';
 import '../../shared/widgets/spyce_widgets.dart';
@@ -1263,16 +1265,127 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
     final picker = ImagePicker();
     final XFile? file = await picker.pickImage(
       source: source,
-      maxWidth: 1080,
-      maxHeight: 1350,
-      imageQuality: 85,
+      maxWidth: 1600,
+      maxHeight: 2000,
+      imageQuality: 90,
       preferredCameraDevice: CameraDevice.front,
     );
     if (file == null || !mounted) return;
 
+    final cropped = await showImageCropper(
+      context,
+      imageFile: File(file.path),
+      title: 'Crop photo',
+      confirmLabel: 'Done',
+      initialAspectRatio: 4 / 5,
+    );
+    if (cropped == null || !mounted) return;
+
+    final existingIdx = (replaceImageId != null && replaceImageId.isNotEmpty)
+        ? _sortedPhotos.indexWhere((p) => p.id == replaceImageId)
+        : -1;
+    await _uploadProcessedImage(
+      cropped,
+      replaceImageId: replaceImageId,
+      preserveSlotIndex: existingIdx >= 0 ? existingIdx : null,
+    );
+  }
+
+  Future<void> _editCropExistingPhoto(
+    ProfileImage image, {
+    required int slotIndex,
+  }) async {
+    final url = resolveMediaUrl(image.imageUrl);
+    if (url == null || url.isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Photo URL unavailable to edit')),
+      );
+      return;
+    }
+
+    setState(() => saving = true);
+    File? downloaded;
+    try {
+      final tempPath =
+          '${Directory.systemTemp.path}${Platform.pathSeparator}spyce_edit_${DateTime.now().millisecondsSinceEpoch}.jpg';
+      final dio = Dio(
+        BaseOptions(
+          connectTimeout: const Duration(seconds: 20),
+          receiveTimeout: const Duration(seconds: 40),
+          followRedirects: true,
+        ),
+      );
+      await dio.download(url, tempPath);
+      downloaded = File(tempPath);
+      if (!await downloaded.exists() || await downloaded.length() == 0) {
+        throw Exception('Empty image download');
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => saving = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not load photo for editing: $e')),
+        );
+      }
+      return;
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+
+    if (!mounted) {
+      try {
+        if (await downloaded.exists()) await downloaded.delete();
+      } catch (_) {}
+      return;
+    }
+
+    final cropped = await showImageCropper(
+      context,
+      imageFile: downloaded,
+      title: 'Edit & crop photo',
+      confirmLabel: 'Save',
+      initialAspectRatio: 4 / 5,
+    );
+    try {
+      if (await downloaded.exists()) await downloaded.delete();
+    } catch (_) {}
+
+    if (cropped == null || !mounted) return;
+
+    await _uploadProcessedImage(
+      cropped,
+      replaceImageId: image.id,
+      preserveSlotIndex: slotIndex >= 0 ? slotIndex : null,
+    );
+  }
+
+  Future<void> _restorePhotoSlotOrder({
+    required Set<String> beforeIds,
+    required int targetIndex,
+  }) async {
+    final photos = _sortedPhotos;
+    if (photos.length <= 1) return;
+    final newIdx = photos.indexWhere(
+      (p) => p.id.isNotEmpty && !beforeIds.contains(p.id),
+    );
+    if (newIdx < 0) return;
+    final clampedTarget = targetIndex.clamp(0, photos.length - 1);
+    if (newIdx == clampedTarget) return;
+    final reordered = List<ProfileImage>.from(photos);
+    final moved = reordered.removeAt(newIdx);
+    reordered.insert(clampedTarget, moved);
+    await _applyPhotoOrder(reordered);
+  }
+
+  Future<void> _uploadProcessedImage(
+    File sourceFile, {
+    String? replaceImageId,
+    int? preserveSlotIndex,
+  }) async {
     // Compress and convert to lightweight WebP (< 200 KB) on device
     final compressedFile = await ImageCompressor.compressToWebp(
-      File(file.path),
+      sourceFile,
       targetMaxKb: 200,
     );
     if (!mounted) return;
@@ -1328,6 +1441,13 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
         );
         await _load();
         if (!mounted) return;
+        if (preserveSlotIndex != null) {
+          await _restorePhotoSlotOrder(
+            beforeIds: beforeIds,
+            targetIndex: preserveSlotIndex,
+          );
+          if (!mounted) return;
+        }
         // Evict resolved URLs for every image after reload
         for (final img in profile?.images ?? const <ProfileImage>[]) {
           final u = resolveMediaUrl(img.imageUrl);
@@ -1372,6 +1492,13 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
         if (ready) {
           await _load();
           if (!mounted) return;
+          if (preserveSlotIndex != null) {
+            await _restorePhotoSlotOrder(
+              beforeIds: beforeIds,
+              targetIndex: preserveSlotIndex,
+            );
+            if (!mounted) return;
+          }
           for (final img in profile?.images ?? const <ProfileImage>[]) {
             final u = resolveMediaUrl(img.imageUrl);
             if (u != null) await CachedNetworkImage.evictFromCache(u);
@@ -1689,6 +1816,21 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                 ),
                 onTap: () => Navigator.pop(ctx, 'view'),
               ),
+              ListTile(
+                leading: const Icon(
+                  Icons.crop_rounded,
+                  color: SpyceColors.flame,
+                ),
+                title: const Text(
+                  'Edit & crop photo',
+                  style: TextStyle(color: Colors.white),
+                ),
+                subtitle: const Text(
+                  'Adjust crop and framing',
+                  style: TextStyle(color: Colors.white54, fontSize: 12),
+                ),
+                onTap: () => Navigator.pop(ctx, 'crop'),
+              ),
               if (!isMain)
                 ListTile(
                   leading: const Icon(
@@ -1884,6 +2026,11 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
           ),
         ),
       );
+      return;
+    }
+
+    if (action == 'crop') {
+      await _editCropExistingPhoto(image, slotIndex: idx);
       return;
     }
 

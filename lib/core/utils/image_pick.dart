@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import '../theme/spyce_colors.dart';
+import '../../shared/widgets/image_crop_page.dart';
 
 /// Android 13+ / iOS 14+ system photo pickers do not need library permission.
 /// Requesting [Permission.photos] and bailing on deny is what blocked uploads.
@@ -113,6 +114,7 @@ Future<ImageSource?> chooseImageSource(BuildContext context) {
 Future<XFile?> pickProfileImage(
   BuildContext context, {
   ImageSource? source,
+  bool allowCrop = true,
 }) async {
   final chosen = source ?? await chooseImageSource(context);
   if (chosen == null || !context.mounted) return null;
@@ -126,13 +128,25 @@ Future<XFile?> pickProfileImage(
   }
 
   try {
-    return await ImagePicker().pickImage(
+    final picked = await ImagePicker().pickImage(
       source: chosen,
-      maxWidth: 1080,
-      maxHeight: 1350,
-      imageQuality: 78,
+      maxWidth: 1600,
+      maxHeight: 2000,
+      imageQuality: 90,
       preferredCameraDevice: CameraDevice.front,
     );
+    if (picked == null || !context.mounted) return null;
+    if (!allowCrop) return picked;
+
+    final cropped = await showImageCropper(
+      context,
+      imageFile: File(picked.path),
+      title: 'Crop photo',
+      confirmLabel: 'Done',
+      initialAspectRatio: 4 / 5,
+    );
+    if (cropped == null) return null;
+    return XFile(cropped.path);
   } catch (e) {
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
