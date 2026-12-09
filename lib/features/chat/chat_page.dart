@@ -18,6 +18,7 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../../core/config/env.dart';
 import '../../core/network/api_exception.dart';
+import '../../core/notifications/confession_notes_notifier.dart';
 import '../../core/storage/chat_local_store.dart';
 import '../../core/theme/spyce_colors.dart';
 import '../../core/utils/chat_message_merge.dart';
@@ -30,6 +31,7 @@ import '../../shared/widgets/spyce_loaders.dart';
 import '../../shared/widgets/spyce_widgets.dart';
 import '../auth/auth_controller.dart';
 import '../call/call_controller.dart';
+import '../confessions/confession_notes_inbox.dart';
 import '../confessions/confession_themes.dart';
 import '../premium/subscription_paywall.dart';
 
@@ -790,6 +792,25 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
     return DateFormat.MMMd().format(local);
   }
 
+  Future<void> _openConfessionNotes() async {
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const ConfessionNotesInboxPage()));
+    if (!mounted) return;
+    unawaited(
+      ref
+          .read(confessionNotesWatcherProvider)
+          .refresh(notifyIfIncreased: false),
+    );
+    unawaited(_load(silent: true));
+  }
+
+  String? _normHandle(String? raw) {
+    if (raw == null) return null;
+    final clean = raw.trim().replaceFirst(RegExp(r'^@+'), '').toLowerCase();
+    return clean.isEmpty ? null : clean;
+  }
+
   @override
   Widget build(BuildContext context) {
     ref.listen<int>(chatListRefreshProvider, (prev, next) {
@@ -818,23 +839,64 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
       );
     }
 
-    // Active chats vs first-time matches (no messages exchanged yet).
-    // Also include conversations with no messages yet in case /matches/ lags.
+    final confessionNotesCount = ref.watch(
+      incomingConfessionNotesCountProvider,
+    );
+
+    // Split conversations into:
+    // 1) Normal chat list: conversations where a chat has already been initiated.
+    // 2) New Matches & Requests: ONLY brand-new matches (no messages yet),
+    //    pending like/chat requests, and pending confession notes.
+    final activeChats = items
+        .where((c) => c.lastMessage?.trim().isNotEmpty == true)
+        .toList();
     final chattedUserIds = <String>{
-      for (final c in items)
-        if (c.peerUserId != null && (c.lastMessage?.trim().isNotEmpty ?? false))
-          c.peerUserId!,
+      for (final c in activeChats)
+        if (c.peerUserId != null && c.peerUserId!.isNotEmpty) c.peerUserId!,
     };
+    final chattedConversationIds = <String>{
+      for (final c in activeChats)
+        if (c.id.isNotEmpty) c.id,
+    };
+    final chattedUsernames = <String>{
+      for (final c in activeChats)
+        if (_normHandle(c.peerUsername) != null) _normHandle(c.peerUsername)!,
+    };
+
+    bool isAlreadyChatted(MatchItem m) {
+      if (m.userId != null &&
+          m.userId!.isNotEmpty &&
+          chattedUserIds.contains(m.userId)) {
+        return true;
+      }
+      if (m.conversationId != null &&
+          m.conversationId!.isNotEmpty &&
+          chattedConversationIds.contains(m.conversationId)) {
+        return true;
+      }
+      final u = _normHandle(m.username);
+      if (u != null && chattedUsernames.contains(u)) {
+        return true;
+      }
+      return false;
+    }
+
     final matchUserIds = <String>{
       for (final m in matches)
         if (m.userId != null && m.userId!.isNotEmpty) m.userId!,
+    };
+    final matchConvIds = <String>{
+      for (final m in matches)
+        if (m.conversationId != null && m.conversationId!.isNotEmpty)
+          m.conversationId!,
     };
     final extraUnchatted = <MatchItem>[
       for (final c in items)
         if ((c.lastMessage?.trim().isEmpty ?? true) &&
             c.peerUserId != null &&
             c.peerUserId!.isNotEmpty &&
-            !matchUserIds.contains(c.peerUserId))
+            !matchUserIds.contains(c.peerUserId) &&
+            !matchConvIds.contains(c.id))
           MatchItem(
             id: c.id,
             userId: c.peerUserId,
@@ -847,12 +909,17 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
           ),
     ];
     final allMatches = [...extraUnchatted, ...matches];
-    final newMatches = allMatches
-        .where((m) => m.userId == null || !chattedUserIds.contains(m.userId))
+    final upcomingMatches = allMatches
+        .where((m) => !isAlreadyChatted(m))
         .toList();
-    final upcomingMatches = newMatches.isNotEmpty ? newMatches : allMatches;
+    final hasLikesTile = canSeeLikes && likesCount > 0;
+    final hasNotesTile = confessionNotesCount > 0;
+    final totalUpcomingCount =
+        upcomingMatches.length +
+        (hasLikesTile ? likesCount : 0) +
+        (hasNotesTile ? confessionNotesCount : 0);
     final hasUpcomingSection =
-        !loading && (upcomingMatches.isNotEmpty || (canSeeLikes && likesCount > 0));
+        !loading && (upcomingMatches.isNotEmpty || hasLikesTile || hasNotesTile);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -929,7 +996,7 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Text(
-                    '${upcomingMatches.length + (canSeeLikes ? likesCount : 0)}',
+                    '$totalUpcomingCount',
                     style: GoogleFonts.dmSans(
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
@@ -946,86 +1013,173 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
               scrollDirection: Axis.horizontal,
               itemCount:
-                  upcomingMatches.length + (canSeeLikes && likesCount > 0 ? 1 : 0),
+                  upcomingMatches.length +
+                  (hasLikesTile ? 1 : 0) +
+                  (hasNotesTile ? 1 : 0),
               separatorBuilder: (_, _) => const SizedBox(width: 14),
               itemBuilder: (context, i) {
-                final hasLikesTile = canSeeLikes && likesCount > 0;
-                if (hasLikesTile && i == 0) {
-                  return GestureDetector(
-                    onTap: _showIncomingLikes,
-                    child: SizedBox(
-                      width: 72,
-                      child: Column(
-                        children: [
-                          Stack(
-                            clipBehavior: Clip.none,
-                            children: [
-                              Container(
-                                width: 60,
-                                height: 60,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  gradient: LinearGradient(
-                                    colors: [
-                                      SpyceColors.chatFlame.withValues(alpha: 0.9),
-                                      SpyceColors.gold.withValues(alpha: 0.8),
-                                    ],
-                                  ),
-                                ),
-                                child: const Icon(
-                                  Icons.favorite_rounded,
-                                  color: Colors.white,
-                                  size: 26,
-                                ),
-                              ),
-                              Positioned(
-                                right: -2,
-                                bottom: -2,
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
-                                    vertical: 2,
-                                  ),
+                var offset = 0;
+                if (hasLikesTile) {
+                  if (i == offset) {
+                    return GestureDetector(
+                      onTap: _showIncomingLikes,
+                      child: SizedBox(
+                        width: 72,
+                        child: Column(
+                          children: [
+                            Stack(
+                              clipBehavior: Clip.none,
+                              children: [
+                                Container(
+                                  width: 60,
+                                  height: 60,
                                   decoration: BoxDecoration(
-                                    color: SpyceColors.chatFlame,
-                                    borderRadius: BorderRadius.circular(10),
-                                    border: Border.all(
-                                      color: SpyceColors.dark950,
-                                      width: 2,
+                                    shape: BoxShape.circle,
+                                    gradient: LinearGradient(
+                                      colors: [
+                                        SpyceColors.chatFlame.withValues(
+                                          alpha: 0.9,
+                                        ),
+                                        SpyceColors.gold.withValues(alpha: 0.8),
+                                      ],
                                     ),
                                   ),
-                                  child: Text(
-                                    '$likesCount',
-                                    style: const TextStyle(
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.w800,
-                                      color: SpyceColors.white,
+                                  child: const Icon(
+                                    Icons.favorite_rounded,
+                                    color: Colors.white,
+                                    size: 26,
+                                  ),
+                                ),
+                                Positioned(
+                                  right: -2,
+                                  bottom: -2,
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: SpyceColors.chatFlame,
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(
+                                        color: SpyceColors.dark950,
+                                        width: 2,
+                                      ),
+                                    ),
+                                    child: Text(
+                                      '$likesCount',
+                                      style: const TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w800,
+                                        color: SpyceColors.white,
+                                      ),
                                     ),
                                   ),
                                 ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            'Accept',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: GoogleFonts.dmSans(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              color: SpyceColors.chatFlame,
+                              ],
                             ),
-                          ),
-                        ],
+                            const SizedBox(height: 6),
+                            Text(
+                              'Accept',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.dmSans(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: SpyceColors.chatFlame,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                  );
+                    );
+                  }
+                  offset++;
                 }
 
-                final m = upcomingMatches[hasLikesTile ? i - 1 : i];
-                final isFirstTime =
-                    m.userId == null || !chattedUserIds.contains(m.userId);
+                if (hasNotesTile) {
+                  if (i == offset) {
+                    return GestureDetector(
+                      onTap: _openConfessionNotes,
+                      child: SizedBox(
+                        width: 72,
+                        child: Column(
+                          children: [
+                            Stack(
+                              clipBehavior: Clip.none,
+                              children: [
+                                Container(
+                                  width: 60,
+                                  height: 60,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    gradient: LinearGradient(
+                                      colors: [
+                                        SpyceColors.teal.withValues(
+                                          alpha: 0.9,
+                                        ),
+                                        SpyceColors.chatFlame.withValues(
+                                          alpha: 0.85,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  child: const Icon(
+                                    Icons.mail_outline_rounded,
+                                    color: Colors.white,
+                                    size: 26,
+                                  ),
+                                ),
+                                Positioned(
+                                  right: -2,
+                                  bottom: -2,
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: SpyceColors.chatFlame,
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(
+                                        color: SpyceColors.dark950,
+                                        width: 2,
+                                      ),
+                                    ),
+                                    child: Text(
+                                      confessionNotesCount > 99
+                                          ? '99+'
+                                          : '$confessionNotesCount',
+                                      style: const TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w800,
+                                        color: SpyceColors.white,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              'Notes',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.dmSans(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: SpyceColors.teal,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }
+                  offset++;
+                }
+
+                final m = upcomingMatches[i - offset];
                 return GestureDetector(
                   onTap: () => _openMatch(m),
                   child: SizedBox(
@@ -1042,34 +1196,33 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
                               online: m.isOnline,
                               ring: true,
                             ),
-                            if (isFirstTime)
-                              Positioned(
-                                right: -2,
-                                bottom: -2,
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 5,
-                                    vertical: 1.5,
+                            Positioned(
+                              right: -2,
+                              bottom: -2,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 5,
+                                  vertical: 1.5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: SpyceColors.chatFlame,
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(
+                                    color: SpyceColors.dark950,
+                                    width: 1.5,
                                   ),
-                                  decoration: BoxDecoration(
-                                    color: SpyceColors.chatFlame,
-                                    borderRadius: BorderRadius.circular(8),
-                                    border: Border.all(
-                                      color: SpyceColors.dark950,
-                                      width: 1.5,
-                                    ),
-                                  ),
-                                  child: const Text(
-                                    'NEW',
-                                    style: TextStyle(
-                                      fontSize: 8.5,
-                                      fontWeight: FontWeight.w800,
-                                      color: SpyceColors.white,
-                                      letterSpacing: 0.3,
-                                    ),
+                                ),
+                                child: const Text(
+                                  'NEW',
+                                  style: TextStyle(
+                                    fontSize: 8.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: SpyceColors.white,
+                                    letterSpacing: 0.3,
                                   ),
                                 ),
                               ),
+                            ),
                           ],
                         ),
                         const SizedBox(height: 6),
@@ -1096,22 +1249,24 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
           ),
         ],
 
-        // WhatsApp-style conversation list
+        // WhatsApp-style conversation list (initiated chats only)
         Expanded(
           child: loading
               ? const SpyceChatLoader()
-              : items.isEmpty
-              ? const EmptyState(
+              : activeChats.isEmpty
+              ? EmptyState(
                   icon: Icons.chat_bubble_outline,
                   title: 'No chats yet',
-                  subtitle: 'Tap a new match above to start a conversation.',
+                  subtitle: hasUpcomingSection
+                      ? 'Tap a new match or request above to start a conversation.'
+                      : 'Match with someone on Discover to start a conversation.',
                 )
               : RefreshIndicator(
                   color: SpyceColors.chatFlame,
                   onRefresh: _load,
                   child: ListView.separated(
                     padding: const EdgeInsets.only(top: 4, bottom: 24),
-                    itemCount: items.length,
+                    itemCount: activeChats.length,
                     separatorBuilder: (_, _) => Divider(
                       height: 1,
                       indent: 82,
@@ -1119,7 +1274,7 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
                       color: SpyceColors.dark700.withValues(alpha: 0.55),
                     ),
                     itemBuilder: (context, i) {
-                      final c = items[i];
+                      final c = activeChats[i];
                       final time = _formatWhatsAppTime(c.updatedAt);
                       final displayName = c.displayUsername;
                       final hasMsg = c.lastMessage?.isNotEmpty == true;
