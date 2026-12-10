@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui';
 
+import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -2308,11 +2309,35 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
         initialAspectRatio: null,
       );
       if (cropped == null || !mounted) return;
-      uploadPath = cropped.path;
+      uploadPath = await _compressForUpload(cropped.path);
     }
     await _uploadMedia(uploadPath, isVideo ? 'video' : 'image');
   }
 
+  Future<String> _compressForUpload(String path) async {
+    try {
+      final before = await File(path).length();
+      final target =
+          '${Directory.systemTemp.path}${Platform.pathSeparator}chat_${DateTime.now().millisecondsSinceEpoch}.jpg';
+      final out = await FlutterImageCompress.compressAndGetFile(
+        path,
+        target,
+        quality: 70,
+        minWidth: 1080,
+        minHeight: 1080,
+        format: CompressFormat.jpeg,
+      );
+      if (out == null) return path;
+      final after = await File(out.path).length();
+      debugPrint(
+        '[ChatMedia] compress: ${(before / 1024).round()} KB -> ${(after / 1024).round()} KB',
+      );
+      return out.path;
+    } catch (e) {
+      debugPrint('[ChatMedia] compress failed, sending original: $e');
+      return path;
+    }
+  }
   Future<void> _uploadMedia(String path, String messageType) async {
     final isVideo = messageType == 'video';
     final myId = ref.read(authControllerProvider).user?.id ?? 'me';

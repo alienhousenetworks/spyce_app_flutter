@@ -381,6 +381,8 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
 
   /// Enter variety mode once: short 2-line bridge page, then more profiles.
   Future<void> _enterVarietyAndContinue({bool keepProfiles = true}) async {
+    if (filters['currently_online'] == true) return;
+    if (_varietyMode || _enteringVariety) return;
     if (_varietyMode || _enteringVariety) return;
     _enteringVariety = true;
     final keep = keepProfiles && profiles.isNotEmpty;
