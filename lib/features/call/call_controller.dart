@@ -215,6 +215,8 @@ class CallController extends StateNotifier<CallUiState> {
   int _iceRestartCount = 0;
   int _localCandidateCount = 0;
   int _remoteCandidateCount = 0;
+  final _localCandidateTypes = <String, int>{};
+  final _remoteCandidateTypes = <String, int>{};
   /// Matches backend RING_TIMEOUT_SECONDS — auto hang-up if no answer.
   static const ringTimeout = Duration(seconds: 90); // 1.5 minutes
   Timer? _turnTimer;
@@ -1267,6 +1269,7 @@ class CallController extends StateNotifier<CallUiState> {
         final candidate = _parseRemoteIceCandidate(payload, data);
         if (candidate == null) return;
         _remoteCandidateCount += 1;
+        _recordCandidateType(_remoteCandidateTypes, candidate.candidate);
         state = state.copyWith(
           diagnostics: state.diagnostics.copyWith(
             remoteCandidates: _remoteCandidateCount,
@@ -1350,6 +1353,8 @@ class CallController extends StateNotifier<CallUiState> {
     _pendingLocalCandidates.clear();
     _localCandidateCount = 0;
     _remoteCandidateCount = 0;
+    _localCandidateTypes.clear();
+    _remoteCandidateTypes.clear();
     _iceRestartCount = 0;
     _networkProfileSent = false;
     _creatingOffer = false;
@@ -1401,6 +1406,7 @@ class CallController extends StateNotifier<CallUiState> {
     _pc!.onIceCandidate = (RTCIceCandidate c) {
       if (c.candidate == null || c.candidate!.isEmpty) return;
       _localCandidateCount += 1;
+      _recordCandidateType(_localCandidateTypes, c.candidate);
       _sendLocalIceCandidate(c);
       state = state.copyWith(
         diagnostics: state.diagnostics.copyWith(
@@ -1948,9 +1954,20 @@ class CallController extends StateNotifier<CallUiState> {
     }
   }
 
+  void _recordCandidateType(Map<String, int> counts, String? candidate) {
+    if (candidate == null || candidate.isEmpty) return;
+    final m = RegExp(r'\btyp\s+(host|srflx|prflx|relay)\b').firstMatch(candidate);
+    if (m != null) {
+      final t = m.group(1)!;
+      counts[t] = (counts[t] ?? 0) + 1;
+    }
+  }
+
   Future<void> _submitCallMetrics(String reason) async {
     final callId = state.callId;
     if (callId == null || _metricsSubmitted) return;
+    // Don't record unanswered/cancelled ringing calls as P2P failures.
+    if (_negotiationStartedAt == null && !_hasInboundMedia) return;
     _metricsSubmitted = true;
     try {
       final snap = await _readRtcStats();
@@ -1961,8 +1978,8 @@ class CallController extends StateNotifier<CallUiState> {
       await _calls.submitMetrics({
         'call_session_id': callId,
         'p2p_success': _hasInboundMedia && !relay,
-        'turn_fallback_occurrence': _turnEscalated || relay,
-        'fallback_used': _turnEscalated || relay,
+        'turn_fallback_occurrence': relay,
+        'fallback_used': relay,
         'selected_local_candidate_type': snap.localType,
         'selected_remote_candidate_type': snap.remoteType,
         'connection_type': relay ? 'relay' : (snap.localType ?? 'unknown'),
@@ -1973,12 +1990,8 @@ class CallController extends StateNotifier<CallUiState> {
         'first_media_received_at_ms': connectedMs,
         'ice_restart_count': _iceRestartCount,
         'failure_reason': _hasInboundMedia ? '' : reason,
-        'local_candidate_types': {
-          'sent': _localCandidateCount,
-        },
-        'remote_candidate_types': {
-          'received': _remoteCandidateCount,
-        },
+        'local_candidate_types': Map<String, int>.from(_localCandidateTypes),
+        'remote_candidate_types': Map<String, int>.from(_remoteCandidateTypes),
         'caller_network_type': 'unknown',
       });
     } catch (e) {
