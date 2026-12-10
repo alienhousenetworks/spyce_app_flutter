@@ -143,7 +143,6 @@ Future<XFile?> pickProfileImage(
       imageFile: File(picked.path),
       title: 'Crop photo',
       confirmLabel: 'Done',
-      initialAspectRatio: 4 / 5,
     );
     if (cropped == null) return null;
     return XFile(cropped.path);
