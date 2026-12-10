@@ -10,14 +10,13 @@ import '../../data/repositories/api_repositories.dart';
 import 'local_push.dart';
 import 'push_payload.dart';
 
-/// SharedPreferences key toggled in Notification Settings ("Confessions & Social").
 const kConfessionAlertsPrefKey = 'notif_confession_alerts';
 const _kReceivedConfessionNotesById = 'received_confession_notes_by_id_v1';
+const _kSeenConfessionNoteRequestIds = 'seen_confession_note_request_ids_v1';
 
-/// Live count of pending incoming confession note requests.
 final incomingConfessionNotesCountProvider = StateProvider<int>((ref) => 0);
 
-/// Received-note count grouped by confession ID.
+/// Cumulative unmatched-user note count for each confession.
 final receivedConfessionNotesByIdProvider =
     StateProvider<Map<String, int>>((ref) => const {});
 
@@ -35,12 +34,13 @@ class ConfessionNotesWatcher with WidgetsBindingObserver {
   bool _started = false;
   bool _inFlight = false;
   int? _lastCount;
+  final Set<String> _seenRequestIds = {};
 
   void start() {
     if (_started) return;
     _started = true;
     WidgetsBinding.instance.addObserver(this);
-    unawaited(_restoreReceivedCounts());
+    unawaited(_restoreCounts());
     unawaited(_poll(notifyIfIncreased: false));
     _timer = Timer.periodic(
       const Duration(seconds: 15),
@@ -62,54 +62,69 @@ class ConfessionNotesWatcher with WidgetsBindingObserver {
     _ref.read(incomingConfessionNotesCountProvider.notifier).state = safe;
   }
 
-  void syncRequests(List<ConfessionNoteRequest> requests) {
-    final existing =
+  Future<void> _persist() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final counts = _ref.read(receivedConfessionNotesByIdProvider);
+      await prefs.setString(_kReceivedConfessionNotesById, jsonEncode(counts));
+      await prefs.setStringList(
+        _kSeenConfessionNoteRequestIds,
+        _seenRequestIds.toList(),
+      );
+    } catch (_) {}
+  }
+
+  Future<void> _restoreCounts() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final countsRaw = prefs.getString(_kReceivedConfessionNotesById);
+      if (countsRaw != null && countsRaw.isNotEmpty) {
+        final decoded = jsonDecode(countsRaw);
+        if (decoded is Map) {
+          final counts = <String, int>{};
+          decoded.forEach((key, value) {
+            final id = key.toString().trim();
+            final count = value is num
+                ? value.toInt()
+                : int.tryParse(value?.toString() ?? '') ?? 0;
+            if (id.isNotEmpty && count > 0) counts[id] = count;
+          });
+          _ref.read(receivedConfessionNotesByIdProvider.notifier).state = counts;
+        }
+      }
+      _seenRequestIds
+        ..clear()
+        ..addAll(prefs.getStringList(_kSeenConfessionNoteRequestIds) ?? const []);
+    } catch (_) {}
+  }
+
+  /// Count each incoming request exactly once. Matched-user direct chat notes
+  /// never pass through this unmatched-note request endpoint.
+  Future<void> syncRequests(List<ConfessionNoteRequest> requests) async {
+    final counts =
         Map<String, int>.from(_ref.read(receivedConfessionNotesByIdProvider));
+    var changed = false;
+
     for (final request in requests) {
+      final requestId = request.id.trim();
       final confessionId = request.confessionId.trim();
-      if (confessionId.isEmpty) continue;
-      existing[confessionId] = (existing[confessionId] ?? 0) + 1;
+      if (requestId.isEmpty || confessionId.isEmpty) continue;
+      if (!_seenRequestIds.add(requestId)) continue;
+      counts[confessionId] = (counts[confessionId] ?? 0) + 1;
+      changed = true;
     }
 
-    // A request is removed after accept/reject, so accumulation must also be
-    // kept in the model used by the Mine cards.
-    ConfessionPost.receivedNoteCounts = existing;
+    if (changed) {
+      _ref.read(receivedConfessionNotesByIdProvider.notifier).state = counts;
+    }
     _lastCount = requests.length;
     _ref.read(incomingConfessionNotesCountProvider.notifier).state =
         requests.length;
-    _ref.read(receivedConfessionNotesByIdProvider.notifier).state = existing;
-    unawaited(_persistReceivedCounts(existing));
+    await _persist();
   }
 
   Future<void> refresh({bool notifyIfIncreased = true}) =>
       _poll(notifyIfIncreased: notifyIfIncreased);
-
-  Future<void> _restoreReceivedCounts() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(_kReceivedConfessionNotesById);
-      if (raw == null || raw.isEmpty) return;
-      final decoded = jsonDecode(raw);
-      if (decoded is! Map) return;
-      final restored = <String, int>{};
-      decoded.forEach((key, value) {
-        final count = value is num
-            ? value.toInt()
-            : int.tryParse(value?.toString() ?? '') ?? 0;
-        final id = key.toString().trim();
-        if (id.isNotEmpty && count > 0) restored[id] = count;
-      });
-      ConfessionPost.receivedNoteCounts = restored;
-      _ref.read(receivedConfessionNotesByIdProvider.notifier).state = restored;
-    } catch (_) {}
-  }
-
-  Future<void> _persistReceivedCounts(Map<String, int> counts) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_kReceivedConfessionNotesById, jsonEncode(counts));
-    } catch (_) {}
-  }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -128,7 +143,7 @@ class ConfessionNotesWatcher with WidgetsBindingObserver {
       final count = requests.length;
       final prev = _lastCount;
 
-      syncRequests(requests);
+      await syncRequests(requests);
 
       if (notifyIfIncreased && prev != null && count > prev) {
         final prefs = await SharedPreferences.getInstance();
