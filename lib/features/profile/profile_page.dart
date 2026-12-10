@@ -420,6 +420,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
     required List<CatalogOption> options,
     String? currentId,
   }) async {
+    if (field == 'sexuality' && _isSexualityLocked) return;
     if (options.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Options unavailable offline')),
