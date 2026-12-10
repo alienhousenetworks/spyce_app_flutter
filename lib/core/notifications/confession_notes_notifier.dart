@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../data/models/user_models.dart';
 import '../../data/repositories/api_repositories.dart';
 import 'local_push.dart';
 import 'push_payload.dart';
@@ -14,9 +15,15 @@ const kConfessionAlertsPrefKey = 'notif_confession_alerts';
 /// Live count of pending incoming confession note requests.
 final incomingConfessionNotesCountProvider = StateProvider<int>((ref) => 0);
 
+/// Pending incoming-note count grouped by confession ID.
+///
+/// Used by the Mine page to show the exact count for each confession card.
+final incomingConfessionNotesByIdProvider =
+    StateProvider<Map<String, int>>((ref) => const {});
+
 /// Watches incoming confession note requests while the app is open, updates
-/// [incomingConfessionNotesCountProvider], and displays a local notification
-/// whenever a new note request arrives.
+/// both the global badge and per-confession counts, and displays a local
+/// notification whenever a new note request arrives.
 final confessionNotesWatcherProvider = Provider<ConfessionNotesWatcher>((ref) {
   final watcher = ConfessionNotesWatcher(ref);
   ref.onDispose(watcher.stop);
@@ -38,7 +45,7 @@ class ConfessionNotesWatcher with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     unawaited(_poll(notifyIfIncreased: false));
     _timer = Timer.periodic(
-      const Duration(seconds: 30),
+      const Duration(seconds: 15),
       (_) => unawaited(_poll(notifyIfIncreased: true)),
     );
   }
@@ -51,11 +58,25 @@ class ConfessionNotesWatcher with WidgetsBindingObserver {
     _timer = null;
   }
 
-  /// Sync count manually (e.g. when ConfessionsPage loads or after accepting/rejecting).
+  /// Sync counts manually (for example after accepting or rejecting a note).
   void syncCount(int count) {
     final safe = count < 0 ? 0 : count;
     _lastCount = safe;
     _ref.read(incomingConfessionNotesCountProvider.notifier).state = safe;
+  }
+
+  void syncRequests(List<ConfessionNoteRequest> requests) {
+    final counts = <String, int>{};
+    for (final request in requests) {
+      final confessionId = request.confessionId.trim();
+      if (confessionId.isEmpty) continue;
+      counts[confessionId] = (counts[confessionId] ?? 0) + 1;
+    }
+
+    final count = requests.length;
+    _lastCount = count;
+    _ref.read(incomingConfessionNotesCountProvider.notifier).state = count;
+    _ref.read(incomingConfessionNotesByIdProvider.notifier).state = counts;
   }
 
   Future<void> refresh({bool notifyIfIncreased = true}) =>
@@ -72,12 +93,24 @@ class ConfessionNotesWatcher with WidgetsBindingObserver {
     if (_inFlight) return;
     _inFlight = true;
     try {
-      final count = await _ref
+      // The list endpoint is the source of truth for per-confession counts.
+      // It avoids stale/null results from a separate aggregate count endpoint.
+      final requests = await _ref
           .read(socialRepositoryProvider)
-          .countConfessionRequests();
+          .listConfessionRequests();
+      final count = requests.length;
       final prev = _lastCount;
+
+      final counts = <String, int>{};
+      for (final request in requests) {
+        final confessionId = request.confessionId.trim();
+        if (confessionId.isEmpty) continue;
+        counts[confessionId] = (counts[confessionId] ?? 0) + 1;
+      }
+
       _lastCount = count;
       _ref.read(incomingConfessionNotesCountProvider.notifier).state = count;
+      _ref.read(incomingConfessionNotesByIdProvider.notifier).state = counts;
 
       if (notifyIfIncreased && prev != null && count > prev) {
         final prefs = await SharedPreferences.getInstance();
@@ -101,7 +134,7 @@ class ConfessionNotesWatcher with WidgetsBindingObserver {
         );
       }
     } catch (_) {
-      // Ignore transient poll errors; next tick will retry.
+      // Ignore transient poll errors; the next poll will retry.
     } finally {
       _inFlight = false;
     }
