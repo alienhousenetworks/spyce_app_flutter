@@ -67,7 +67,9 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
     super.initState();
     _load();
   }
-
+  /// Sexuality is immutable once set (set during account opening).
+  bool get _isSexualityLocked =>
+      (profile?.sexualityId?.trim().isNotEmpty ?? false);
   Future<void> _load() async {
     setState(() {
       loading = true;
@@ -2446,12 +2448,23 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                       _EditTile(
                         label: 'Sexuality',
                         value: p?.sexualityLabel ?? '—',
-                        onTap: () => _editSingleOption(
-                          title: 'Sexuality',
-                          field: 'sexuality',
-                          options: sexualityOpts,
-                          currentId: p?.sexualityId,
-                        ),
+                        locked: _isSexualityLocked,
+                        onTap: () {
+                          if (_isSexualityLocked) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Sexuality cannot be changed once set.'),
+                              ),
+                            );
+                            return;
+                          }
+                          _editSingleOption(
+                            title: 'Sexuality',
+                            field: 'sexuality',
+                            options: sexualityOpts,
+                            currentId: p?.sexualityId,
+                          );
+                        },
                       ),
                       _EditTile(
                         label: 'Dating Intent',
