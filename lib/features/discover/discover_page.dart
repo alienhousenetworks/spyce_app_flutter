@@ -748,6 +748,11 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
       context: context,
       backgroundColor: SpyceColors.dark800,
       isScrollControlled: true,
+      useSafeArea: true,
+      constraints: BoxConstraints(
+        minHeight: MediaQuery.of(context).size.height * 0.88,
+        maxHeight: MediaQuery.of(context).size.height * 0.88,
+      ),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -760,6 +765,15 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
           minAge,
           100.0,
         );
+        // Keep at least a 10-year gap between the two handles
+        if (maxAge - minAge < 10) {
+          if (minAge <= 90) {
+            maxAge = minAge + 10;
+          } else {
+            minAge = 90;
+            maxAge = 100;
+          }
+        }
         // 0 = Anywhere; 1–1000 = radius. Default Anywhere.
         var distance = (filters['distance'] as num?)?.toDouble() ?? 0;
         var anywhere = distance <= 0;
@@ -911,15 +925,57 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                         fontWeight: FontWeight.w600,
                       ),
                     ),
-                    RangeSlider(
-                      values: RangeValues(minAge, maxAge),
-                      min: 18,
-                      max: 100,
-                      activeColor: SpyceColors.flame,
-                      onChanged: (v) => setModal(() {
-                        minAge = v.start;
-                        maxAge = v.end;
-                      }),
+                    SliderTheme(
+                      data: SliderTheme.of(context).copyWith(
+                        activeTickMarkColor: Colors.transparent,
+                        inactiveTickMarkColor: Colors.transparent,
+                      ),
+                      child: RangeSlider(
+                        values: RangeValues(minAge, maxAge),
+                        min: 18,
+                        max: 100,
+                        divisions: 82,
+                        labels: RangeLabels(
+                          '${minAge.round()}',
+                          '${maxAge.round()}',
+                        ),
+                        activeColor: SpyceColors.flame,
+                        onChanged: (v) => setModal(() {
+                          const gap = 10.0;
+                          var s = v.start;
+                          var e = v.end;
+                          if (e - s < gap) {
+                            if (s != minAge) {
+                              s = e - gap; // left handle was dragged
+                            } else {
+                              e = s + gap; // right handle was dragged
+                            }
+                          }
+                          minAge = s.clamp(18.0, 90.0);
+                          maxAge = e.clamp(28.0, 100.0);
+                        }),
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 24),
+                      child: SizedBox(
+                        height: 18,
+                        child: Stack(
+                          children: [
+                            for (final a in const [18, 30, 40, 50, 60, 70, 80, 90, 100])
+                              Align(
+                                alignment: Alignment(((a - 18) / 82) * 2 - 1, 0),
+                                child: Text(
+                                  '$a',
+                                  style: TextStyle(
+                                    color: Colors.white.withValues(alpha: 0.45),
+                                    fontSize: 11,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
                     ),
                     const SizedBox(height: 10),
                     Text(
@@ -942,6 +998,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                             color: anywhere ? Colors.white : Colors.white70,
                           ),
                           selected: anywhere,
+                          showCheckmark: false,
                           selectedColor: SpyceColors.flame,
                           labelStyle: TextStyle(
                             color: anywhere ? Colors.white : Colors.white70,
@@ -960,6 +1017,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                             color: !anywhere ? Colors.white : Colors.white70,
                           ),
                           selected: !anywhere,
+                          showCheckmark: false,
                           selectedColor: SpyceColors.flame,
                           labelStyle: TextStyle(
                             color: !anywhere ? Colors.white : Colors.white70,
