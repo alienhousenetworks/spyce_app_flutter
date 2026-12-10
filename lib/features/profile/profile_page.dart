@@ -53,6 +53,9 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
   /// Local path shown immediately after pick while server processes upload.
   String? pendingLocalPhotoPath;
 
+  /// Slot index being replaced/edited (null = adding to the first empty slot).
+  int? pendingSlotIndex;
+
   List<CatalogOption> sexualityOpts = [];
   List<CatalogOption> intentOpts = [];
   List<CatalogOption> genderOpts = [];
@@ -1277,7 +1280,6 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
       imageFile: File(file.path),
       title: 'Crop photo',
       confirmLabel: 'Done',
-      initialAspectRatio: 4 / 5,
     );
     if (cropped == null || !mounted) return;
 
@@ -1345,7 +1347,6 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
       imageFile: downloaded,
       title: 'Edit & crop photo',
       confirmLabel: 'Save',
-      initialAspectRatio: 4 / 5,
     );
     try {
       if (await downloaded.exists()) await downloaded.delete();
@@ -1402,6 +1403,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
     setState(() {
       saving = true;
       pendingLocalPhotoPath = compressedFile.path;
+      pendingSlotIndex = preserveSlotIndex;
     });
     final repo = ref.read(profileRepositoryProvider);
     try {
@@ -1539,7 +1541,12 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
         ),
       );
     } finally {
-      if (mounted) setState(() => saving = false);
+      if (mounted) {
+        setState(() {
+          saving = false;
+          pendingSlotIndex = null;
+        });
+      }
     }
   }
 
@@ -1795,6 +1802,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
 
     final action = await showModalBottomSheet<String>(
       context: context,
+      isScrollControlled: true,
       backgroundColor: SpyceColors.dark800,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
@@ -1802,8 +1810,8 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
       builder: (ctx) => SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(8, 12, 8, 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+          child: ListView(
+            shrinkWrap: true,
             children: [
               ListTile(
                 leading: const Icon(
@@ -2347,9 +2355,9 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                         p?.images ?? const <ProfileImage>[],
                       )..sort((a, b) => a.order.compareTo(b.order));
                       // First empty slot shows local preview while upload processes
-                      final pendingSlot = pendingLocalPhotoPath != null
-                          ? images.length.clamp(0, slots - 1)
-                          : -1;
+                      final pendingSlot = pendingLocalPhotoPath == null
+                          ? -1
+                          : (pendingSlotIndex ?? images.length.clamp(0, slots - 1));
 
                       return SizedBox(
                         height: tileH,
@@ -2817,7 +2825,8 @@ class _ProfilePhotoSlot extends StatelessWidget {
   Widget build(BuildContext context) {
     final slotLabel = '${index + 1}';
 
-    if (_hasLocalPreview && !_hasPhoto) {
+
+    if (_hasLocalPreview) {
       return ClipRRect(
         borderRadius: BorderRadius.circular(14),
         child: Stack(
