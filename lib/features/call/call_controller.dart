@@ -209,6 +209,7 @@ class CallController extends StateNotifier<CallUiState> {
   bool _metricsSubmitted = false;
   bool _callLogRecorded = false;
   bool _networkProfileSent = false;
+  bool _creatingOffer = false;
   int _delayedTurnMs = 3500;
   int _setupGeneration = 0;
   int _iceRestartCount = 0;
@@ -1251,6 +1252,11 @@ class CallController extends StateNotifier<CallUiState> {
         if (_pc == null) return;
         final sdp = (payload['sdp'] ?? data['sdp'])?.toString();
         if (sdp == null || sdp.isEmpty) return;
+        final sigState = await _pc!.getSignalingState();
+        if (sigState != RTCSignalingState.RTCSignalingStateHaveLocalOffer) {
+          debugPrint('[CALL] ignore stale/duplicate remote answer in state=$sigState');
+          return;
+        }
         debugPrint('[CALL] apply remote answer');
         await _pc!.setRemoteDescription(RTCSessionDescription(sdp, 'answer'));
         await _flushCandidates();
@@ -1346,6 +1352,7 @@ class CallController extends StateNotifier<CallUiState> {
     _remoteCandidateCount = 0;
     _iceRestartCount = 0;
     _networkProfileSent = false;
+    _creatingOffer = false;
 
     IceConfig ice;
     try {
@@ -1622,8 +1629,16 @@ class CallController extends StateNotifier<CallUiState> {
 
   Future<void> _createOffer({bool iceRestart = false}) async {
     final pc = _pc;
-    if (pc == null) return;
+    if (pc == null || _creatingOffer) return;
+    _creatingOffer = true;
     try {
+      if (!iceRestart) {
+        final sigState = await pc.getSignalingState();
+        if (sigState != RTCSignalingState.RTCSignalingStateStable) {
+          debugPrint('[CALL] skip duplicate offer in state=$sigState');
+          return;
+        }
+      }
       final offer = await pc.createOffer(
         iceRestart ? {'iceRestart': true} : <String, dynamic>{},
       );
@@ -1638,6 +1653,8 @@ class CallController extends StateNotifier<CallUiState> {
     } catch (e, st) {
       debugPrint('[CALL] createOffer failed: $e\n$st');
       state = state.copyWith(error: 'Offer failed: $e');
+    } finally {
+      _creatingOffer = false;
     }
   }
 
