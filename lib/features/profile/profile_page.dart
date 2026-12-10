@@ -137,6 +137,9 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
       final updated = await ref
           .read(profileRepositoryProvider)
           .updateMyProfile(fields);
+      debugPrint(
+        'PROFILE_PATCH intent=${updated.raw['intent']} detail=${updated.raw['intent_detail']}',
+      );
       if (!mounted) return;
       setState(() {
         profile = updated;
@@ -507,6 +510,20 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
         });
       }
       await _patch({field: selected});
+      if (!mounted) return;
+// Server PATCH response may omit the label; keep what the user picked.
+      final cur = profile;
+      if (cur != null && picked != null && field == 'intent') {
+        final label = cur.intentLabel?.trim() ?? '';
+        if (label.isEmpty || label == picked.id) {
+          setState(() {
+            profile = cur.copyWith(
+              intentId: picked.id,
+              intentLabel: picked.name,
+            );
+          });
+        }
+      }
     }
   }
 
