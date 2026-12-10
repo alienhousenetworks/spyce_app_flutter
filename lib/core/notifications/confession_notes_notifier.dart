@@ -18,9 +18,6 @@ const _kReceivedConfessionNotesById = 'received_confession_notes_by_id_v1';
 final incomingConfessionNotesCountProvider = StateProvider<int>((ref) => 0);
 
 /// Received-note count grouped by confession ID.
-///
-/// This is cumulative for each confession while the app is in use. Opening,
-/// accepting, or rejecting a note must not erase the card's received count.
 final receivedConfessionNotesByIdProvider =
     StateProvider<Map<String, int>>((ref) => const {});
 
@@ -59,8 +56,6 @@ class ConfessionNotesWatcher with WidgetsBindingObserver {
     _timer = null;
   }
 
-  /// Sync the global pending badge only. Per-confession received counts stay
-  /// cumulative and are intentionally not cleared by viewing or accepting.
   void syncCount(int count) {
     final safe = count < 0 ? 0 : count;
     _lastCount = safe;
@@ -68,21 +63,17 @@ class ConfessionNotesWatcher with WidgetsBindingObserver {
   }
 
   void syncRequests(List<ConfessionNoteRequest> requests) {
-    final observed = <String, int>{};
+    final existing =
+        Map<String, int>.from(_ref.read(receivedConfessionNotesByIdProvider));
     for (final request in requests) {
       final confessionId = request.confessionId.trim();
       if (confessionId.isEmpty) continue;
-      observed[confessionId] = (observed[confessionId] ?? 0) + 1;
+      existing[confessionId] = (existing[confessionId] ?? 0) + 1;
     }
 
-    final existing =
-        Map<String, int>.from(_ref.read(receivedConfessionNotesByIdProvider));
-    for (final entry in observed.entries) {
-      if ((existing[entry.key] ?? 0) < entry.value) {
-        existing[entry.key] = entry.value;
-      }
-    }
-
+    // A request is removed after accept/reject, so accumulation must also be
+    // kept in the model used by the Mine cards.
+    ConfessionPost.receivedNoteCounts = existing;
     _lastCount = requests.length;
     _ref.read(incomingConfessionNotesCountProvider.notifier).state =
         requests.length;
@@ -108,6 +99,7 @@ class ConfessionNotesWatcher with WidgetsBindingObserver {
         final id = key.toString().trim();
         if (id.isNotEmpty && count > 0) restored[id] = count;
       });
+      ConfessionPost.receivedNoteCounts = restored;
       _ref.read(receivedConfessionNotesByIdProvider.notifier).state = restored;
     } catch (_) {}
   }
@@ -160,7 +152,7 @@ class ConfessionNotesWatcher with WidgetsBindingObserver {
         );
       }
     } catch (_) {
-      // Ignore transient poll errors; the next poll will retry.
+      // Ignore transient poll errors; next tick will retry.
     } finally {
       _inFlight = false;
     }
