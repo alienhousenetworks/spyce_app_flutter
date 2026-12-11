@@ -1,5 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
 
+import '../auth/auth_controller.dart';
+
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -41,6 +45,39 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
   Timer? _expiryTimer;
   Set<String> _deletedIds = {};
   final Set<String> _reportingIds = {};
+
+  /// Confession ids the user liked (id -> time liked), kept on the phone.
+  final Map<String, int> _relatedAtMs = {};
+  static const _relatedTtl = Duration(hours: 48);
+
+  String get _relatedPrefsKey {
+    final uid = ref.read(authControllerProvider).user?.id;
+    return 'confession_related_${uid ?? 'me'}_v1';
+  }
+
+  Future<void> _restoreRelated() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_relatedPrefsKey);
+      if (raw == null || raw.isEmpty) return;
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return;
+      final cutoff =
+          DateTime.now().millisecondsSinceEpoch - _relatedTtl.inMilliseconds;
+      _relatedAtMs.clear();
+      decoded.forEach((k, v) {
+        final ts = v is num ? v.toInt() : int.tryParse('$v') ?? 0;
+        if (ts >= cutoff) _relatedAtMs[k.toString()] = ts;
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _persistRelated() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_relatedPrefsKey, jsonEncode(_relatedAtMs));
+    } catch (_) {}
+  }
 
   @override
   void initState() {
@@ -99,6 +136,7 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
   Future<void> _load() async {
     setState(() => loading = true);
     await _loadDeletedIds();
+    await _restoreRelated();
     _loadIncomingCount();
     try {
       final list = await ref
@@ -121,7 +159,14 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
       setState(() {
         mine = unique.where((p) => p.isAuthor).toList();
         // Never show own posts in the interactive public feed
-        feed = unique.where((p) => !p.isAuthor).toList();
+        feed = unique
+            .where((p) => !p.isAuthor)
+            .map(
+              (p) => (!p.hasRelated && _relatedAtMs.containsKey(p.id))
+                  ? p.copyWith(hasRelated: true)
+                  : p,
+            )
+            .toList();
         loading = false;
       });
     } catch (_) {
@@ -177,10 +222,21 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
   }
 
   Future<void> _relate(ConfessionPost p) async {
-    if (p.isAuthor) return;
+    // Already liked: do nothing, so a second tap can't undo it on the server
+    if (p.isAuthor || p.hasRelated || _relatedAtMs.containsKey(p.id)) return;
     try {
-      await ref.read(socialRepositoryProvider).relate(p.id);
-    } catch (_) {}
+      final res = await ref.read(socialRepositoryProvider).relate(p.id);
+      debugPrint('[ConfessionRelate] id=${p.id} response=$res');
+    } catch (e) {
+      debugPrint('[ConfessionRelate] failed id=${p.id}: $e');
+      if (!mounted) return;
+      final msg = e is ApiException ? e.message : 'Could not like. Try again.';
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+      return;
+    }
+    if (!mounted) return;
+    _relatedAtMs[p.id] = DateTime.now().millisecondsSinceEpoch;
+    unawaited(_persistRelated());
     setState(() {
       feed = feed
           .map(
@@ -456,17 +512,13 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
         mine = mine
             .where(
               (x) =>
-                  x.id != p.id &&
-                  x.parentId != p.id &&
-                  x.original?.id != p.id,
+                  x.id != p.id && x.parentId != p.id && x.original?.id != p.id,
             )
             .toList();
         feed = feed
             .where(
               (x) =>
-                  x.id != p.id &&
-                  x.parentId != p.id &&
-                  x.original?.id != p.id,
+                  x.id != p.id && x.parentId != p.id && x.original?.id != p.id,
             )
             .toList();
       });
@@ -491,7 +543,9 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not delete confession. Try again.')),
+        const SnackBar(
+          content: Text('Could not delete confession. Try again.'),
+        ),
       );
     }
   }
@@ -897,7 +951,10 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
                               color: SpyceColors.teal,
                               size: 22,
                             ),
-                            if (ref.watch(incomingConfessionNotesCountProvider) > 0 ||
+                            if (ref.watch(
+                                      incomingConfessionNotesCountProvider,
+                                    ) >
+                                    0 ||
                                 incomingNotes > 0)
                               Positioned(
                                 right: 4,
@@ -1381,10 +1438,9 @@ class _MyConfessionsList extends ConsumerWidget {
         final styleType = ConfessionStyleTypeExt.fromCode(
           p.effectiveStylePreset,
         );
-        final mood = (isRepost && p.original != null
-                ? p.original!.moodTag
-                : p.moodTag)
-            ?.trim();
+        final mood =
+            (isRepost && p.original != null ? p.original!.moodTag : p.moodTag)
+                ?.trim();
 
         return Container(
           margin: const EdgeInsets.only(bottom: 12),
@@ -1424,10 +1480,11 @@ class _MyConfessionsList extends ConsumerWidget {
                                 : theme.badgeColor,
                             borderRadius: BorderRadius.circular(8),
                             border: Border.all(
-                              color: (isRepost
-                                      ? SpyceColors.teal
-                                      : theme.accentColor)
-                                  .withValues(alpha: 0.4),
+                              color:
+                                  (isRepost
+                                          ? SpyceColors.teal
+                                          : theme.accentColor)
+                                      .withValues(alpha: 0.4),
                               width: 0.6,
                             ),
                           ),
@@ -1454,7 +1511,9 @@ class _MyConfessionsList extends ConsumerWidget {
                               color: theme.accentColor.withValues(alpha: 0.14),
                               borderRadius: BorderRadius.circular(8),
                               border: Border.all(
-                                color: theme.accentColor.withValues(alpha: 0.35),
+                                color: theme.accentColor.withValues(
+                                  alpha: 0.35,
+                                ),
                                 width: 0.6,
                               ),
                             ),
@@ -1759,10 +1818,10 @@ class _ReportConfessionSheetState extends State<_ReportConfessionSheet> {
                       );
                       return;
                     }
-                    Navigator.pop(
-                      context,
-                      (reason: _selectedReason!, description: desc),
-                    );
+                    Navigator.pop(context, (
+                      reason: _selectedReason!,
+                      description: desc,
+                    ));
                   },
           ),
           TextButton(
