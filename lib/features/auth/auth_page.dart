@@ -34,6 +34,7 @@ class AuthPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
     final AuthStep step = ref.watch(
       authControllerProvider.select((s) => s.step),
     );
@@ -111,6 +112,7 @@ class AuthPage extends ConsumerWidget {
                     },
                     onForgotPassword: ctrl.goToForgotPassword,
                     onGoogle: () => _completeFirebase(context, ref, ctrl),
+                    keyboardVisible: keyboardVisible,
                   ),
                   AuthStep.otp => OtpStep(
                     key: const ValueKey('otp'),

@@ -25,6 +25,7 @@ class EmailStep extends StatefulWidget {
     required this.onPasswordAuth,
     required this.onForgotPassword,
     required this.onGoogle,
+    this.keyboardVisible = false,
   });
 
   final AuthMode mode;
@@ -45,6 +46,7 @@ class EmailStep extends StatefulWidget {
   onPasswordAuth;
   final VoidCallback onForgotPassword;
   final Future<bool> Function() onGoogle;
+  final bool keyboardVisible;
 
   @override
   State<EmailStep> createState() => _EmailStepState();
@@ -122,17 +124,86 @@ class _EmailStepState extends State<EmailStep> {
     }
   }
 
+  Widget _buildAuthMethodSelector(bool isOtp) {
+    return Container(
+      key: const ValueKey('auth-method-selector'),
+      decoration: BoxDecoration(
+        color: OnboardingColors.inputFill,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: OnboardingColors.inputBorder),
+      ),
+      padding: const EdgeInsets.all(3),
+      child: Row(
+        children: [
+          Expanded(
+            child: GestureDetector(
+              onTap: widget.loading
+                  ? null
+                  : () => widget.onSwitchMethod(AuthMethod.otp),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                decoration: BoxDecoration(
+                  color: isOtp ? OnboardingColors.primary : Colors.transparent,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  'Email OTP',
+                  style: GoogleFonts.dmSans(
+                    fontSize: 13,
+                    fontWeight: isOtp ? FontWeight.w700 : FontWeight.w500,
+                    color: isOtp
+                        ? Colors.white
+                        : OnboardingColors.textSecondary,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Expanded(
+            child: GestureDetector(
+              onTap: widget.loading
+                  ? null
+                  : () => widget.onSwitchMethod(AuthMethod.password),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                decoration: BoxDecoration(
+                  color: !isOtp ? OnboardingColors.primary : Colors.transparent,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  'Password',
+                  style: GoogleFonts.dmSans(
+                    fontSize: 13,
+                    fontWeight: !isOtp ? FontWeight.w700 : FontWeight.w500,
+                    color: !isOtp
+                        ? Colors.white
+                        : OnboardingColors.textSecondary,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final isSignUp = widget.mode == AuthMode.signUp;
     final isOtp = widget.method == AuthMethod.otp;
+    final keyboardVisible = widget.keyboardVisible;
     final showError = _localError ?? widget.error;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
+          padding: EdgeInsets.fromLTRB(8, keyboardVisible ? 8 : 4, 8, 0),
           child: Align(
             alignment: Alignment.centerLeft,
             child: IconButton(
@@ -153,10 +224,10 @@ class _EmailStepState extends State<EmailStep> {
               Text(
                 isSignUp ? 'Create your account' : 'Welcome back',
                 style: GoogleFonts.syne(
-                  fontSize: 28,
+                  fontSize: keyboardVisible ? 22 : 28,
                   fontWeight: FontWeight.w800,
                   color: Colors.white,
-                  height: 1.15,
+                  height: keyboardVisible ? 1.05 : 1.15,
                   letterSpacing: -0.4,
                 ),
               ),
@@ -166,103 +237,38 @@ class _EmailStepState extends State<EmailStep> {
                     ? 'Use email OTP or a password. You can also continue with Google.'
                     : 'Sign in with OTP, password, or Google.',
                 style: GoogleFonts.dmSans(
-                  fontSize: 15,
-                  height: 1.4,
+                  fontSize: keyboardVisible ? 13 : 15,
+                  height: keyboardVisible ? 1.2 : 1.4,
                   color: OnboardingColors.textSecondary,
                 ),
               ),
-              const SizedBox(height: 24),
+              SizedBox(height: keyboardVisible ? 10 : 24),
             ],
           ),
         ),
+        Padding(
+          padding: EdgeInsets.fromLTRB(24, keyboardVisible ? 6 : 12, 24, 8),
+          child: _buildAuthMethodSelector(isOtp),
+        ),
         Expanded(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
+            padding: EdgeInsets.fromLTRB(
+              24,
+              keyboardVisible ? 12 : 8,
+              24,
+              keyboardVisible ? 8 : 16,
+            ),
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  decoration: BoxDecoration(
-                    color: OnboardingColors.inputFill,
-                    borderRadius: BorderRadius.circular(24),
-                    border: Border.all(color: OnboardingColors.inputBorder),
-                  ),
-                  padding: const EdgeInsets.all(3),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: GestureDetector(
-                          onTap: widget.loading
-                              ? null
-                              : () => widget.onSwitchMethod(AuthMethod.otp),
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 180),
-                            padding: const EdgeInsets.symmetric(vertical: 10),
-                            decoration: BoxDecoration(
-                              color: isOtp
-                                  ? OnboardingColors.primary
-                                  : Colors.transparent,
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                            alignment: Alignment.center,
-                            child: Text(
-                              'Email OTP',
-                              style: GoogleFonts.dmSans(
-                                fontSize: 13,
-                                fontWeight: isOtp
-                                    ? FontWeight.w700
-                                    : FontWeight.w500,
-                                color: isOtp
-                                    ? Colors.white
-                                    : OnboardingColors.textSecondary,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      Expanded(
-                        child: GestureDetector(
-                          onTap: widget.loading
-                              ? null
-                              : () =>
-                                    widget.onSwitchMethod(AuthMethod.password),
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 180),
-                            padding: const EdgeInsets.symmetric(vertical: 10),
-                            decoration: BoxDecoration(
-                              color: !isOtp
-                                  ? OnboardingColors.primary
-                                  : Colors.transparent,
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                            alignment: Alignment.center,
-                            child: Text(
-                              'Password',
-                              style: GoogleFonts.dmSans(
-                                fontSize: 13,
-                                fontWeight: !isOtp
-                                    ? FontWeight.w700
-                                    : FontWeight.w500,
-                                color: !isOtp
-                                    ? Colors.white
-                                    : OnboardingColors.textSecondary,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 20),
                 const OnboardingFieldLabel('Email'),
                 OnboardingTextField(
                   controller: _emailCtrl,
                   focusNode: _emailFocus,
                   keyboardType: TextInputType.emailAddress,
                   hintText: 'name@example.com',
-                  scrollPadding: const EdgeInsets.only(bottom: 24),
+                  scrollPadding: const EdgeInsets.only(bottom: 96),
                   onChanged: (_) => setState(() {}),
                 ),
                 if (!isOtp) ...[
@@ -272,7 +278,7 @@ class _EmailStepState extends State<EmailStep> {
                     controller: _passCtrl,
                     focusNode: _passFocus,
                     obscureText: _obscurePassword,
-                    scrollPadding: const EdgeInsets.only(bottom: 24),
+                    scrollPadding: const EdgeInsets.only(bottom: 96),
                     hintText: isSignUp
                         ? 'Create a password (min 8 chars)'
                         : 'Your password',
@@ -308,12 +314,13 @@ class _EmailStepState extends State<EmailStep> {
                     ),
                 ],
                 if (isOtp) ...[
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 8),
                   Text(
                     "We'll send a 6-digit code to this email.",
                     style: GoogleFonts.dmSans(
-                      color: OnboardingColors.textSecondary,
-                      fontSize: 13,
+                      color: Colors.white.withValues(alpha: 0.88),
+                      fontSize: 14,
+                      height: 1.35,
                     ),
                   ),
                 ],
@@ -375,26 +382,28 @@ class _EmailStepState extends State<EmailStep> {
                     ? _submit
                     : null,
               ),
-              const SizedBox(height: 12),
-              const AuthDivider(label: 'or'),
-              const SizedBox(height: 12),
-              GoogleSignInButton(
-                loading: widget.loading && _googleBusy,
-                onPressed: widget.loading ? null : _handleGoogle,
-              ),
-              TextButton(
-                onPressed: widget.loading ? null : widget.onSwitchMode,
-                child: Text(
-                  isSignUp
-                      ? 'Already have an account? Sign in'
-                      : 'New to SPYCE? Create an account',
-                  style: GoogleFonts.dmSans(
-                    color: OnboardingColors.textSecondary,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
+              if (!keyboardVisible) ...[
+                const SizedBox(height: 12),
+                const AuthDivider(label: 'or'),
+                const SizedBox(height: 12),
+                GoogleSignInButton(
+                  loading: widget.loading && _googleBusy,
+                  onPressed: widget.loading ? null : _handleGoogle,
+                ),
+                TextButton(
+                  onPressed: widget.loading ? null : widget.onSwitchMode,
+                  child: Text(
+                    isSignUp
+                        ? 'Already have an account? Sign in'
+                        : 'New to SPYCE? Create an account',
+                    style: GoogleFonts.dmSans(
+                      color: OnboardingColors.textSecondary,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
-              ),
+              ],
             ],
           ),
         ),

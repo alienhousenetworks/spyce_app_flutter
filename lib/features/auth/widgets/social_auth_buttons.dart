@@ -45,11 +45,15 @@ class GoogleSignInButton extends StatelessWidget {
                 children: [
                   const _GoogleGMark(),
                   const SizedBox(width: 10),
-                  Text(
-                    'Continue with Google',
-                    style: GoogleFonts.dmSans(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
+                  Flexible(
+                    child: Text(
+                      'Continue with Google',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.dmSans(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
                 ],
