@@ -113,6 +113,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
         _detectAndSaveLocation(silent: true);
       }
       _loadPremiumStatus();
+      await _loadSavedDiscoveryTheme();
     } catch (e, st) {
       debugPrint('THEME_DEBUG _load FAILED: $e\n$st');
       final user = ref.read(authControllerProvider).user;
@@ -128,6 +129,47 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
         );
         loading = false;
       });
+    }
+  }
+
+  Future<void> _loadSavedDiscoveryTheme() async {
+    try {
+      final savedTheme = await ref
+          .read(profileRepositoryProvider)
+          .getMyTheme();
+      if (!mounted) return;
+      final currentProfile = profile;
+      if (currentProfile == null) return;
+
+      var bgVariantId = savedTheme.bgVariantId;
+      final colorToken = savedTheme.colorToken?.trim();
+      if (colorToken != null && colorToken.isNotEmpty) {
+        try {
+          final options = await ref
+              .read(profileRepositoryProvider)
+              .getThemeOptions();
+          bgVariantId =
+              _variantIdForColorToken(
+                options,
+                savedTheme.bgId ?? currentProfile.bgId,
+                colorToken,
+              ) ??
+              bgVariantId;
+        } catch (e, st) {
+          debugPrint('THEME_DEBUG failed to resolve saved theme color: $e\n$st');
+        }
+      }
+
+      if (!mounted) return;
+      setState(() {
+        profile = currentProfile.copyWith(
+          layoutId: savedTheme.layoutId ?? currentProfile.layoutId,
+          bgId: savedTheme.bgId ?? currentProfile.bgId,
+          bgVariantId: bgVariantId ?? currentProfile.bgVariantId,
+        );
+      });
+    } catch (e, st) {
+      debugPrint('THEME_DEBUG failed to load saved discovery theme: $e\n$st');
     }
   }
 
@@ -3251,6 +3293,28 @@ class _ToggleTile extends StatelessWidget {
 
 // ── Theme picker (API: GET /theme/options/ + PATCH /theme/me/) ─
 
+/// Extracts the color token from variant IDs such as `B01-violet`.
+String _themeVariantToken(String id) =>
+    (id.contains('-') ? id.split('-').last : id).toLowerCase();
+
+String? _variantIdForColorToken(
+  ThemeOptions options,
+  String? bgId,
+  String colorToken,
+) {
+  final wantedToken = colorToken.trim().toLowerCase();
+  for (final bg in options.backgrounds) {
+    if (bg.bgId != bgId) continue;
+    for (final variant in bg.variants) {
+      final token =
+          (variant.colorToken ?? _themeVariantToken(variant.bgVariantId))
+              .toLowerCase();
+      if (token == wantedToken) return variant.bgVariantId;
+    }
+  }
+  return null;
+}
+
 class _ThemePickerSheet extends StatefulWidget {
   const _ThemePickerSheet({required this.repo, required this.initial});
 
@@ -3288,13 +3352,19 @@ class _ThemePickerSheetState extends State<_ThemePickerSheet> {
       if (!mounted) return;
       final opts = results[0] as ThemeOptions;
       final mine = results[1] as DiscoveryTheme;
+      final selectedBgId = mine.bgId ?? widget.initial.bgId;
+      final colorToken = mine.colorToken?.trim();
+      final colorVariantId = colorToken == null || colorToken.isEmpty
+          ? null
+          : _variantIdForColorToken(opts, selectedBgId, colorToken);
       setState(() {
         options = opts;
         // Prefer live server selection; fall back to profile fields.
         theme = DiscoveryTheme(
           layoutId: mine.layoutId ?? widget.initial.layoutId,
-          bgId: mine.bgId ?? widget.initial.bgId,
-          bgVariantId: mine.bgVariantId ?? widget.initial.bgVariantId,
+          bgId: selectedBgId,
+          bgVariantId:
+              colorVariantId ?? mine.bgVariantId ?? widget.initial.bgVariantId,
           colorToken: mine.colorToken,
           assignedAt: mine.assignedAt,
         );
@@ -3324,8 +3394,23 @@ class _ThemePickerSheetState extends State<_ThemePickerSheet> {
     try {
       final updated = await widget.repo.updateTheme(patch);
       if (!mounted) return;
+      final patchedVariantId = patch['bg_variant_id']?.toString();
       setState(() {
-        theme = updated;
+        theme = DiscoveryTheme(
+          layoutId:
+              updated.layoutId ??
+              patch['layout_id']?.toString() ??
+              theme?.layoutId,
+          bgId: updated.bgId ?? patch['bg_id']?.toString() ?? theme?.bgId,
+          bgVariantId:
+              updated.bgVariantId ?? patchedVariantId ?? theme?.bgVariantId,
+          colorToken:
+              updated.colorToken ??
+              (patchedVariantId == null
+                  ? theme?.colorToken
+                  : _themeVariantToken(patchedVariantId)),
+          assignedAt: updated.assignedAt ?? theme?.assignedAt,
+        );
         saving = false;
       });
     } on ApiException catch (e) {
@@ -3373,19 +3458,15 @@ class _ThemePickerSheetState extends State<_ThemePickerSheet> {
     return SpyceColors.variantAccents[token] ?? SpyceColors.pink;
   }
 
-  /// 'B01-blue' -> 'blue'. Used to compare colors across different backgrounds.
-  String _tokenOfVariantId(String id) =>
-      (id.contains('-') ? id.split('-').last : id).toLowerCase();
-
   /// Picks the variant of [bg] that matches the color the user selected.
   /// Falls back to the first variant if that background has no such color.
   String? _previewVariantFor(ThemeBackgroundOption bg) {
     if (bg.variants.isEmpty) return null;
     final selectedId = theme?.bgVariantId;
     if (selectedId != null && selectedId.isNotEmpty) {
-      final wanted = _tokenOfVariantId(selectedId);
+      final wanted = _themeVariantToken(selectedId);
       for (final v in bg.variants) {
-        if (_tokenOfVariantId(v.bgVariantId) == wanted) return v.bgVariantId;
+        if (_themeVariantToken(v.bgVariantId) == wanted) return v.bgVariantId;
       }
     }
     return bg.variants.first.bgVariantId;
