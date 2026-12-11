@@ -501,6 +501,7 @@ class OnboardingTextField extends StatelessWidget {
     this.suffixIcon,
     this.onTap,
     this.inputFormatters,
+    this.scrollPadding = const EdgeInsets.all(20),
   });
 
   final TextEditingController controller;
@@ -517,6 +518,7 @@ class OnboardingTextField extends StatelessWidget {
   final Widget? suffixIcon;
   final VoidCallback? onTap;
   final List<TextInputFormatter>? inputFormatters;
+  final EdgeInsets scrollPadding;
 
   @override
   Widget build(BuildContext context) {
@@ -532,6 +534,7 @@ class OnboardingTextField extends StatelessWidget {
       onTap: onTap,
       onChanged: onChanged,
       inputFormatters: inputFormatters,
+      scrollPadding: scrollPadding,
       style: GoogleFonts.dmSans(
         color: OnboardingColors.textPrimary,
         fontSize: 15,

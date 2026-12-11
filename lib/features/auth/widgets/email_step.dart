@@ -145,35 +145,43 @@ class _EmailStepState extends State<EmailStep> {
             ),
           ),
         ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                isSignUp ? 'Create your account' : 'Welcome back',
+                style: GoogleFonts.syne(
+                  fontSize: 28,
+                  fontWeight: FontWeight.w800,
+                  color: Colors.white,
+                  height: 1.15,
+                  letterSpacing: -0.4,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                isSignUp
+                    ? 'Use email OTP or a password. You can also continue with Google.'
+                    : 'Sign in with OTP, password, or Google.',
+                style: GoogleFonts.dmSans(
+                  fontSize: 15,
+                  height: 1.4,
+                  color: OnboardingColors.textSecondary,
+                ),
+              ),
+              const SizedBox(height: 24),
+            ],
+          ),
+        ),
         Expanded(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  isSignUp ? 'Create your account' : 'Welcome back',
-                  style: GoogleFonts.syne(
-                    fontSize: 28,
-                    fontWeight: FontWeight.w800,
-                    color: Colors.white,
-                    height: 1.15,
-                    letterSpacing: -0.4,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  isSignUp
-                      ? 'Use email OTP or a password. You can also continue with Google.'
-                      : 'Sign in with OTP, password, or Google.',
-                  style: GoogleFonts.dmSans(
-                    fontSize: 15,
-                    height: 1.4,
-                    color: OnboardingColors.textSecondary,
-                  ),
-                ),
-                const SizedBox(height: 24),
                 Container(
                   decoration: BoxDecoration(
                     color: OnboardingColors.inputFill,
@@ -254,6 +262,7 @@ class _EmailStepState extends State<EmailStep> {
                   focusNode: _emailFocus,
                   keyboardType: TextInputType.emailAddress,
                   hintText: 'name@example.com',
+                  scrollPadding: const EdgeInsets.only(bottom: 24),
                   onChanged: (_) => setState(() {}),
                 ),
                 if (!isOtp) ...[
@@ -263,6 +272,7 @@ class _EmailStepState extends State<EmailStep> {
                     controller: _passCtrl,
                     focusNode: _passFocus,
                     obscureText: _obscurePassword,
+                    scrollPadding: const EdgeInsets.only(bottom: 24),
                     hintText: isSignUp
                         ? 'Create a password (min 8 chars)'
                         : 'Your password',
