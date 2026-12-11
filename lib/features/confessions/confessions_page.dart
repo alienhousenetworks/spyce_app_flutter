@@ -76,6 +76,11 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
           .read(socialRepositoryProvider)
           .countConfessionRequests();
       ref.read(confessionNotesWatcherProvider).syncCount(n);
+      unawaited(
+        ref
+            .read(confessionNotesWatcherProvider)
+            .refresh(notifyIfIncreased: false),
+      );
       if (mounted) setState(() => incomingNotes = n);
     } catch (_) {}
   }
@@ -1326,14 +1331,15 @@ class _FeedList extends StatelessWidget {
 
 // ── Own confessions: stats only, no like/repost/note ─────────
 
-class _MyConfessionsList extends StatelessWidget {
+class _MyConfessionsList extends ConsumerWidget {
   const _MyConfessionsList({required this.posts, required this.onDelete});
 
   final List<ConfessionPost> posts;
   final void Function(ConfessionPost) onDelete;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final noteCounts = ref.watch(receivedConfessionNotesByIdProvider);
     if (posts.isEmpty) {
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
@@ -1548,7 +1554,7 @@ class _MyConfessionsList extends StatelessWidget {
                     _Stat(
                       icon: Icons.mail_outline,
                       label: 'Notes',
-                      value: p.hasRequestedChat ? '1+' : '0',
+                      value: '${noteCounts[p.id] ?? 0}',
                       color: SpyceColors.gold,
                     ),
                   ],
