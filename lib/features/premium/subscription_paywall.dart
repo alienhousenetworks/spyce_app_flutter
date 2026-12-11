@@ -10,6 +10,7 @@ import '../../core/theme/spyce_colors.dart';
 import '../../data/models/user_models.dart';
 import '../../data/repositories/api_repositories.dart';
 import '../../shared/widgets/spyce_widgets.dart';
+import 'subscription_provider.dart';
 
 class SubscriptionPaywall extends ConsumerStatefulWidget {
   const SubscriptionPaywall({
@@ -67,21 +68,11 @@ class _SubscriptionPaywallState extends ConsumerState<SubscriptionPaywall> {
     try {
       final subRepo = ref.read(subscriptionRepositoryProvider);
 
-      // 1) Check live subscription status (/subscription/me/) + entitlements
-      SubscriptionStatus? freshStatus;
-      UserEntitlements? freshEntitlements;
-      await Future.wait([
-        subRepo.getStatus().then<void>((s) {
-          freshStatus = s;
-        }).catchError((Object e) {
-          debugPrint('[Paywall] getStatus failed: $e');
-        }),
-        subRepo.getEntitlements().then<void>((e) {
-          freshEntitlements = e;
-        }).catchError((Object e) {
-          debugPrint('[Paywall] getEntitlements failed: $e');
-        }),
-      ]);
+      // 1) Refresh shared subscription status + entitlements across all screens
+      final access =
+          await ref.read(subscriptionAccessProvider.notifier).refresh();
+      final freshStatus = access.status;
+      final freshEntitlements = access.entitlements;
       if (mounted) {
         setState(() {
           if (freshStatus != null) _status = freshStatus;

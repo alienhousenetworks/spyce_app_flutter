@@ -28,6 +28,7 @@ import '../../shared/widgets/photo_guidelines_sheet.dart';
 import '../../shared/widgets/spyce_loaders.dart';
 import '../../shared/widgets/spyce_widgets.dart';
 import '../../shared/widgets/turn_on_stickers.dart';
+import '../premium/subscription_provider.dart';
 import '../auth/auth_controller.dart';
 
 /// Max photo slots on profile (matches product: 1–5).
@@ -242,27 +243,11 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
   }
 
   Future<void> _loadPremiumStatus() async {
-    final subRepo = ref.read(subscriptionRepositoryProvider);
-    SubscriptionStatus? status;
-    UserEntitlements? entitlements;
-    await Future.wait([
-      subRepo.getStatus().then<void>((s) {
-        status = s;
-      }).catchError((Object _) {}),
-      subRepo.getEntitlements().then<void>((e) {
-        entitlements = e;
-      }).catchError((Object _) {}),
-    ]);
+    final access = await ref.read(subscriptionAccessProvider.notifier).refresh();
     if (!mounted) return;
-    if (status == null && entitlements == null) {
-      // stay as-is (locked) if both checks fail — safer default
-      return;
-    }
+    if (access.status == null && access.entitlements == null) return;
     setState(() {
-      isPremium =
-          (status?.hasActiveSubscription ?? false) ||
-          (status?.isPremium ?? false) ||
-          (entitlements?.isPremium ?? false);
+      isPremium = access.isPremium;
     });
   }
 
@@ -2688,14 +2673,14 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                         subtitle: 'Hide profile completely',
                         value: p?.isHidden ?? false,
                         onChanged: (v) => _toggleFlag('is_hidden', v),
-                        locked: !isPremium,
+                        locked: !ref.watch(subscriptionAccessProvider).canUseIncognito,
                         onLockedTap: _openPremium,
                       ),
                       _ToggleTile(
                         label: 'Hide Age',
                         value: p?.hideAge ?? false,
                         onChanged: (v) => _toggleFlag('hide_age', v),
-                        locked: !isPremium,
+                        locked: !ref.watch(subscriptionAccessProvider).canHideAge,
                         onLockedTap: _openPremium,
                       ),
                     ],
