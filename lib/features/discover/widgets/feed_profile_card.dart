@@ -1,4 +1,5 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -9,6 +10,7 @@ import '../../../core/utils/distance_display.dart';
 import '../../../core/utils/media_url.dart';
 import '../../../core/utils/presence_labels.dart';
 import '../../../data/models/user_models.dart';
+import 'discovery_page_physics.dart';
 import '../../../shared/widgets/media_user_id_watermark.dart';
 import '../../../shared/widgets/feed_vignette.dart';
 import '../../../shared/widgets/spyce_widgets.dart';
@@ -97,6 +99,11 @@ class _FeedProfileCardState extends ConsumerState<FeedProfileCard> {
                 Expanded(
                   child: PageView.builder(
                     controller: _pageCtrl,
+                    physics: const DiscoveryPageScrollPhysics(
+                      stiffness: 360,
+                      dampingRatio: 1,
+                    ),
+                    dragStartBehavior: DragStartBehavior.down,
                     itemCount: pages.length,
                     onPageChanged: (i) => setState(() => _page = i),
                     itemBuilder: (context, index) {

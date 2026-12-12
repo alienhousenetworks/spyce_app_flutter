@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -20,6 +21,7 @@ import '../auth/auth_controller.dart';
 import '../chat/chat_page.dart';
 import '../premium/subscription_paywall.dart';
 import 'widgets/feed_profile_card.dart';
+import 'widgets/discovery_page_physics.dart';
 
 class DiscoverPage extends ConsumerStatefulWidget {
   const DiscoverPage({super.key});
@@ -1548,6 +1550,10 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                         PageView.builder(
                           controller: _pageCtrl,
                           scrollDirection: Axis.vertical,
+                          // Let a deliberate short swipe move on to the next
+                          // profile instead of needing to cross half the screen.
+                          physics: const _DiscoveryPageScrollPhysics(),
+                          dragStartBehavior: DragStartBehavior.down,
                           itemCount: _pageCount,
                           onPageChanged: (i) {
                             final profIdx = _profileIndexForPage(i);
@@ -1610,6 +1616,57 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
             child: Center(child: MatchToast(message: toast!)),
           ),
       ],
+    );
+  }
+}
+
+/// Makes a short vertical flick enough to settle on the next discovery card.
+class _DiscoveryPageScrollPhysics extends DiscoveryPageScrollPhysics {
+  const _DiscoveryPageScrollPhysics({super.parent});
+
+  @override
+  _DiscoveryPageScrollPhysics applyTo(ScrollPhysics? ancestor) {
+    return _DiscoveryPageScrollPhysics(parent: buildParent(ancestor));
+  }
+
+  @override
+  Simulation? createBallisticSimulation(
+    ScrollMetrics position,
+    double velocity,
+  ) {
+    if ((velocity <= 0.0 && position.pixels <= position.minScrollExtent) ||
+        (velocity >= 0.0 && position.pixels >= position.maxScrollExtent)) {
+      return super.createBallisticSimulation(position, velocity);
+    }
+
+    final tolerance = toleranceFor(position);
+    final page = position is PageMetrics
+        ? position.page ?? position.pixels / position.viewportDimension
+        : position.pixels / position.viewportDimension;
+    final fractionalPage = page - page.floorToDouble();
+    final double targetPage;
+    if (velocity < -(tolerance.velocity * 0.5)) {
+      targetPage = page.floorToDouble();
+    } else if (velocity > tolerance.velocity * 0.5) {
+      targetPage = page.ceilToDouble();
+    } else if (fractionalPage <= 0.12) {
+      targetPage = page.ceilToDouble();
+    } else if (fractionalPage >= 0.88) {
+      targetPage = page.floorToDouble();
+    } else if (fractionalPage >= 0.5) {
+      targetPage = page.ceilToDouble();
+    } else {
+      targetPage = page.floorToDouble();
+    }
+
+    final target = targetPage * position.viewportDimension;
+    if (target == position.pixels) return null;
+    return ScrollSpringSimulation(
+      spring,
+      position.pixels,
+      target,
+      velocity,
+      tolerance: tolerance,
     );
   }
 }
