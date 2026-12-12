@@ -2179,6 +2179,10 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
             expandedHeight: 240,
             pinned: true,
             backgroundColor: SpyceColors.dark950,
+            elevation: 0,
+            scrolledUnderElevation: 0,
+            shadowColor: Colors.transparent,
+            surfaceTintColor: Colors.transparent,
             flexibleSpace: FlexibleSpaceBar(
               background: Stack(
                 fit: StackFit.expand,
