@@ -355,10 +355,11 @@ class ApiClient {
   Future<T> patch<T>(
     String path, {
     Object? data,
+    Options? options,
     T Function(dynamic data)? parser,
   }) async {
     try {
-      final res = await _dio.patch(path, data: data);
+      final res = await _dio.patch(path, data: data, options: options);
       return parser != null ? parser(res.data) : res.data as T;
     } on DioException catch (e) {
       throw _mapError(e);

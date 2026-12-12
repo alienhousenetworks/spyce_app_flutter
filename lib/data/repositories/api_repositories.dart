@@ -564,7 +564,18 @@ class ProfileRepository {
   }
 
   Future<UserProfile> updateMyProfile(Map<String, dynamic> fields) async {
-    final data = await _api.patch<dynamic>('/profile/me/', data: fields);
+    final data = await _api.patch<dynamic>(
+      '/profile/me/',
+      data: fields,
+      options: Options(
+        connectTimeout: const Duration(seconds: 20),
+        sendTimeout: const Duration(seconds: 30),
+        receiveTimeout: const Duration(seconds: 30),
+        // Profile updates replace field values, so retrying after a transient
+        // network failure is safe and helps slower/older devices sync reliably.
+        extra: const {'idempotent': true},
+      ),
+    );
     return UserProfile.fromJson(_asMap(data));
   }
 
