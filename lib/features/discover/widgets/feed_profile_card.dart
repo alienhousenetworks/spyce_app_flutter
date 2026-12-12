@@ -419,7 +419,10 @@ class _HeroPage extends StatelessWidget {
                         ],
                         if (hasBio) ...[
                           const SizedBox(height: 10),
-                          _HeroBioBlock(bio: p.bio!.trim()),
+                          _HeroBioBlock(
+                            key: ValueKey('hero-bio-${p.id}'),
+                            bio: p.bio!.trim(),
+                          ),
                         ],
                       ],
                     ),
@@ -459,7 +462,7 @@ class _HeroPage extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (liked) ...[
-                const _AlreadyLikedPill(),
+                const IgnorePointer(child: _AlreadyLikedPill()),
                 const SizedBox(height: 8),
               ],
               Row(
@@ -515,7 +518,7 @@ class _AlreadyLikedPill extends StatelessWidget {
 /// Expandable bio that never blows past the hero layout.
 /// Short bios stay compact; long ones clamp then expand in-place.
 class _HeroBioBlock extends StatefulWidget {
-  const _HeroBioBlock({required this.bio});
+  const _HeroBioBlock({super.key, required this.bio});
 
   final String bio;
 
@@ -525,74 +528,100 @@ class _HeroBioBlock extends StatefulWidget {
 
 class _HeroBioBlockState extends State<_HeroBioBlock> {
   static const int _collapsedLines = 3;
-  bool _expanded = false;
+  static const double _maxExpandedHeight = 220;
+  bool _bioExpanded = false;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            Colors.black.withValues(alpha: 0.48),
-            Colors.black.withValues(alpha: 0.34),
-          ],
-        ),
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(
-          color: Colors.white.withValues(alpha: 0.22),
-          width: 1.0,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.28),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          AnimatedSize(
-            duration: const Duration(milliseconds: 220),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final bioStyle = GoogleFonts.dmSans(
+          color: SpyceColors.white.withValues(alpha: 0.92),
+          fontSize: 14,
+          height: 1.35,
+          fontStyle: FontStyle.italic,
+        );
+        final textPainter = TextPainter(
+          text: TextSpan(text: widget.bio, style: bioStyle),
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+          maxLines: _collapsedLines,
+          ellipsis: '\u2026',
+        )..layout(maxWidth: constraints.maxWidth - 36);
+        final overflows = textPainter.didExceedMaxLines;
+
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => setState(() => _bioExpanded = !_bioExpanded),
+          child: AnimatedSize(
+            duration: const Duration(milliseconds: 200),
             curve: Curves.easeInOut,
             alignment: Alignment.topCenter,
-            child: Text(
-              widget.bio,
-              textAlign: TextAlign.center,
-              maxLines: _expanded ? 12 : _collapsedLines,
-              overflow: TextOverflow.ellipsis,
-              style: GoogleFonts.dmSans(
-                color: SpyceColors.white.withValues(alpha: 0.92),
-                fontSize: 14,
-                height: 1.35,
-                fontStyle: FontStyle.italic,
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Colors.black.withValues(alpha: 0.48),
+                    Colors.black.withValues(alpha: 0.34),
+                  ],
+                ),
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.22),
+                  width: 1.0,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.28),
+                    blurRadius: 16,
+                    offset: const Offset(0, 6),
+                  ),
+                ],
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      maxHeight: _maxExpandedHeight,
+                    ),
+                    child: SingleChildScrollView(
+                      physics: _bioExpanded
+                          ? const BouncingScrollPhysics()
+                          : const NeverScrollableScrollPhysics(),
+                      child: Text(
+                        widget.bio,
+                        textAlign: TextAlign.center,
+                        maxLines: _bioExpanded ? null : _collapsedLines,
+                        overflow: _bioExpanded
+                            ? TextOverflow.visible
+                            : TextOverflow.ellipsis,
+                        style: bioStyle,
+                      ),
+                    ),
+                  ),
+                  if (overflows) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      _bioExpanded ? 'Show less' : 'Show more',
+                      style: GoogleFonts.dmSans(
+                        color: SpyceColors.feedFlameSoft,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.2,
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
           ),
-          // Show more only when bio is long enough to likely truncate
-          if (widget.bio.length > 90) ...[
-            const SizedBox(height: 6),
-            GestureDetector(
-              onTap: () => setState(() => _expanded = !_expanded),
-              behavior: HitTestBehavior.opaque,
-              child: Text(
-                _expanded ? 'Show less' : 'Show more',
-                style: GoogleFonts.dmSans(
-                  color: SpyceColors.feedFlameSoft,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0.2,
-                ),
-              ),
-            ),
-          ],
-        ],
-      ),
+        );
+      },
     );
   }
 }
