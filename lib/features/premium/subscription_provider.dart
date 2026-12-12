@@ -19,8 +19,11 @@ class SubscriptionAccessState {
       (status?.isPremium ?? false) ||
       (entitlements?.isPremium ?? false);
 
-  bool get canUseIncognito => entitlements?.canUseIncognito ?? isPremium;
-  bool get canHideAge => entitlements?.canHideAge ?? isPremium;
+  // These settings are premium-wide benefits. The backend may still return
+  // older or plan-specific feature flags, so use the resolved premium status
+  // to keep active subscribers from seeing the controls as locked.
+  bool get canUseIncognito => isPremium;
+  bool get canHideAge => isPremium;
   bool get canSeeWhoLiked => entitlements?.canSeeWhoLiked ?? isPremium;
 
   SubscriptionAccessState copyWith({
