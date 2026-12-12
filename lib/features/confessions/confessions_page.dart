@@ -45,6 +45,7 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
   Timer? _expiryTimer;
   Set<String> _deletedIds = {};
   final Set<String> _reportingIds = {};
+  final Set<String> _relatingIds = {};
 
   /// Confession ids the user liked (id -> time liked), kept on the phone.
   final Map<String, int> _relatedAtMs = {};
@@ -221,36 +222,52 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
     return [for (final k in keys) byRoot[k]!];
   }
 
-  Future<void> _relate(ConfessionPost p) async {
-    // Already liked: do nothing, so a second tap can't undo it on the server
-    if (p.isAuthor || p.hasRelated || _relatedAtMs.containsKey(p.id)) return;
+  Future<void> _toggleRelated(ConfessionPost p) async {
+    if (p.isAuthor || !_relatingIds.add(p.id)) return;
+    final wasRelated = p.hasRelated || _relatedAtMs.containsKey(p.id);
     try {
-      final res = await ref.read(socialRepositoryProvider).relate(p.id);
+      final repository = ref.read(socialRepositoryProvider);
+      final res = wasRelated
+          ? await repository.unrelate(p.id)
+          : await repository.relate(p.id);
       debugPrint('[ConfessionRelate] id=${p.id} response=$res');
+      if (!mounted) return;
+
+      final serverCount = (res['count'] as num?)?.toInt();
+      if (wasRelated) {
+        _relatedAtMs.remove(p.id);
+      } else {
+        _relatedAtMs[p.id] = DateTime.now().millisecondsSinceEpoch;
+      }
+      unawaited(_persistRelated());
+      setState(() {
+        feed = feed
+            .map(
+              (e) => e.id == p.id
+                  ? e.copyWith(
+                      hasRelated: !wasRelated,
+                      relateCount:
+                          serverCount ??
+                          (wasRelated
+                              ? (e.relateCount > 0 ? e.relateCount - 1 : 0)
+                              : e.relateCount + 1),
+                    )
+                  : e,
+            )
+            .toList();
+      });
     } catch (e) {
       debugPrint('[ConfessionRelate] failed id=${p.id}: $e');
       if (!mounted) return;
-      final msg = e is ApiException ? e.message : 'Could not like. Try again.';
+      final msg = e is ApiException
+          ? e.message
+          : wasRelated
+          ? 'Could not unlike. Try again.'
+          : 'Could not like. Try again.';
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
-      return;
+    } finally {
+      _relatingIds.remove(p.id);
     }
-    if (!mounted) return;
-    _relatedAtMs[p.id] = DateTime.now().millisecondsSinceEpoch;
-    unawaited(_persistRelated());
-    setState(() {
-      feed = feed
-          .map(
-            (e) => e.id == p.id
-                ? e.copyWith(
-                    hasRelated: true,
-                    relateCount: e.hasRelated
-                        ? e.relateCount
-                        : e.relateCount + 1,
-                  )
-                : e,
-          )
-          .toList();
-    });
   }
 
   Future<void> _repost(ConfessionPost p) async {
@@ -901,7 +918,7 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
                             : _FeedList(
                                 posts: feed,
                                 reportingIds: _reportingIds,
-                                onRelate: _relate,
+                                onRelate: _toggleRelated,
                                 onRepost: _repost,
                                 onNote: _sendNote,
                                 onReport: _reportConfession,

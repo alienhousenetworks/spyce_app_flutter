@@ -974,6 +974,11 @@ class SocialRepository {
     return _asMap(data);
   }
 
+  Future<Map<String, dynamic>> unrelate(String id) async {
+    final data = await _api.post<dynamic>('/social/$id/unrelate/');
+    return _asMap(data);
+  }
+
   Future<Map<String, dynamic>> chatRequest(String id, String message) async {
     final data = await _api.post<dynamic>(
       '/social/$id/chat-request/',
