@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:in_app_purchase/in_app_purchase.dart';
 import '../../data/repositories/api_repositories.dart';
 import '../network/api_client.dart';
+import '../network/api_exception.dart';
 
 final iapServiceProvider = Provider<IAPService>((ref) {
   final apiClient = ref.watch(apiClientProvider);
@@ -102,15 +103,21 @@ class IAPService {
 
       if (purchase.status == PurchaseStatus.purchased ||
           purchase.status == PurchaseStatus.restored) {
-        // Verify with backend
-        final bool valid = await _verifyWithBackend(purchase);
-        if (valid) {
-          if (purchase.pendingCompletePurchase) {
-            await _iap.completePurchase(purchase);
-          }
+        // Complete only when the backend credited it (or already had). On any
+        // other failure leave it pending: the store re-delivers it on next
+        // launch so it can be retried, and Google refunds it automatically if
+        // it is never acknowledged, so a wrongly rejected purchase is never
+        // charged without being credited.
+        final bool shouldComplete = await _verifyWithBackend(purchase);
+        if (shouldComplete && purchase.pendingCompletePurchase) {
+          await _iap.completePurchase(purchase);
         }
-      } else if (purchase.status == PurchaseStatus.error) {
-        debugPrint('[IAP] Purchase error: ${purchase.error}');
+      } else if (purchase.status == PurchaseStatus.error ||
+          purchase.status == PurchaseStatus.canceled) {
+        debugPrint('[IAP] Purchase ${purchase.status}: ${purchase.error}');
+        if (purchase.pendingCompletePurchase) {
+          await _iap.completePurchase(purchase);
+        }
       }
     }
   }
@@ -125,16 +132,32 @@ class IAPService {
         'store': platform,
         'receipt': receiptData,
         'product_id': purchase.productID,
-        if (Platform.isAndroid) 'package_name': 'com.spyce.dating',
+        if (Platform.isAndroid) 'package_name': 'com.spycenow.spyce',
       };
 
       // Determine endpoint based on product prefix or default
-      final endpoint = purchase.productID.contains('pass') || purchase.productID.contains('pkg')
+      final isPackage = purchase.productID.contains('pass') ||
+          purchase.productID.contains('pkg');
+      final endpoint = isPackage
           ? '/call-time/verify-package-purchase/'
           : '/subscription/verify-purchase/';
 
+      // Apple receipts list every purchase on the account; tell the server
+      // which transaction this is so it verifies exactly this one.
+      final txId = purchase.purchaseID;
+      if (isPackage && Platform.isIOS && txId != null && txId.isNotEmpty) {
+        payload['transaction_id'] = txId;
+      }
+
       final response = await _apiClient.post<dynamic>(endpoint, data: payload);
       return response != null;
+    } on ApiException catch (e) {
+      // 409 = this transaction was already verified and credited earlier
+      // (e.g. the app died before completing it). Finish it now, otherwise
+      // Google refunds a purchase the user already received.
+      if (e.statusCode == 409) return true;
+      debugPrint('[IAP] Backend verification failed (${e.statusCode}): ${e.message}');
+      return false;
     } catch (e) {
       debugPrint('[IAP] Backend verification failed: $e');
       return false;

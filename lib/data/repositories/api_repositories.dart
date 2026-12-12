@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/config/env.dart';
 import '../../core/network/api_client.dart';
+import '../../core/storage/chat_local_store.dart';
 import '../../core/storage/token_storage.dart';
 import '../models/user_models.dart';
 
@@ -298,16 +299,20 @@ class AuthRepository {
     return _asMap(data);
   }
 
-  Future<void> logout() async {
+  Future<void> logout({String? fcmToken}) async {
     final refresh = await _storage.getRefreshToken();
     try {
       if (refresh != null) {
-        await _api.post('/auth/logout/', data: {'refresh': refresh});
+        await _api.post('/auth/logout/', data: {
+          'refresh': refresh,
+          if (fcmToken != null && fcmToken.isNotEmpty) 'fcm_token': fcmToken,
+        });
       }
     } catch (_) {
       /* still clear local */
     }
     await _storage.clearTokens();
+    await ChatLocalStore.instance.clearAll();
   }
 
   /// Emails a 6-digit confirmation code for account deletion.
@@ -322,6 +327,7 @@ class AuthRepository {
       '/users/delete-account/?code=${Uri.encodeQueryComponent(code.trim())}',
     );
     await _storage.clearTokens();
+    await ChatLocalStore.instance.clearAll();
     return {'status': 'deleted'};
   }
 

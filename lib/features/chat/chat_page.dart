@@ -1524,11 +1524,19 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
     });
   }
 
+  bool _wsConnecting = false;
+  int _wsReconnectAttempt = 0;
+
   Future<void> _connectChatWs() async {
-    if (_disposed || _ws != null) return;
+    if (_disposed || _ws != null || _wsConnecting) return;
+    _wsConnecting = true;
     try {
       final ticket = await ref.read(authRepositoryProvider).getWsTicket();
-      if (_disposed || ticket == null || ticket.isEmpty) return;
+      if (_disposed) return;
+      if (ticket == null || ticket.isEmpty) {
+        _scheduleWsReconnect();
+        return;
+      }
       final url = Env.chatWs(widget.conversationId, ticket);
       final channel = WebSocketChannel.connect(Uri.parse(url));
       _ws = channel;
@@ -1537,6 +1545,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
         channel.sink.close();
         return;
       }
+      _wsReconnectAttempt = 0;
       await _wsSub?.cancel();
       _wsSub = channel.stream.listen(
         _onWsFrame,
@@ -1551,17 +1560,27 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
       });
     } catch (_) {
       _scheduleWsReconnect();
+    } finally {
+      _wsConnecting = false;
     }
   }
 
   void _scheduleWsReconnect() {
-    _ws = null;
+    final oldSub = _wsSub;
+    final oldWs = _ws;
     _wsSub = null;
+    _ws = null;
+    unawaited(oldSub?.cancel());
+    try {
+      oldWs?.sink.close();
+    } catch (_) {}
     _wsHeartbeat?.cancel();
     _wsHeartbeat = null;
     if (_disposed) return;
     _wsReconnect?.cancel();
-    _wsReconnect = Timer(const Duration(seconds: 2), () {
+    final delaySec = (2 << _wsReconnectAttempt).clamp(2, 30);
+    if (_wsReconnectAttempt < 4) _wsReconnectAttempt += 1;
+    _wsReconnect = Timer(Duration(seconds: delaySec), () {
       if (!_disposed && _ws == null) {
         unawaited(_connectChatWs());
       }

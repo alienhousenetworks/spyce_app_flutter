@@ -26,6 +26,22 @@ class ChatLocalStore {
 
   Future<SharedPreferences> get _prefs => SharedPreferences.getInstance();
 
+  /// Purge all locally cached chat messages and confession metadata on logout/delete.
+  Future<void> clearAll() async {
+    try {
+      final p = await _prefs;
+      final keys = p.getKeys().where((k) =>
+          k.startsWith(_prefix) ||
+          k == _vanishKey ||
+          k == _confessionNotesKey ||
+          k == _deletedConfessionsKey ||
+          k == _lastOpenedKey);
+      for (final k in keys) {
+        await p.remove(k);
+      }
+    } catch (_) {}
+  }
+
   String _key(String conversationId) => '$_prefix$conversationId';
 
   /// Locally recorded deleted confession IDs (shared with ConfessionsPage so

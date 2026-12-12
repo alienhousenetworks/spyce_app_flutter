@@ -40,12 +40,17 @@ class ApiClient {
     if (!kIsWeb) {
       _dio.httpClientAdapter = IOHttpClientAdapter(
         createHttpClient: () {
-          final client = HttpClient();
+          final enablePinning =
+              Env.enableSslPinning && Env.sslFingerprints.isNotEmpty;
+          // Use empty trust roots when pinning so every handshake hits badCertificateCallback.
+          final client = enablePinning
+              ? HttpClient(context: SecurityContext(withTrustedRoots: false))
+              : HttpClient();
           client.connectionTimeout = const Duration(seconds: 10);
           // Short idle timeout so Android does not reuse a half-dead socket
           // (errno 103 Software caused connection abort).
           client.idleTimeout = const Duration(seconds: 8);
-          if (Env.enableSslPinning && Env.sslFingerprints.isNotEmpty) {
+          if (enablePinning) {
             client.badCertificateCallback =
                 (X509Certificate cert, String host, int port) {
               final certDer = cert.der;
@@ -73,11 +78,17 @@ class ApiClient {
           handler.next(options);
         },
         onError: (error, handler) async {
+          final method = error.requestOptions.method.toUpperCase();
+          final canRetryMethod = method == 'GET' ||
+              method == 'HEAD' ||
+              method == 'OPTIONS' ||
+              error.requestOptions.extra['idempotent'] == true;
           final isTimeout = error.type == DioExceptionType.connectionTimeout ||
               error.type == DioExceptionType.sendTimeout ||
               error.type == DioExceptionType.receiveTimeout;
           final maxRetries = isTimeout ? 1 : 2;
-          if (_isTransient(error) &&
+          if (canRetryMethod &&
+              _isTransient(error) &&
               (error.requestOptions.extra['netRetries'] as int? ?? 0) <
                   maxRetries) {
             final opts = error.requestOptions;
