@@ -417,28 +417,18 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
     int maxLines = 1,
     int? maxLength,
   }) async {
-    final ctrl = TextEditingController(text: initial ?? '');
+    final isBio = field == 'bio';
     final saved = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(title),
-        content: TextField(
-          controller: ctrl,
-          maxLines: maxLines,
-          maxLength: maxLength,
-          autofocus: true,
-          decoration: InputDecoration(hintText: title),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
-            child: const Text('Save'),
-          ),
-        ],
+      builder: (_) => _EditTextDialog(
+        title: title,
+        initial: initial,
+        maxLines: maxLines,
+        maxLength: maxLength,
+        requireBioMinimum: isBio,
+        hintText: isBio
+            ? 'A little about you (at least 20 characters)'
+            : title,
       ),
     );
     if (saved != null) await _patch({field: saved});
@@ -2846,6 +2836,95 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                 ],
               ),
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _EditTextDialog extends StatefulWidget {
+  const _EditTextDialog({
+    required this.title,
+    required this.initial,
+    required this.maxLines,
+    required this.maxLength,
+    required this.requireBioMinimum,
+    required this.hintText,
+  });
+
+  final String title;
+  final String? initial;
+  final int maxLines;
+  final int? maxLength;
+  final bool requireBioMinimum;
+  final String hintText;
+
+  @override
+  State<_EditTextDialog> createState() => _EditTextDialogState();
+}
+
+class _EditTextDialogState extends State<_EditTextDialog> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initial ?? '');
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bioLength = _controller.text.trim().length;
+    final canLeave = !widget.requireBioMinimum || bioLength >= 20;
+    final remaining = 20 - bioLength;
+
+    return PopScope(
+      canPop: canLeave,
+      child: AlertDialog(
+        title: Text(widget.title),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              controller: _controller,
+              maxLines: widget.maxLines,
+              maxLength: widget.maxLength,
+              autofocus: true,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(hintText: widget.hintText),
+            ),
+            if (widget.requireBioMinimum) ...[
+              const SizedBox(height: 8),
+              Text(
+                canLeave
+                    ? 'Looks good — your bio meets the 20-character minimum.'
+                    : '$remaining more ${remaining == 1 ? 'character' : 'characters'} needed before you can continue.',
+                style: TextStyle(
+                  color: canLeave ? SpyceColors.feedFlameSoft : Colors.white70,
+                  fontSize: 13,
+                ),
+              ),
+            ],
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: canLeave ? () => Navigator.pop(context) : null,
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: canLeave
+                ? () => Navigator.pop(context, _controller.text.trim())
+                : null,
+            child: const Text('Save'),
           ),
         ],
       ),
