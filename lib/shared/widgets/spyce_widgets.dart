@@ -14,8 +14,7 @@ class SpyceLogo extends StatelessWidget {
   final double size;
   final bool showTagline;
 
-  static const assetPath = 'assets/images/spyce_logo.jpg';
-
+  static const assetPath = 'assets/images/spyce_logo.png';
   @override
   Widget build(BuildContext context) {
     // Clean "SPYCE" wordmark (ember Y) — wide asset.
