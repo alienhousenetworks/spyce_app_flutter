@@ -361,12 +361,21 @@ class ChatLocalStore {
     return load(conversationId, myId: myId);
   }
 
+  /// Returns true for the legacy backend system placeholder inserted when a
+  /// confession chat request is accepted.
+  static bool isConfessionAcceptedPlaceholder(String? text) {
+    if (text == null) return false;
+    final lower = text.trim().toLowerCase();
+    return lower.startsWith('your confession chat request was accepted');
+  }
+
   /// Remember which confession a note replied to so the Instagram-style banner
   /// appears in chat immediately even if the server message payload omits it.
   Future<void> saveConfessionNoteContext({
     String? conversationId,
     required String noteText,
     required ConfessionReplyContext context,
+    bool? fromMe,
   }) async {
     final normalized = noteText.trim();
     if (normalized.isEmpty) return;
@@ -393,14 +402,30 @@ class ChatLocalStore {
       if (conversationId != null && conversationId.isNotEmpty)
         'conversation_id': conversationId,
       'note_text': normalized,
+      if (fromMe != null) 'from_me': fromMe,
       'saved_at_ms': nowMs,
       'context': effectiveContext.toJson(),
     });
     await p.setString(_confessionNotesKey, jsonEncode(list));
   }
 
+  /// Returns the remembered note text for [conversationId] if one was saved
+  /// locally (used to replace the accepted-request placeholder in Chats list).
+  Future<String?> getNotePreviewForConversation(String conversationId) async {
+    final p = await _prefs;
+    final list = _readNoteContextList(p);
+    for (final entry in list.reversed) {
+      final conv = entry['conversation_id']?.toString() ?? '';
+      final note = entry['note_text']?.toString().trim() ?? '';
+      if (conv == conversationId && note.isNotEmpty) return note;
+    }
+    return null;
+  }
+
   /// Attach any locally remembered [ConfessionReplyContext] onto matching
   /// messages that didn't already carry confession metadata from the server,
+  /// replace (or suppress) the legacy "Your confession chat request was
+  /// accepted!" placeholder with the actual note + confession banner,
   /// and collapse any reply referencing a locally deleted confession.
   Future<List<ChatMessage>> attachConfessionContexts(
     String conversationId,
@@ -410,11 +435,69 @@ class ChatLocalStore {
     final p = await _prefs;
     final list = _readNoteContextList(p);
     final deletedIds = await getDeletedConfessionIds();
-    if (list.isEmpty && deletedIds.isEmpty) return messages;
+
+    final hasRealConfessionMsg = messages.any(
+      (m) =>
+          !isConfessionAcceptedPlaceholder(m.text) && m.confessionReply != null,
+    );
 
     var changed = false;
     final out = <ChatMessage>[];
     for (final m in messages) {
+      if (isConfessionAcceptedPlaceholder(m.text)) {
+        // If the real note + confession banner is already present in this
+        // thread, simply hide the system placeholder.
+        if (hasRealConfessionMsg) continue;
+
+        Map<String, dynamic>? matched;
+        for (final entry in list.reversed) {
+          final conv = entry['conversation_id']?.toString() ?? '';
+          if (conv.isNotEmpty && conv == conversationId) {
+            matched = entry;
+            break;
+          }
+        }
+        if (matched == null) {
+          for (final entry in list.reversed) {
+            final conv = entry['conversation_id']?.toString() ?? '';
+            if (conv.isEmpty) {
+              matched = entry;
+              entry['conversation_id'] = conversationId;
+              changed = true;
+              break;
+            }
+          }
+        }
+        if (matched != null && matched['context'] is Map) {
+          final noteText = (matched['note_text']?.toString() ?? '').trim();
+          var ctx = ConfessionReplyContext.tryFromJson({
+            'confession_reply': matched['context'],
+          });
+          if (noteText.isNotEmpty && ctx != null) {
+            if (!ctx.isDeleted &&
+                ctx.confessionId.isNotEmpty &&
+                deletedIds.contains(ctx.confessionId)) {
+              ctx = ctx.markDeleted();
+              matched['context'] = ctx.toJson();
+              changed = true;
+            }
+            final fromMe = matched['from_me'] is bool
+                ? matched['from_me'] as bool
+                : null;
+            out.add(
+              m.copyWith(
+                text: noteText,
+                isMe: fromMe ?? m.isMe,
+                confessionReply: ctx,
+              ),
+            );
+            continue;
+          }
+        }
+        // No note context available — still hide the generic placeholder text.
+        continue;
+      }
+
       final existingReply = m.confessionReply;
       if (existingReply != null) {
         if (!existingReply.isDeleted &&

@@ -602,6 +602,7 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
       await ChatLocalStore.instance.saveConfessionNoteContext(
         conversationId: convId,
         noteText: noteText,
+        fromMe: true,
         context: ConfessionReplyContext(
           confessionId: p.id,
           confessionText: p.displayText,

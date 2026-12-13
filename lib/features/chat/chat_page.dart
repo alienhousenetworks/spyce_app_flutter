@@ -142,6 +142,23 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
     }).toList();
   }
 
+  Future<List<ConversationItem>> _replaceConfessionPlaceholderPreviews(
+    List<ConversationItem> list,
+  ) async {
+    final out = <ConversationItem>[];
+    for (final c in list) {
+      if (ChatLocalStore.isConfessionAcceptedPlaceholder(c.lastMessage)) {
+        final note = await ChatLocalStore.instance.getNotePreviewForConversation(
+          c.id,
+        );
+        out.add(c.copyWith(lastMessage: note ?? ''));
+      } else {
+        out.add(c);
+      }
+    }
+    return out;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -238,6 +255,7 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
 
       // Enrich missing avatars from public profile (uploaded OR admin pool)
       convos = await _enrichConversationAvatars(convos, profile);
+      convos = await _replaceConfessionPlaceholderPreviews(convos);
       convos = _applyLocalPreview(convos);
       final myId = ref.read(authControllerProvider).user?.id;
       convos = await _hydrateUnreadCounts(convos, chat, myId);
@@ -1603,6 +1621,25 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
       final myId = ref.read(authControllerProvider).user?.id;
       final incoming = ChatMessage.fromJson(data, myId: myId);
       if (incoming.id.isEmpty) return;
+
+      if (ChatLocalStore.isConfessionAcceptedPlaceholder(incoming.text)) {
+        unawaited(() async {
+          final resolved = await ChatLocalStore.instance
+              .attachConfessionContexts(widget.conversationId, [incoming]);
+          if (!mounted || resolved.isEmpty) return;
+          final msg = resolved.first;
+          final hadSameId = messages.any((m) => m.id == msg.id);
+          setState(() {
+            messages = upsertIncomingWsMessage(messages, msg);
+          });
+          unawaited(
+            ChatLocalStore.instance.save(widget.conversationId, messages),
+          );
+          _markThreadOpened(messages);
+          if (!hadSameId) _jumpBottom();
+        }());
+        return;
+      }
 
       final hadSameId = messages.any((m) => m.id == incoming.id);
       setState(() {

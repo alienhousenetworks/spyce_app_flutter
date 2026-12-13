@@ -69,6 +69,7 @@ class _ConfessionNotesInboxPageState
       await ChatLocalStore.instance.saveConfessionNoteContext(
         conversationId: convId,
         noteText: r.message,
+        fromMe: false,
         context: ConfessionReplyContext(
           confessionId: r.confessionId,
           confessionText: r.confessionText,
