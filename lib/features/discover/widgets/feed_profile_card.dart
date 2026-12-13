@@ -244,7 +244,7 @@ class _PageDots extends StatelessWidget {
 
 // ── Page 1: Hero ─────────────────────────────────────────────
 
-class _HeroPage extends StatelessWidget {
+class _HeroPage extends StatefulWidget {
   const _HeroPage({
     required this.profile,
     required this.liked,
@@ -262,11 +262,58 @@ class _HeroPage extends StatelessWidget {
   final String? viewerUsername;
 
   @override
+  State<_HeroPage> createState() => _HeroPageState();
+}
+
+class _HeroPageState extends State<_HeroPage> {
+  final ScrollController _scrollCtrl = ScrollController();
+
+  @override
+  void didUpdateWidget(covariant _HeroPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.profile.id != widget.profile.id && _scrollCtrl.hasClients) {
+      _scrollCtrl.jumpTo(0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _scrollCtrl.dispose();
+    super.dispose();
+  }
+
+  void _onCenterVerticalDragUpdate(DragUpdateDetails details) {
+    if (!_scrollCtrl.hasClients) return;
+    final maxExtent = _scrollCtrl.position.maxScrollExtent;
+    if (maxExtent <= 0) return;
+    final next = (_scrollCtrl.offset - details.delta.dy).clamp(0.0, maxExtent);
+    _scrollCtrl.jumpTo(next);
+  }
+
+  void _onCenterVerticalDragEnd(DragEndDetails details) {
+    if (!_scrollCtrl.hasClients) return;
+    final maxExtent = _scrollCtrl.position.maxScrollExtent;
+    if (maxExtent <= 0) return;
+    final v = details.primaryVelocity ?? 0;
+    if (v.abs() < 120) return;
+    final target = (_scrollCtrl.offset - v * 0.18).clamp(0.0, maxExtent);
+    if ((target - _scrollCtrl.offset).abs() < 1) return;
+    _scrollCtrl.animateTo(
+      target,
+      duration: const Duration(milliseconds: 260),
+      curve: Curves.decelerate,
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final p = profile;
+    final p = widget.profile;
     final hero = resolveMediaUrl(p.heroImageUrl);
     final size = MediaQuery.sizeOf(context);
     final hasBio = p.bio != null && p.bio!.trim().isNotEmpty;
+    // Left & right side lanes (~19% each) pass vertical swipes to the outer
+    // PageView (next/previous profile); the centre scrolls this card up/down.
+    final sideSwipeWidth = (size.width * 0.19).clamp(60.0, 88.0);
     // Adaptive photo: shrink slightly when bio is present so name/details/bio
     // sit higher and the like CTA never collides with the card bottom / bg.
     final photoW = size.width * 0.59;
@@ -274,16 +321,21 @@ class _HeroPage extends StatelessWidget {
 
     return Stack(
       children: [
-        // Scrollable identity block — photo, name, meta, bio.
-        // Short bios sit cleanly above the pinned button with no overlap;
-        // long bios that reach down smoothly flow beneath the elevated medallion.
+        // Inner scroll is driven exclusively by the centre drag zone below so
+        // left & right side lanes always swipe vertically to the next profile.
         Positioned.fill(
           child: LayoutBuilder(
             builder: (context, constraints) {
               return SingleChildScrollView(
-                physics: const ClampingScrollPhysics(),
+                controller: _scrollCtrl,
+                physics: const NeverScrollableScrollPhysics(),
                 primary: false,
-                padding: const EdgeInsets.fromLTRB(20, 10, 20, 96),
+                padding: EdgeInsets.fromLTRB(
+                  20,
+                  10,
+                  20,
+                  widget.liked ? 132 : 104,
+                ),
                 child: ConstrainedBox(
                   constraints: BoxConstraints(
                     minHeight: (constraints.maxHeight - 106).clamp(
@@ -311,7 +363,7 @@ class _HeroPage extends StatelessWidget {
                             children: [
                               if (hero != null && hero.isNotEmpty)
                                 MediaUserIdWatermark(
-                                  username: viewerUsername,
+                                  username: widget.viewerUsername,
                                   child: CachedNetworkImage(
                                     imageUrl: hero,
                                     fit: BoxFit.cover,
@@ -431,6 +483,19 @@ class _HeroPage extends StatelessWidget {
               },
             ),
           ),
+        // Centre-only vertical scroll zone: moves card content up/down as
+        // needed while leaving left & right side lanes free to swipe profiles.
+        Positioned(
+          left: sideSwipeWidth,
+          right: sideSwipeWidth,
+          top: 0,
+          bottom: 96,
+          child: GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onVerticalDragUpdate: _onCenterVerticalDragUpdate,
+            onVerticalDragEnd: _onCenterVerticalDragEnd,
+          ),
+        ),
         // Subtle bottom vignette so long bios fade smoothly under the medallion.
         Positioned(
           left: 0,
@@ -461,7 +526,7 @@ class _HeroPage extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (liked) ...[
+              if (widget.liked) ...[
                 const IgnorePointer(child: _AlreadyLikedPill()),
                 const SizedBox(height: 8),
               ],
@@ -469,15 +534,15 @@ class _HeroPage extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   // Message (gender+sexuality DirectMessagePermission) — left of like
-                  if (p.canDirectMessage && onMessage != null) ...[
+                  if (p.canDirectMessage && widget.onMessage != null) ...[
                     _RoundAction(
                       icon: Icons.chat_bubble_outline_rounded,
                       filled: false,
-                      onTap: onMessage!,
+                      onTap: widget.onMessage!,
                     ),
                     const SizedBox(width: 20),
                   ],
-                  _LikeButton(liked: liked, onTap: onLike),
+                  _LikeButton(liked: widget.liked, onTap: widget.onLike),
                 ],
               ),
             ],
