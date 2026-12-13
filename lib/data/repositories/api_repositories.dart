@@ -464,7 +464,15 @@ class FeedRepository {
     }
 
     // Discover feed is FastAPI-only (GET /api/v2/feed).
-    debugPrint('FEED_QUERY $query');
+    final requestUrl = Uri.parse(Env.feedUrl).replace(
+      queryParameters: query.map(
+        (key, value) => MapEntry(
+          key,
+          value is List ? value.join(',') : value.toString(),
+        ),
+      ),
+    );
+    debugPrint('DISCOVER_REQUEST $requestUrl params=$query');
     final data = await _api.get<dynamic>(Env.feedUrl, query: query);
     return FeedResponse.fromJson(_asMap(data));
   }

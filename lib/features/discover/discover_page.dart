@@ -473,7 +473,10 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     bool append = false,
     bool refresh = false,
   }) async {
-    if (cursor == 0 && !append && !refresh) {
+    if (cursor == 0 &&
+        !append &&
+        !refresh &&
+        filters['currently_online'] != true) {
       final pre = ref.read(appPreloadProvider);
       if (pre?.feed != null) {
         ref.read(appPreloadProvider.notifier).state = null;
@@ -531,6 +534,16 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
       setState(() => _ingestFeed(res, append: append));
       if (_isProfileIncomplete) return;
 
+      // If pruning matched profiles left too few cards, prefetch immediately
+      // so the user doesn't hit a dead swipe at the end of a tiny batch.
+      if (hasMore &&
+          !loadingMore &&
+          nextCursor != null &&
+          profiles.length <= 3) {
+        unawaited(_load(nextCursor!, append: true));
+        return;
+      }
+
       // Empty under current filters → relax once and keep the feed going
       if (profiles.isEmpty && !_varietyMode && !_enteringVariety) {
         await _enterVarietyAndContinue(keepProfiles: false);
@@ -579,6 +592,13 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
         loadingMore = false;
         hasMore = false;
       });
+    } finally {
+      if (mounted && (loading || loadingMore)) {
+        setState(() {
+          loading = false;
+          loadingMore = false;
+        });
+      }
     }
   }
 
@@ -1547,60 +1567,80 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                     )
                   : Stack(
                       children: [
-                        PageView.builder(
-                          controller: _pageCtrl,
-                          scrollDirection: Axis.vertical,
-                          // Let a deliberate short swipe move on to the next
-                          // profile instead of needing to cross half the screen.
-                          physics: const _DiscoveryPageScrollPhysics(),
-                          dragStartBehavior: DragStartBehavior.down,
-                          itemCount: _pageCount,
-                          onPageChanged: (i) {
-                            final profIdx = _profileIndexForPage(i);
-                            final nearEnd =
-                                profIdx != null &&
-                                profIdx >= profiles.length - 3;
-                            if (hasMore &&
-                                !loadingMore &&
-                                nearEnd &&
-                                nextCursor != null) {
-                              _load(nextCursor!, append: true);
-                            } else if (!hasMore &&
-                                !_varietyMode &&
-                                !_enteringVariety &&
-                                profiles.isNotEmpty &&
-                                (profIdx == null
-                                    ? false
-                                    : profIdx >= profiles.length - 2)) {
-                              // Near the end of filtered results → relax & keep going
-                              _enterVarietyAndContinue(keepProfiles: true);
+                        NotificationListener<ScrollNotification>(
+                          onNotification: (n) {
+                            if (n.depth == 0 &&
+                                (n is ScrollStartNotification ||
+                                    n is OverscrollNotification)) {
+                              debugPrint(
+                                '[DiscoverSwipe] ${n.runtimeType} '
+                                'pixels=${n.metrics.pixels.toStringAsFixed(1)}/'
+                                '${n.metrics.maxScrollExtent.toStringAsFixed(1)} '
+                                'pages=$_pageCount',
+                              );
                             }
+                            return false;
                           },
-                          itemBuilder: (context, index) {
-                            if (_showEndLoader && index == _pageCount - 1) {
-                              return const _FeedEndLoadingPage();
-                            }
-                            final profIdx = _profileIndexForPage(index);
-                            if (profIdx == null) {
-                              // Compact two-line bridge — not a full empty screen
-                              return const _VarietyBridgePage();
-                            }
-                            if (profIdx < 0 || profIdx >= profiles.length) {
-                              return const SizedBox.shrink();
-                            }
-                            final p = profiles[profIdx];
-                            return Padding(
-                              padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
-                              child: FeedProfileCard(
-                                profile: p,
-                                liked: _isLiked(p),
-                                onLike: () => _like(p),
-                                onMessage: p.canDirectMessage
-                                    ? () => _message(p)
-                                    : null,
-                              ),
-                            );
-                          },
+                          child: PageView.builder(
+                            controller: _pageCtrl,
+                            scrollDirection: Axis.vertical,
+                            // Let a deliberate short swipe move on to the next
+                            // profile instead of needing to cross half the screen.
+                            physics: const _DiscoveryPageScrollPhysics(),
+                            dragStartBehavior: DragStartBehavior.down,
+                            itemCount: _pageCount,
+                            onPageChanged: (i) {
+                              final profIdx = _profileIndexForPage(i);
+                              debugPrint(
+                                '[DiscoverSwipe] onPageChanged index=$i '
+                                'profIdx=$profIdx/${profiles.length} '
+                                'hasMore=$hasMore loadingMore=$loadingMore',
+                              );
+                              final nearEnd =
+                                  profIdx != null &&
+                                  profIdx >= profiles.length - 4;
+                              if (hasMore &&
+                                  !loadingMore &&
+                                  nearEnd &&
+                                  nextCursor != null) {
+                                _load(nextCursor!, append: true);
+                              } else if (!hasMore &&
+                                  !_varietyMode &&
+                                  !_enteringVariety &&
+                                  profiles.isNotEmpty &&
+                                  (profIdx == null
+                                      ? false
+                                      : profIdx >= profiles.length - 2)) {
+                                // Near the end of filtered results → relax & keep going
+                                _enterVarietyAndContinue(keepProfiles: true);
+                              }
+                            },
+                            itemBuilder: (context, index) {
+                              if (_showEndLoader && index == _pageCount - 1) {
+                                return const _FeedEndLoadingPage();
+                              }
+                              final profIdx = _profileIndexForPage(index);
+                              if (profIdx == null) {
+                                // Compact two-line bridge — not a full empty screen
+                                return const _VarietyBridgePage();
+                              }
+                              if (profIdx < 0 || profIdx >= profiles.length) {
+                                return const SizedBox.shrink();
+                              }
+                              final p = profiles[profIdx];
+                              return Padding(
+                                padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
+                                child: FeedProfileCard(
+                                  profile: p,
+                                  liked: _isLiked(p),
+                                  onLike: () => _like(p),
+                                  onMessage: p.canDirectMessage
+                                      ? () => _message(p)
+                                      : null,
+                                ),
+                              );
+                            },
+                          ),
                         ),
 
                       ],
@@ -1630,12 +1670,20 @@ class _DiscoveryPageScrollPhysics extends DiscoveryPageScrollPhysics {
   }
 
   @override
+  double get minFlingVelocity => 50.0;
+
+  @override
   Simulation? createBallisticSimulation(
     ScrollMetrics position,
     double velocity,
   ) {
     if ((velocity <= 0.0 && position.pixels <= position.minScrollExtent) ||
         (velocity >= 0.0 && position.pixels >= position.maxScrollExtent)) {
+      debugPrint(
+        '[DiscoverSwipe] ballistic edge vel=${velocity.toStringAsFixed(1)} '
+        'pixels=${position.pixels.toStringAsFixed(1)}/'
+        '${position.maxScrollExtent.toStringAsFixed(1)}',
+      );
       return super.createBallisticSimulation(position, velocity);
     }
 
@@ -1643,21 +1691,19 @@ class _DiscoveryPageScrollPhysics extends DiscoveryPageScrollPhysics {
     final page = position is PageMetrics
         ? position.page ?? position.pixels / position.viewportDimension
         : position.pixels / position.viewportDimension;
-    final fractionalPage = page - page.floorToDouble();
     final double targetPage;
-    if (velocity < -(tolerance.velocity * 0.5)) {
+    if (velocity < -(tolerance.velocity * 0.35)) {
       targetPage = page.floorToDouble();
-    } else if (velocity > tolerance.velocity * 0.5) {
-      targetPage = page.ceilToDouble();
-    } else if (fractionalPage <= 0.12) {
-      targetPage = page.ceilToDouble();
-    } else if (fractionalPage >= 0.88) {
-      targetPage = page.floorToDouble();
-    } else if (fractionalPage >= 0.5) {
+    } else if (velocity > tolerance.velocity * 0.35) {
       targetPage = page.ceilToDouble();
     } else {
-      targetPage = page.floorToDouble();
+      targetPage = page.roundToDouble();
     }
+
+    debugPrint(
+      '[DiscoverSwipe] ballistic page=${page.toStringAsFixed(2)} '
+      'vel=${velocity.toStringAsFixed(1)} -> target=$targetPage',
+    );
 
     final target = targetPage * position.viewportDimension;
     if (target == position.pixels) return null;
