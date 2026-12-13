@@ -2187,18 +2187,30 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
               background: Stack(
                 fit: StackFit.expand,
                 children: [
-                  SvgPicture.asset(bg, fit: BoxFit.cover),
+                  Positioned.fill(
+                    bottom: 4,
+                    child: SvgPicture.asset(bg, fit: BoxFit.cover),
+                  ),
                   Container(
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
                         begin: Alignment.topCenter,
                         end: Alignment.bottomCenter,
+                        stops: const [0.0, 0.72, 1.0],
                         colors: [
                           Colors.black.withValues(alpha: 0.15),
+                          SpyceColors.dark950,
                           SpyceColors.dark950,
                         ],
                       ),
                     ),
+                  ),
+                  const Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    height: 6,
+                    child: ColoredBox(color: SpyceColors.dark950),
                   ),
                   Positioned(
                     bottom: 20,
