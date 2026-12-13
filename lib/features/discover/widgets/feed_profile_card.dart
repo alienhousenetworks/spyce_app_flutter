@@ -704,46 +704,21 @@ class _LikeButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
+      behavior: HitTestBehavior.translucent,
       onTap: onTap,
       child: AnimatedScale(
-        scale: liked ? 1.06 : 1,
+        scale: liked ? 1.08 : 1.0,
         duration: const Duration(milliseconds: 220),
         curve: Curves.easeOutBack,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 220),
-          width: 74,
-          height: 74,
-          padding: const EdgeInsets.all(3),
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: const Color(0xFF101012),
-            border: Border.all(
-              color: liked
-                  ? SpyceColors.feedFlameSoft.withValues(alpha: 0.85)
-                  : Colors.white.withValues(alpha: 0.24),
-              width: 1.5,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.65),
-                blurRadius: 18,
-                offset: const Offset(0, 6),
-              ),
-              BoxShadow(
-                color: SpyceColors.feedFlame.withValues(
-                  alpha: liked ? 0.55 : 0.24,
-                ),
-                blurRadius: liked ? 22 : 14,
-                spreadRadius: liked ? 1 : 0,
-              ),
-            ],
-          ),
-          child: Opacity(
-            opacity: liked ? 1 : 0.92,
+        child: SizedBox(
+          width: 82,
+          height: 82,
+          child: Transform.scale(
+            scale: 1.52,
             child: Image.asset(
               'assets/icons/like_button.png',
-              width: 68,
-              height: 68,
+              width: 82,
+              height: 82,
               filterQuality: FilterQuality.high,
             ),
           ),
