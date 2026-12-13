@@ -114,13 +114,13 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
           .read(socialRepositoryProvider)
           .countConfessionRequests();
       ref.read(confessionNotesWatcherProvider).syncCount(n);
-      unawaited(
-        ref
-            .read(confessionNotesWatcherProvider)
-            .refresh(notifyIfIncreased: false),
-      );
       if (mounted) setState(() => incomingNotes = n);
     } catch (_) {}
+  }
+
+  void _setShowMine(bool value) {
+    setState(() => showMine = value);
+    if (value) unawaited(_load());
   }
 
   Future<void> _openNotesInbox() async {
@@ -138,7 +138,12 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
     setState(() => loading = true);
     await _loadDeletedIds();
     await _restoreRelated();
-    _loadIncomingCount();
+    await Future.wait([
+      _loadIncomingCount(),
+      ref
+          .read(confessionNotesWatcherProvider)
+          .refresh(notifyIfIncreased: false),
+    ]);
     try {
       final list = await ref
           .read(socialRepositoryProvider)
@@ -835,7 +840,7 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
                     child: _FeedMineToggle(
                       showMine: showMine,
-                      onChanged: (mine) => setState(() => showMine = mine),
+                      onChanged: _setShowMine,
                     ),
                   ),
                 ],
@@ -850,7 +855,7 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
                     borderRadius: BorderRadius.circular(16),
                     child: InkWell(
                       borderRadius: BorderRadius.circular(16),
-                      onTap: () => setState(() => showMine = true),
+                      onTap: () => _setShowMine(true),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 14,

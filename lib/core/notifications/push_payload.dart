@@ -50,6 +50,8 @@ class PushPayload {
   }
 
   bool get isConfessionNote =>
+      (raw['source'] ?? raw['message_source'] ?? '').toLowerCase() ==
+          'confession_note' ||
       type == 'CONFESSION_NOTE' ||
       type == 'CONFESSION_REQUEST' ||
       type == 'CONFESSION_CHAT_REQUEST' ||

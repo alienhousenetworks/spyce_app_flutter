@@ -1054,6 +1054,21 @@ class SocialRepository {
     }
   }
 
+  /// Current backend counts for notes received on the signed-in user's
+  /// confessions, including both pending and accepted requests.
+  Future<Map<String, int>> getMyConfessionNoteCounts() async {
+    final data = await _api.get<dynamic>(
+      '/confession-requests/my-note-counts/',
+    );
+    final rawCounts = _asMap(data)['counts'];
+    if (rawCounts is! Map) return const {};
+
+    return rawCounts.map((key, value) {
+      final count = value is num ? value.toInt() : int.tryParse('$value') ?? 0;
+      return MapEntry(key.toString(), count < 0 ? 0 : count);
+    });
+  }
+
   Future<Map<String, dynamic>> acceptConfessionRequest(String id) async {
     final data =
         await _api.post<dynamic>('/confession-requests/$id/accept/');

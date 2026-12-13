@@ -158,7 +158,8 @@ class PushNotificationService {
             .read(confessionNotesWatcherProvider)
             .refresh(notifyIfIncreased: false),
       );
-    } else if (payload.type == 'NEW_MATCH' || payload.type == 'NEW_MESSAGE') {
+    }
+    if (payload.type == 'NEW_MATCH' || payload.type == 'NEW_MESSAGE') {
       _ref.read(chatListRefreshProvider.notifier).state++;
     }
     // Android does not auto-display FCM while the app is open.

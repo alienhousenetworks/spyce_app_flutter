@@ -5,18 +5,16 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../data/models/user_models.dart';
 import '../../data/repositories/api_repositories.dart';
 import 'local_push.dart';
 import 'push_payload.dart';
 
 const kConfessionAlertsPrefKey = 'notif_confession_alerts';
 const _kReceivedConfessionNotesById = 'received_confession_notes_by_id_v1';
-const _kSeenConfessionNoteRequestIds = 'seen_confession_note_request_ids_v1';
 
 final incomingConfessionNotesCountProvider = StateProvider<int>((ref) => 0);
 
-/// Cumulative unmatched-user note count for each confession.
+/// Latest backend note count for each confession owned by the signed-in user.
 final receivedConfessionNotesByIdProvider =
     StateProvider<Map<String, int>>((ref) => const {});
 
@@ -34,7 +32,6 @@ class ConfessionNotesWatcher with WidgetsBindingObserver {
   bool _started = false;
   bool _inFlight = false;
   int? _lastCount;
-  final Set<String> _seenRequestIds = {};
 
   void start() {
     if (_started) return;
@@ -67,10 +64,6 @@ class ConfessionNotesWatcher with WidgetsBindingObserver {
       final prefs = await SharedPreferences.getInstance();
       final counts = _ref.read(receivedConfessionNotesByIdProvider);
       await prefs.setString(_kReceivedConfessionNotesById, jsonEncode(counts));
-      await prefs.setStringList(
-        _kSeenConfessionNoteRequestIds,
-        _seenRequestIds.toList(),
-      );
     } catch (_) {}
   }
 
@@ -92,35 +85,7 @@ class ConfessionNotesWatcher with WidgetsBindingObserver {
           _ref.read(receivedConfessionNotesByIdProvider.notifier).state = counts;
         }
       }
-      _seenRequestIds
-        ..clear()
-        ..addAll(prefs.getStringList(_kSeenConfessionNoteRequestIds) ?? const []);
     } catch (_) {}
-  }
-
-  /// Count each incoming request exactly once. Matched-user direct chat notes
-  /// never pass through this unmatched-note request endpoint.
-  Future<void> syncRequests(List<ConfessionNoteRequest> requests) async {
-    final counts =
-        Map<String, int>.from(_ref.read(receivedConfessionNotesByIdProvider));
-    var changed = false;
-
-    for (final request in requests) {
-      final requestId = request.id.trim();
-      final confessionId = request.confessionId.trim();
-      if (requestId.isEmpty || confessionId.isEmpty) continue;
-      if (!_seenRequestIds.add(requestId)) continue;
-      counts[confessionId] = (counts[confessionId] ?? 0) + 1;
-      changed = true;
-    }
-
-    if (changed) {
-      _ref.read(receivedConfessionNotesByIdProvider.notifier).state = counts;
-    }
-    _lastCount = requests.length;
-    _ref.read(incomingConfessionNotesCountProvider.notifier).state =
-        requests.length;
-    await _persist();
   }
 
   Future<void> refresh({bool notifyIfIncreased = true}) =>
@@ -137,34 +102,48 @@ class ConfessionNotesWatcher with WidgetsBindingObserver {
     if (_inFlight) return;
     _inFlight = true;
     try {
-      final requests = await _ref
-          .read(socialRepositoryProvider)
-          .listConfessionRequests();
-      final count = requests.length;
-      final prev = _lastCount;
+      final repository = _ref.read(socialRepositoryProvider);
 
-      await syncRequests(requests);
+      try {
+        final requests = await repository.listConfessionRequests();
+        final count = requests.length;
+        final prev = _lastCount;
+        syncCount(count);
 
-      if (notifyIfIncreased && prev != null && count > prev) {
-        final prefs = await SharedPreferences.getInstance();
-        final alertsEnabled = prefs.getBool(kConfessionAlertsPrefKey) ?? true;
-        if (!alertsEnabled) return;
+        if (notifyIfIncreased && prev != null && count > prev) {
+          final prefs = await SharedPreferences.getInstance();
+          final alertsEnabled =
+              prefs.getBool(kConfessionAlertsPrefKey) ?? true;
+          if (alertsEnabled) {
+            final added = count - prev;
+            await LocalPush.show(
+              payload: const PushPayload(
+                type: 'CONFESSION_NOTE',
+                route: '/app/confessions/notes',
+                raw: {
+                  'type': 'CONFESSION_NOTE',
+                  'route': '/app/confessions/notes',
+                },
+              ),
+              title: 'New Confession Note',
+              body: added == 1
+                  ? 'Someone sent a note on your confession'
+                  : 'You have $added new notes on your confessions',
+            );
+          }
+        }
+      } catch (_) {
+        // Inbox failures don't prevent the authoritative count refresh below.
+      }
 
-        final added = count - prev;
-        await LocalPush.show(
-          payload: const PushPayload(
-            type: 'CONFESSION_NOTE',
-            route: '/app/confessions/notes',
-            raw: {
-              'type': 'CONFESSION_NOTE',
-              'route': '/app/confessions/notes',
-            },
-          ),
-          title: 'New Confession Note',
-          body: added == 1
-              ? 'Someone sent a note on your confession'
-              : 'You have $added new notes on your confessions',
-        );
+      // Read after inbox polling so a newly-arrived unmatched note is included
+      // in this same refresh cycle. This includes both PENDING and ACCEPTED.
+      try {
+        final counts = await repository.getMyConfessionNoteCounts();
+        _ref.read(receivedConfessionNotesByIdProvider.notifier).state = counts;
+        await _persist();
+      } catch (_) {
+        // Keep the last known counts; the next poll will retry.
       }
     } catch (_) {
       // Ignore transient poll errors; next tick will retry.
