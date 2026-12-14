@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -746,8 +748,14 @@ class ChatRepository {
       '/messages/',
       query: {'conversation_id': conversationId},
     );
+    if (kDebugMode) {
+      debugPrint(
+        '[ChatDebug][GET /messages/] conversation_id=$conversationId '
+        'current_user_id=${myId ?? "unknown"} raw=${jsonEncode(data)}',
+      );
+    }
     final list = _extractList(data);
-    return list
+    final messages = list
         .whereType<Map>()
         .map(
           (e) => ChatMessage.fromJson(
@@ -756,12 +764,25 @@ class ChatRepository {
           ),
         )
         .toList();
+    if (kDebugMode) {
+      for (final message in messages) {
+        debugPrint(
+          '[ChatDebug][LOAD] id=${message.id} sender_id=${message.senderId} '
+          'current_user_id=${myId ?? "unknown"} '
+          'type=${message.confessionReply != null ? "confession_reply" : message.messageType} '
+          'conversation_id=${message.conversationId} '
+          'created_at=${message.createdAt?.toIso8601String()}',
+        );
+      }
+    }
+    return messages;
   }
 
   Future<ChatMessage> sendMessage(
     String conversationId,
     String text, {
     String? myId,
+    String? clientMessageId,
     ChatReplyPreview? replyTo,
     CallLogData? callLog,
   }) async {
@@ -771,6 +792,7 @@ class ChatRepository {
         'conversation': conversationId,
         'content': {
           'text': text,
+          if (clientMessageId != null) 'client_message_id': clientMessageId,
           if (replyTo != null) 'reply_to': replyTo.toJson(),
           if (callLog != null) 'call_log': callLog.toJson(),
         },

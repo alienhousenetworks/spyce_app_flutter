@@ -1824,6 +1824,9 @@ class ChatMessage {
 
   factory ChatMessage.fromJson(Map<String, dynamic> json, {String? myId}) {
     final content = json['content'];
+    final contentMap = content is Map
+        ? Map<String, dynamic>.from(content)
+        : null;
     String text = '';
     String? mediaUrl;
     if (content is Map) {
@@ -1878,9 +1881,12 @@ class ChatMessage {
     final dRaw = json['delivered_at'];
     if (dRaw != null) deliveredAt = DateTime.tryParse(dRaw.toString());
 
-    final isMe =
-        json['is_me'] == true ||
-        (myId != null && myId.isNotEmpty && senderId == myId);
+    // The current viewer's sender ID is authoritative. `is_me` may have been
+    // cached or serialized for the other participant (for example over WS).
+    final hasViewerAndSender = myId != null && myId.isNotEmpty && senderId.isNotEmpty;
+    final isMe = hasViewerAndSender
+        ? senderId == myId
+        : json['is_me'] == true;
 
     final messageType = (json['message_type'] ?? 'text')
         .toString()
@@ -1904,9 +1910,6 @@ class ChatMessage {
         json['read_at'] != null ||
         (isMediaType && isDeleted && text != '[Message Expired]');
 
-    final contentMap = content is Map
-        ? Map<String, dynamic>.from(content)
-        : null;
     final rawReply =
         (contentMap != null ? contentMap['reply_to'] : null) ??
         json['reply_to'] ??
@@ -1943,7 +1946,9 @@ class ChatMessage {
       mediaUrl: mediaUrl,
       createdAt: createdAt,
       isMe: isMe,
-      clientMessageId: json['client_message_id']?.toString(),
+      clientMessageId: (json['client_message_id'] ??
+              contentMap?['client_message_id'])
+          ?.toString(),
       isSeen: isSeen,
       deliveredAt: deliveredAt,
       isDeleted: isDeleted,
@@ -1956,6 +1961,7 @@ class ChatMessage {
 
   ChatMessage copyWith({
     bool? isMe,
+    String? senderId,
     bool? isSeen,
     DateTime? deliveredAt,
     ChatSendStatus? localStatus,
@@ -1971,7 +1977,7 @@ class ChatMessage {
   }) => ChatMessage(
     id: id ?? this.id,
     conversationId: conversationId,
-    senderId: senderId,
+    senderId: senderId ?? this.senderId,
     text: text ?? this.text,
     messageType: messageType ?? this.messageType,
     mediaUrl: clearMediaUrl ? null : (mediaUrl ?? this.mediaUrl),

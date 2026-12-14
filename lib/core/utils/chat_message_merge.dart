@@ -168,30 +168,19 @@ List<ChatMessage> upsertIncomingWsMessage(
   if (incoming.isMe) {
     int matchIdx = -1;
 
-    // 1. Prefer explicit client_message_id match when available.
+    // Match only the exact client ID echoed in the message content.
+    // Text equality can target an older/retried message with identical text.
     if (incoming.clientMessageId != null &&
         incoming.clientMessageId!.isNotEmpty) {
-      matchIdx = updated.indexWhere((m) => m.id == incoming.clientMessageId);
-    }
-
-    // 2. Match optimistic text message (prefer in-flight sending rows).
-    if (matchIdx < 0 && !incoming.isMedia) {
       matchIdx = updated.indexWhere(
         (m) =>
-            m.id.startsWith('local-') &&
-            !m.isMedia &&
-            m.text == incoming.text &&
-            m.localStatus == ChatSendStatus.sending,
+            m.id == incoming.clientMessageId &&
+            m.conversationId == incoming.conversationId &&
+            m.senderId == incoming.senderId,
       );
-      if (matchIdx < 0) {
-        matchIdx = updated.indexWhere(
-          (m) =>
-              m.id.startsWith('local-') && !m.isMedia && m.text == incoming.text,
-        );
-      }
     }
 
-    // 3. Match optimistic media upload of the same kind (photo/video).
+    // Match optimistic media upload of the same kind (photo/video).
     if (matchIdx < 0 && incoming.isMedia) {
       matchIdx = updated.indexWhere(
         (m) =>

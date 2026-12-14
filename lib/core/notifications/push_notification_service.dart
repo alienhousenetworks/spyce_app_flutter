@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -33,6 +34,15 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
       'title': message.notification!.title,
     if (message.notification?.body != null) 'body': message.notification!.body,
   });
+  if (kDebugMode && payload.type == 'NEW_MESSAGE') {
+    debugPrint(
+      '[ChatDebug][PUSH_BACKGROUND] id=not-in-push-payload '
+      'sender_id=${payload.callerId ?? "unknown"} '
+      'current_user_id=not-in-push-payload type=${payload.type} '
+      'conversation_id=${payload.conversationId ?? "unknown"} '
+      'created_at=not-in-push-payload raw=${jsonEncode(message.data)}',
+    );
+  }
   if (payload.isCallEnded) {
     await IncomingCallKit.instance.end(payload.callId);
     return;
@@ -138,6 +148,15 @@ class PushNotificationService {
       if (message.notification?.body != null)
         'body': message.notification!.body,
     });
+    if (kDebugMode && payload.type == 'NEW_MESSAGE') {
+      debugPrint(
+        '[ChatDebug][PUSH] id=not-in-push-payload '
+        'sender_id=${payload.callerId ?? "unknown"} '
+        'current_user_id=not-in-push-payload type=${payload.type} '
+        'conversation_id=${payload.conversationId ?? "unknown"} '
+        'created_at=not-in-push-payload raw=${jsonEncode(message.data)}',
+      );
+    }
     debugPrint('[FCM] foreground type=${payload.type} callId=${payload.callId}');
     if (payload.isCallEnded) {
       await IncomingCallKit.instance.end(payload.callId);
@@ -172,6 +191,15 @@ class PushNotificationService {
 
   Future<void> _onOpened(RemoteMessage message) async {
     final payload = PushPayload.fromMap(message.data);
+    if (kDebugMode && payload.type == 'NEW_MESSAGE') {
+      debugPrint(
+        '[ChatDebug][PUSH_OPENED] id=not-in-push-payload '
+        'sender_id=${payload.callerId ?? "unknown"} '
+        'current_user_id=not-in-push-payload type=${payload.type} '
+        'conversation_id=${payload.conversationId ?? "unknown"} '
+        'created_at=not-in-push-payload raw=${jsonEncode(message.data)}',
+      );
+    }
     debugPrint(
       '[FCM] opened type=${payload.type} route=${payload.navigationPath}',
     );

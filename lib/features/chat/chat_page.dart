@@ -6,6 +6,7 @@ import 'dart:ui';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,6 +17,7 @@ import 'package:intl/intl.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:video_player/video_player.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../core/config/env.dart';
 import '../../core/network/api_exception.dart';
@@ -1610,6 +1612,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
 
   void _onWsFrame(dynamic raw) {
     if (!mounted || raw is! String) return;
+    if (kDebugMode) debugPrint('[ChatDebug][WS][raw] $raw');
     Map<String, dynamic> data;
     try {
       final decoded = jsonDecode(raw);
@@ -1623,6 +1626,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
     if (type == 'message') {
       final myId = ref.read(authControllerProvider).user?.id;
       final incoming = ChatMessage.fromJson(data, myId: myId);
+      _debugLogMessage('WS', incoming, myId);
       if (incoming.id.isEmpty) return;
 
       if (ChatLocalStore.isConfessionAcceptedPlaceholder(incoming.text)) {
@@ -1732,6 +1736,9 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
     // 1) Instant from device storage (48h vanish filter applied)
     final cached = await store.load(widget.conversationId, myId: myId);
     if (mounted && cached.isNotEmpty) {
+      for (final message in cached) {
+        _debugLogMessage('CACHE', message, myId);
+      }
       setState(() {
         messages = cached;
         loading = false;
@@ -1751,6 +1758,9 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
         myId: myId,
       );
       if (!mounted) return;
+      for (final message in merged) {
+        _debugLogMessage('MERGED', message, myId);
+      }
       setState(() {
         messages = merged;
         loading = false;
@@ -1783,6 +1793,18 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
         setState(() => loading = false);
       }
     }
+  }
+
+  void _debugLogMessage(String source, ChatMessage message, String? myId) {
+    if (!kDebugMode) return;
+    debugPrint(
+      '[ChatDebug][$source] id=${message.id} sender_id=${message.senderId} '
+      'is_me=${message.isMe} '
+      'current_user_id=${myId ?? "unknown"} '
+      'type=${message.confessionReply != null ? "confession_reply" : message.messageType} '
+      'conversation_id=${message.conversationId} '
+      'created_at=${message.createdAt?.toIso8601String()}',
+    );
   }
 
   /// Pull newly recorded call history logs from device storage right after a
@@ -2149,19 +2171,22 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
     final text = _textCtrl.text.trim();
     if (text.isEmpty || sending) return;
     final myId = ref.read(authControllerProvider).user?.id ?? 'me';
+    final clientMessageId = 'local-${const Uuid().v4()}';
     final replyPreview = _replyingTo != null
         ? _replyPreviewFromMessage(_replyingTo!)
         : null;
     final optimistic = ChatMessage(
-      id: 'local-${DateTime.now().millisecondsSinceEpoch}',
+      id: clientMessageId,
       conversationId: widget.conversationId,
       senderId: myId,
       text: text,
       createdAt: DateTime.now(),
       isMe: true,
+      clientMessageId: clientMessageId,
       localStatus: ChatSendStatus.sending,
       replyTo: replyPreview,
     );
+    _debugLogMessage('SEND_OPTIMISTIC', optimistic, myId);
     setState(() {
       messages = [...messages, optimistic];
       sending = true;
@@ -2178,8 +2203,10 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
             widget.conversationId,
             text,
             myId: myId,
+            clientMessageId: optimistic.clientMessageId,
             replyTo: replyPreview,
           );
+      _debugLogMessage('POST_RESPONSE', sent, myId);
       if (!mounted) return;
       final confirmed = sent.copyWith(
         isMe: true,
@@ -3195,27 +3222,33 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
                                 onOpenMedia: () => _openMedia(m),
                               ),
                             );
-                      if (!showDate) return bubble;
-                      return Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                            child: Center(
-                              child: Text(
-                                _formatDayDateHeader(m.createdAt!),
-                                style: GoogleFonts.dmSans(
-                                  color: SpyceColors.dark100,
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w600,
-                                  letterSpacing: 0.4,
+                      final rowKey = ValueKey('chat-message-${m.id}');
+                      if (!showDate) {
+                        return KeyedSubtree(key: rowKey, child: bubble);
+                      }
+                      return KeyedSubtree(
+                        key: rowKey,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              child: Center(
+                                child: Text(
+                                  _formatDayDateHeader(m.createdAt!),
+                                  style: GoogleFonts.dmSans(
+                                    color: SpyceColors.dark100,
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                    letterSpacing: 0.4,
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                          bubble,
-                        ],
+                            bubble,
+                          ],
+                        ),
                       );
                     },
                   ),

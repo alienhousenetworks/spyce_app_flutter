@@ -519,11 +519,18 @@ class ChatLocalStore {
             final fromMe = matched['from_me'] is bool
                 ? matched['from_me'] as bool
                 : null;
-            final resolvedIsMe = fromMe ?? m.isMe;
+            // The accepted-request greeting is authored by the receiver, but
+            // the confession note itself was authored by the request sender.
+            // Do not carry the greeting's sender ID onto the substituted note.
+            final resolvedIsMe = fromMe == true;
+            final resolvedSenderId = fromMe == true
+                ? (myId?.isNotEmpty == true ? myId! : m.senderId)
+                : '';
             out.add(
               m.copyWith(
                 text: noteText,
                 isMe: resolvedIsMe,
+                senderId: resolvedSenderId,
                 confessionReply: ctx,
               ),
             );
@@ -536,12 +543,43 @@ class ChatLocalStore {
 
       final existingReply = m.confessionReply;
       if (existingReply != null) {
+        Map<String, dynamic>? noteContext;
+        for (final entry in list.reversed) {
+          if (!_entryMatchesOwner(entry, myId)) continue;
+          if ((entry['note_text']?.toString() ?? '').trim() != m.text.trim()) {
+            continue;
+          }
+          if ((entry['conversation_id']?.toString() ?? '') != conversationId) {
+            continue;
+          }
+          final context = ConfessionReplyContext.tryFromJson({
+            'confession_reply': entry['context'],
+          });
+          if (context?.confessionId == existingReply.confessionId) {
+            noteContext = entry;
+            break;
+          }
+        }
+
+        final fromMe = noteContext?['from_me'];
+        final repairedMessage = fromMe is bool
+            ? m.copyWith(
+                isMe: fromMe,
+                senderId: fromMe
+                    ? (myId?.isNotEmpty == true ? myId! : m.senderId)
+                    : (m.senderId == myId ? '' : m.senderId),
+              )
+            : m;
         if (!existingReply.isDeleted &&
             existingReply.confessionId.isNotEmpty &&
             deletedIds.contains(existingReply.confessionId)) {
-          out.add(m.copyWith(confessionReply: existingReply.markDeleted()));
+          out.add(
+            repairedMessage.copyWith(
+              confessionReply: existingReply.markDeleted(),
+            ),
+          );
         } else {
-          out.add(m);
+          out.add(repairedMessage);
         }
         continue;
       }
