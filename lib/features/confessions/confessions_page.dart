@@ -4,6 +4,7 @@ import 'dart:convert';
 import '../auth/auth_controller.dart';
 
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -610,12 +611,25 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
     );
     if (noteText == null || noteText.isEmpty || !mounted) return;
     try {
+      final myId = ref.read(authControllerProvider).user?.id;
+      if (kDebugMode) {
+        final authorId = p.isRepost
+            ? 'not_in_nested_original_payload'
+            : (p.authorId ?? 'not_in_payload');
+        debugPrint(
+          '[ConfessionReply][SEND] confession_id=${p.id} '
+          'confession_author_id=$authorId '
+          'selected_record_author_id=${p.authorId ?? 'not_in_payload'} '
+          'sender_id=${myId ?? 'unknown'} recipient_id_sent=<none> '
+          'is_repost=${p.isRepost} '
+          'displayed_original_id=${p.original?.id ?? 'none'}',
+        );
+      }
       final res = await ref
           .read(socialRepositoryProvider)
           .chatRequest(p.id, noteText);
       final convId = res['conversation_id']?.toString();
       final serverMsg = res['message']?.toString().trim();
-      final myId = ref.read(authControllerProvider).user?.id;
       await ChatLocalStore.instance.saveConfessionNoteContext(
         conversationId: convId,
         noteText: noteText,

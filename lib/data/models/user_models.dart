@@ -2517,6 +2517,7 @@ class ConfessionPost {
     this.original,
     this.hasReposted = false,
     this.isDeleted = false,
+    this.authorId,
   });
 
   final String id;
@@ -2553,6 +2554,7 @@ class ConfessionPost {
 
   /// Soft-deleted or deactivated on the server.
   final bool isDeleted;
+  final String? authorId;
 
   bool get isPoetry => (effectiveStylePreset).toUpperCase() == 'POETRY';
 
@@ -2716,6 +2718,7 @@ class ConfessionPost {
           json['is_active'] == false ||
           isHiddenByStatus ||
           isHiddenForUser,
+      authorId: (json['user_id'] ?? json['author_id'])?.toString(),
     );
   }
 
@@ -2753,6 +2756,7 @@ class ConfessionPost {
       sexuality: sexuality,
       age: age,
       hideAge: hideAge ?? this.hideAge,
+      authorId: this.authorId,
       hasRequestedChat: hasRequestedChat ?? this.hasRequestedChat,
       canRequestChat: canRequestChat ?? this.canRequestChat,
       isAuthor: isAuthor ?? this.isAuthor,
