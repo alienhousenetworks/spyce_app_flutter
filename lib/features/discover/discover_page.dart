@@ -921,18 +921,15 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                       ? 'Distance: Up to 1000 km'
                       : 'Distance: Up to ${distance.round()} km');
 
-            return Padding(
-              padding: EdgeInsets.fromLTRB(
-                20,
-                16,
-                20,
-                20 + MediaQuery.of(context).viewInsets.bottom,
-              ),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
+            return Column(
+              children: [
+                Expanded(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
                     Text(
                       'Discovery Filters',
                       style: GoogleFonts.syne(
@@ -1368,53 +1365,69 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                       value: online,
                       onChanged: (v) => setModal(() => online = v),
                     ),
-                    const SizedBox(height: 16),
-                    SpycePrimaryButton(
-                      label: 'Apply Filters',
-                      onPressed: () {
-                        cityDebounce?.cancel();
-                        final hasRegion = selectedCity.trim().isNotEmpty;
-                        Navigator.pop(context);
-                        setState(() {
-                          // User chose filters again — leave variety mode
-                          _varietyMode = false;
-                          _showVarietyBridge = false;
-                          _bridgePageIndex = 0;
-                          filters = {
-                            ...filters,
-                            'min_age': minAge.round(),
-                            'max_age': maxAge.round(),
-                            // Region filter wins over distance (backend normalize)
-                            'distance': hasRegion
-                                ? 0
-                                : (anywhere
-                                      ? 0
-                                      : distance.round().clamp(1, 1000)),
-                            'city': selectedCity.trim(),
-                            'state': selectedState.trim(),
-                            'country': selectedCountry.trim(),
-                            'intent': selectedIntent,
-                            'currently_online': online,
-                            'location_mode': hasRegion ? 'region' : 'distance',
-                            'include_liked': false,
-                          };
-                          if (hasRegion &&
-                              selectedCityLat != null &&
-                              selectedCityLon != null) {
-                            filters['city_lat'] = selectedCityLat;
-                            filters['city_lon'] = selectedCityLon;
-                          } else {
-                            filters.remove('city_lat');
-                            filters.remove('city_lon');
-                          }
-                        });
-                        _load(0);
-                      },
-                    ),
                   ],
                 ),
               ),
-            );
+            ),
+            SafeArea(
+              top: false,
+              bottom: true,
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  16,
+                  12,
+                  16,
+                  16 + MediaQuery.of(context).viewInsets.bottom,
+                ),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: SpycePrimaryButton(
+                    label: 'Apply Filters',
+                    onPressed: () {
+                      cityDebounce?.cancel();
+                      final hasRegion = selectedCity.trim().isNotEmpty;
+                      Navigator.pop(context);
+                      setState(() {
+                        // User chose filters again — leave variety mode
+                        _varietyMode = false;
+                        _showVarietyBridge = false;
+                        _bridgePageIndex = 0;
+                        filters = {
+                          ...filters,
+                          'min_age': minAge.round(),
+                          'max_age': maxAge.round(),
+                          // Region filter wins over distance (backend normalize)
+                          'distance': hasRegion
+                              ? 0
+                              : (anywhere
+                                    ? 0
+                                    : distance.round().clamp(1, 1000)),
+                          'city': selectedCity.trim(),
+                          'state': selectedState.trim(),
+                          'country': selectedCountry.trim(),
+                          'intent': selectedIntent,
+                          'currently_online': online,
+                          'location_mode': hasRegion ? 'region' : 'distance',
+                          'include_liked': false,
+                        };
+                        if (hasRegion &&
+                            selectedCityLat != null &&
+                            selectedCityLon != null) {
+                          filters['city_lat'] = selectedCityLat;
+                          filters['city_lon'] = selectedCityLon;
+                        } else {
+                          filters.remove('city_lat');
+                          filters.remove('city_lon');
+                        }
+                      });
+                      _load(0);
+                    },
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
           },
         );
       },
