@@ -230,6 +230,25 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
   Future<void> _toggleRelated(ConfessionPost p) async {
     if (p.isAuthor || !_relatingIds.add(p.id)) return;
     final wasRelated = p.hasRelated || _relatedAtMs.containsKey(p.id);
+    final previousRelatedAt = _relatedAtMs[p.id];
+    final previousCount = p.relateCount;
+    final nextRelated = !wasRelated;
+    final optimisticCount = wasRelated
+        ? (previousCount > 0 ? previousCount - 1 : 0)
+        : previousCount + 1;
+
+    // Update the model before awaiting the request so the heart and count
+    // respond immediately. Keep Feed and Mine copies in sync by id.
+    setState(() {
+      if (nextRelated) {
+        _relatedAtMs[p.id] = DateTime.now().millisecondsSinceEpoch;
+      } else {
+        _relatedAtMs.remove(p.id);
+      }
+      _updateConfessionLike(p.id, nextRelated, optimisticCount);
+    });
+    unawaited(_persistRelated());
+
     try {
       final repository = ref.read(socialRepositoryProvider);
       final res = wasRelated
@@ -238,41 +257,46 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
       debugPrint('[ConfessionRelate] id=${p.id} response=$res');
       if (!mounted) return;
 
-      final serverCount = (res['count'] as num?)?.toInt();
-      if (wasRelated) {
-        _relatedAtMs.remove(p.id);
-      } else {
-        _relatedAtMs[p.id] = DateTime.now().millisecondsSinceEpoch;
-      }
-      unawaited(_persistRelated());
+      final rawCount = res['count'];
+      final serverCount = rawCount is num
+          ? rawCount.toInt()
+          : int.tryParse('$rawCount');
       setState(() {
-        feed = feed
-            .map(
-              (e) => e.id == p.id
-                  ? e.copyWith(
-                      hasRelated: !wasRelated,
-                      relateCount:
-                          serverCount ??
-                          (wasRelated
-                              ? (e.relateCount > 0 ? e.relateCount - 1 : 0)
-                              : e.relateCount + 1),
-                    )
-                  : e,
-            )
-            .toList();
+        _updateConfessionLike(
+          p.id,
+          nextRelated,
+          serverCount ?? optimisticCount,
+        );
       });
     } catch (e) {
       debugPrint('[ConfessionRelate] failed id=${p.id}: $e');
       if (!mounted) return;
-      final msg = e is ApiException
-          ? e.message
-          : wasRelated
+      setState(() {
+        if (previousRelatedAt != null) {
+          _relatedAtMs[p.id] = previousRelatedAt;
+        } else {
+          _relatedAtMs.remove(p.id);
+        }
+        _updateConfessionLike(p.id, wasRelated, previousCount);
+      });
+      unawaited(_persistRelated());
+      final msg = wasRelated
           ? 'Could not unlike. Try again.'
           : 'Could not like. Try again.';
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
     } finally {
       _relatingIds.remove(p.id);
+      if (mounted) setState(() {});
     }
+  }
+
+  void _updateConfessionLike(String id, bool isRelated, int count) {
+    ConfessionPost update(ConfessionPost post) => post.id == id
+        ? post.copyWith(hasRelated: isRelated, relateCount: count)
+        : post;
+
+    feed = feed.map(update).toList();
+    mine = mine.map(update).toList();
   }
 
   Future<void> _repost(ConfessionPost p) async {
@@ -924,6 +948,7 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
                             : _FeedList(
                                 posts: feed,
                                 reportingIds: _reportingIds,
+                                relatingIds: _relatingIds,
                                 onRelate: _toggleRelated,
                                 onRepost: _repost,
                                 onNote: _sendNote,
@@ -1093,6 +1118,7 @@ class _FeedList extends StatelessWidget {
   const _FeedList({
     required this.posts,
     required this.reportingIds,
+    required this.relatingIds,
     required this.onRelate,
     required this.onRepost,
     required this.onNote,
@@ -1101,6 +1127,7 @@ class _FeedList extends StatelessWidget {
 
   final List<ConfessionPost> posts;
   final Set<String> reportingIds;
+  final Set<String> relatingIds;
   final void Function(ConfessionPost) onRelate;
   final void Function(ConfessionPost) onRepost;
   final void Function(ConfessionPost) onNote;
@@ -1150,6 +1177,7 @@ class _FeedList extends StatelessWidget {
             : p.moodTag;
 
         return Container(
+          key: ValueKey('confession-${p.id}'),
           margin: const EdgeInsets.only(bottom: 12),
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
           decoration: BoxDecoration(
@@ -1377,7 +1405,9 @@ class _FeedList extends StatelessWidget {
                     icon: p.hasRelated ? Icons.favorite : Icons.favorite_border,
                     label: '${p.relateCount}',
                     color: p.hasRelated ? theme.accentColor : theme.metaColor,
-                    onTap: () => onRelate(p),
+                    onTap: relatingIds.contains(p.id)
+                        ? null
+                        : () => onRelate(p),
                   ),
                   const SizedBox(width: 18),
                   _Action(
@@ -1466,6 +1496,7 @@ class _MyConfessionsList extends ConsumerWidget {
                 ?.trim();
 
         return Container(
+          key: ValueKey('confession-${p.id}'),
           margin: const EdgeInsets.only(bottom: 12),
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
