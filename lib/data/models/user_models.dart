@@ -2,6 +2,7 @@ import '../../core/config/env.dart';
 import '../../core/utils/language_labels.dart';
 import '../../core/utils/num_parse.dart';
 import '../../core/utils/presence_labels.dart';
+import '../../core/utils/profile_age.dart';
 
 double? _parseDouble(dynamic v) => parseDouble(v);
 
@@ -241,6 +242,7 @@ class FeedProfile {
     this.username,
     this.firstName,
     this.age,
+    this.hideAge = false,
     this.bio,
     this.city,
     this.state,
@@ -279,6 +281,7 @@ class FeedProfile {
   final String? username;
   final String? firstName;
   final int? age;
+  final bool hideAge;
   final String? bio;
   final String? city;
   final String? state;
@@ -338,6 +341,7 @@ class FeedProfile {
       username: username,
       firstName: firstName,
       age: age,
+      hideAge: hideAge,
       bio: bio,
       city: city,
       state: state,
@@ -494,12 +498,14 @@ class FeedProfile {
     final gender = _label(json['gender'] ?? json['gender_detail']);
     final sexuality = _label(json['sexuality'] ?? json['sexuality_detail']);
 
+    final hideAge = json['hide_age'] == true || json['hideAge'] == true;
     return FeedProfile(
       id: (json['id'] ?? json['user_id'] ?? '').toString(),
       userId: (json['user_id'] ?? json['id'])?.toString(),
       username: json['username']?.toString(),
       firstName: (json['first_name'] ?? json['name'])?.toString(),
-      age: (json['age'] as num?)?.toInt(),
+      age: hideAge ? null : (json['age'] as num?)?.toInt(),
+      hideAge: hideAge,
       bio: json['bio']?.toString(),
       city: json['city']?.toString(),
       state: json['state']?.toString(),
@@ -2297,6 +2303,7 @@ class OriginalConfessionMeta {
     this.gender,
     this.sexuality,
     this.age,
+    this.hideAge = false,
     this.createdAt,
   });
 
@@ -2308,15 +2315,17 @@ class OriginalConfessionMeta {
   final String? gender;
   final String? sexuality;
   final int? age;
+  final bool hideAge;
   final DateTime? createdAt;
 
   String get anonMeta {
-    final parts = <String>[
+    final parts = <String?>[
       if (gender != null && gender!.isNotEmpty) gender!,
       if (sexuality != null && sexuality!.isNotEmpty) sexuality!,
-      if (age != null) '$age',
+      formatAge(age, hideAge: hideAge),
     ];
-    return parts.isEmpty ? 'Anonymous' : parts.join(' · ');
+    final meta = joinVisibleProfileParts(parts);
+    return meta.isEmpty ? 'Anonymous' : meta;
   }
 
   factory OriginalConfessionMeta.fromJson(Map<String, dynamic> json) {
@@ -2341,19 +2350,28 @@ class OriginalConfessionMeta {
                       ? json['sexuality']['name']
                       : json['sexuality']))
               ?.toString(),
-      age:
-          (json['user_age'] as num?)?.toInt() ?? (json['age'] as num?)?.toInt(),
+      age: json['hide_age'] == true
+          ? null
+          : ((json['user_age'] as num?)?.toInt() ??
+                (json['age'] as num?)?.toInt()),
+      hideAge: json['hide_age'] == true,
       createdAt: createdAt,
     );
   }
 }
 
 class ConfessionSenderMeta {
-  const ConfessionSenderMeta({this.gender, this.sexuality, this.age});
+  const ConfessionSenderMeta({
+    this.gender,
+    this.sexuality,
+    this.age,
+    this.hideAge = false,
+  });
 
   final String? gender;
   final String? sexuality;
   final int? age;
+  final bool hideAge;
 }
 
 /// Incoming anonymous note on one of the author's confessions.
@@ -2397,12 +2415,13 @@ class ConfessionNoteRequest {
   int? get age => senderMeta.age;
 
   String get anonMeta {
-    final parts = <String>[
+    final parts = <String?>[
       if (gender != null && gender!.isNotEmpty) gender!,
       if (sexuality != null && sexuality!.isNotEmpty) sexuality!,
-      if (age != null) '$age',
+      formatAge(age, hideAge: senderMeta.hideAge),
     ];
-    return parts.isEmpty ? 'Anonymous' : parts.join(' · ');
+    final meta = joinVisibleProfileParts(parts);
+    return meta.isEmpty ? 'Anonymous' : meta;
   }
 
   factory ConfessionNoteRequest.fromJson(Map<String, dynamic> json) {
@@ -2449,7 +2468,10 @@ class ConfessionNoteRequest {
     final senderMeta = ConfessionSenderMeta(
       gender: senderJson['gender']?.toString(),
       sexuality: senderJson['sexuality']?.toString(),
-      age: (senderJson['age'] as num?)?.toInt(),
+      age: senderJson['hide_age'] == true
+          ? null
+          : (senderJson['age'] as num?)?.toInt(),
+      hideAge: senderJson['hide_age'] == true,
     );
 
     return ConfessionNoteRequest(
@@ -2485,6 +2507,7 @@ class ConfessionPost {
     this.gender,
     this.sexuality,
     this.age,
+    this.hideAge = false,
     this.hasRequestedChat = false,
     this.canRequestChat = false,
     this.isAuthor = false,
@@ -2510,6 +2533,7 @@ class ConfessionPost {
   final String? gender;
   final String? sexuality;
   final int? age;
+  final bool hideAge;
   final bool hasRequestedChat;
 
   /// Mutual preferred genders — may send "message me first" note.
@@ -2553,12 +2577,13 @@ class ConfessionPost {
       : (bgTheme ?? 'OBSIDIAN');
 
   String get anonMeta {
-    final parts = <String>[
+    final parts = <String?>[
       if (gender != null && gender!.isNotEmpty) gender!,
       if (sexuality != null && sexuality!.isNotEmpty) sexuality!,
-      if (age != null) '$age',
+      formatAge(age, hideAge: hideAge),
     ];
-    return parts.isEmpty ? 'Anonymous' : parts.join(' · ');
+    final meta = joinVisibleProfileParts(parts);
+    return meta.isEmpty ? 'Anonymous' : meta;
   }
 
   static const Duration vanishAfter = Duration(hours: 24);
@@ -2610,7 +2635,9 @@ class ConfessionPost {
                   ? author['sexuality']['name']
                   : author['sexuality'])
               ?.toString();
-      age = (author['age'] as num?)?.toInt();
+      age = author['hide_age'] == true
+          ? null
+          : (author['age'] as num?)?.toInt();
     } else {
       gender =
           (json['user_gender'] ??
@@ -2624,8 +2651,10 @@ class ConfessionPost {
                       ? json['sexuality']['name']
                       : json['sexuality']))
               ?.toString();
-      age =
-          (json['user_age'] as num?)?.toInt() ?? (json['age'] as num?)?.toInt();
+      age = json['hide_age'] == true
+          ? null
+          : ((json['user_age'] as num?)?.toInt() ??
+                (json['age'] as num?)?.toInt());
     }
 
     OriginalConfessionMeta? original;
@@ -2672,6 +2701,8 @@ class ConfessionPost {
       gender: gender,
       sexuality: sexuality,
       age: age,
+      hideAge: json['hide_age'] == true ||
+          (author is Map && author['hide_age'] == true),
       hasRequestedChat: json['has_requested_chat'] == true,
       canRequestChat: json['can_request_chat'] == true,
       isAuthor: json['is_author'] == true || json['is_mine'] == true,
@@ -2701,6 +2732,7 @@ class ConfessionPost {
     bool? hasReposted,
     String? stylePreset,
     String? bgTheme,
+    bool? hideAge,
     bool? isDeleted,
   }) {
     return ConfessionPost(
@@ -2719,6 +2751,7 @@ class ConfessionPost {
       gender: gender,
       sexuality: sexuality,
       age: age,
+      hideAge: hideAge ?? this.hideAge,
       hasRequestedChat: hasRequestedChat ?? this.hasRequestedChat,
       canRequestChat: canRequestChat ?? this.canRequestChat,
       isAuthor: isAuthor ?? this.isAuthor,
@@ -2904,6 +2937,7 @@ class UserProfile {
       username: username,
       firstName: firstName ?? name,
       age: hideAge ? null : age,
+      hideAge: hideAge,
       bio: bio,
       city: city,
       state: state,

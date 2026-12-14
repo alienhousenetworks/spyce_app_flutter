@@ -6,6 +6,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../../core/theme/feed_backgrounds.dart';
 import '../../../core/theme/spyce_colors.dart';
+import '../../../core/utils/profile_age.dart';
 import '../../../core/utils/distance_display.dart';
 import '../../../core/utils/media_url.dart';
 import '../../../core/utils/presence_labels.dart';
@@ -402,9 +403,13 @@ class _HeroPageState extends State<_HeroPage> {
                         ),
                         SizedBox(height: hasBio ? 12 : 16),
                         Text(
-                          p.age != null
-                              ? '${p.displayName}, ${p.age}'
-                              : p.displayName,
+                          joinVisibleProfileParts(
+                            [
+                              p.displayName,
+                              formatAge(p.age, hideAge: p.hideAge),
+                            ],
+                            separator: ', ',
+                          ),
                           textAlign: TextAlign.center,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,

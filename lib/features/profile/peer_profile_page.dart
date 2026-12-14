@@ -6,6 +6,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../core/network/api_exception.dart';
 import '../../core/theme/spyce_colors.dart';
+import '../../core/utils/profile_age.dart';
 import '../../core/utils/language_labels.dart';
 import '../../core/utils/media_url.dart';
 import '../../core/utils/presence_labels.dart';
@@ -466,7 +467,8 @@ class _PeerDetailExtras extends StatelessWidget {
                 p.optionalName ?? 'No name set',
                 muted: p.optionalName == null,
               ),
-              if (p.age != null && !p.hideAge) _kv('Age', '${p.age}'),
+              if (formatAge(p.age, hideAge: p.hideAge) case final age?)
+                _kv('Age', age),
               _kv('Gender', p.genderLabel ?? '—'),
               _kv('Sexuality', p.sexualityLabel ?? '—'),
               if (p.intentLabel != null && p.intentLabel!.isNotEmpty)

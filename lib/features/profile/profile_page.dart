@@ -18,6 +18,7 @@ import '../../core/theme/spyce_colors.dart';
 import '../../core/utils/image_compressor.dart';
 import '../../core/utils/image_pick.dart';
 import '../../core/utils/language_labels.dart';
+import '../../core/utils/profile_age.dart';
 import '../../core/utils/media_url.dart';
 import '../../data/models/user_models.dart';
 import '../../data/repositories/api_repositories.dart';
@@ -2316,7 +2317,10 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                                 ),
                               if (p?.genderLabel != null)
                                 Text(
-                                  '${p!.genderLabel}${p.age != null ? ' · ${p.age}' : ''}',
+                                    joinVisibleProfileParts([
+                                      p!.genderLabel,
+                                      formatAge(p.age),
+                                    ]),
                                   style: const TextStyle(
                                     color: SpyceColors.dark200,
                                     fontSize: 12,
