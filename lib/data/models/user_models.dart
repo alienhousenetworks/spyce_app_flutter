@@ -1,4 +1,5 @@
 import '../../core/config/env.dart';
+import '../../core/utils/chat_display_name.dart';
 import '../../core/utils/language_labels.dart';
 import '../../core/utils/num_parse.dart';
 import '../../core/utils/presence_labels.dart';
@@ -1124,7 +1125,7 @@ class ConversationItem {
 
   final String id;
 
-  /// Display label for list (prefer @username).
+  /// Raw display label for list; prefix formatting is applied by the UI.
   final String? peerName;
   final String? peerUsername;
   final String? peerImage;
@@ -1137,21 +1138,21 @@ class ConversationItem {
   final String? lastMessageSenderId;
   final bool? lastMessageIsSeen;
 
-  /// WhatsApp-style primary line: @username
+  /// Chat list label, without the handle marker.
   String get displayUsername {
     final u = peerUsername?.trim();
     if (u != null && u.isNotEmpty) {
-      return u.startsWith('@') ? u : '@$u';
+      return displayChatName(u);
     }
     final n = peerName?.trim();
     if (n != null && n.isNotEmpty && n.toLowerCase() != 'chat') {
-      return n.startsWith('@') ? n : '@$n';
+      return displayChatName(n);
     }
     if (peerUserId != null && peerUserId!.isNotEmpty) {
       final short = peerUserId!.length > 8
           ? peerUserId!.substring(0, 8)
           : peerUserId!;
-      return '@$short';
+      return displayChatName(short);
     }
     return 'User';
   }

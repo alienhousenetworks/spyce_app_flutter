@@ -24,6 +24,7 @@ import '../../core/network/api_exception.dart';
 import '../../core/notifications/confession_notes_notifier.dart';
 import '../../core/storage/chat_local_store.dart';
 import '../../core/theme/spyce_colors.dart';
+import '../../core/utils/chat_display_name.dart';
 import '../../core/utils/chat_message_merge.dart';
 import '../../core/utils/media_url.dart';
 import '../../core/utils/presence_labels.dart';
@@ -459,10 +460,14 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              NetworkAvatar(url: m.imageUrl, name: m.shortOrName, size: 88),
+              NetworkAvatar(
+                url: m.imageUrl,
+                name: displayChatName(m.shortOrName),
+                size: 88,
+              ),
               const SizedBox(height: 12),
               Text(
-                m.displayName,
+                displayChatName(m.displayName),
                 style: GoogleFonts.syne(
                   fontSize: 22,
                   fontWeight: FontWeight.w700,
@@ -490,7 +495,7 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
                         .push(
                           '/app/chat/${m.conversationId}',
                           extra: {
-                            'title': m.displayName,
+                            'title': displayChatName(m.displayName),
                             'peerUserId': m.userId,
                             'peerImage': m.imageUrl,
                           },
@@ -534,8 +539,8 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
         SnackBar(
           content: Text(
             isMatch
-                ? "It's a Match with ${l.username ?? 'them'}!"
-                : 'Liked ${l.username ?? 'them'} back',
+                ? "It's a Match with ${displayChatName(l.username, fallback: 'them')}!"
+                : 'Liked ${displayChatName(l.username, fallback: 'them')} back',
           ),
         ),
       );
@@ -736,7 +741,10 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
                                             Text(
                                               l.blurred
                                                   ? 'Liked you'
-                                                  : (l.username ?? 'Someone'),
+                                                  : displayChatName(
+                                                      l.username,
+                                                      fallback: 'Someone',
+                                                    ),
                                               textAlign: TextAlign.center,
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
@@ -1216,7 +1224,7 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
                           children: [
                             NetworkAvatar(
                               url: m.imageUrl,
-                              name: m.shortOrName,
+                              name: displayChatName(m.shortOrName),
                               size: 60,
                               online: m.isOnline,
                               ring: true,
@@ -1252,7 +1260,7 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
                         ),
                         const SizedBox(height: 6),
                         Text(
-                          m.shortOrName,
+                          displayChatName(m.shortOrName),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: GoogleFonts.dmSans(
@@ -2086,9 +2094,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
   }
 
   String _formatPeerHandle(String? raw) {
-    final t = raw?.trim() ?? '';
-    if (t.isEmpty) return '@match';
-    return t.startsWith('@') ? t : '@$t';
+    return displayChatName(raw, fallback: 'Match');
   }
 
   String _resolveReplyHeader(
@@ -3084,7 +3090,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
                       children: [
                         Flexible(
                           child: Text(
-                            widget.title ?? 'Chat',
+                            displayChatName(widget.title, fallback: 'Chat'),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: GoogleFonts.syne(
@@ -3486,7 +3492,7 @@ class _ReplyPreviewBar extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  senderName,
+                  displayChatName(senderName),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: GoogleFonts.dmSans(
