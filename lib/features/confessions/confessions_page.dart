@@ -162,16 +162,21 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
                 !_deletedIds.contains(p.original?.id ?? ''),
           )
           .toList();
+      ConfessionPost reconcileRelatedCount(ConfessionPost post) {
+        final isRelated =
+            post.hasRelated || _relatedAtMs.containsKey(post.id);
+        if (!isRelated) return post;
+        return post.copyWith(
+          hasRelated: true,
+          relateCount: post.relateCount > 0 ? post.relateCount : 1,
+        );
+      }
       setState(() {
         mine = unique.where((p) => p.isAuthor).toList();
         // Never show own posts in the interactive public feed
         feed = unique
             .where((p) => !p.isAuthor)
-            .map(
-              (p) => (!p.hasRelated && _relatedAtMs.containsKey(p.id))
-                  ? p.copyWith(hasRelated: true)
-                  : p,
-            )
+            .map(reconcileRelatedCount)
             .toList();
         loading = false;
       });
