@@ -615,10 +615,12 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
           .chatRequest(p.id, noteText);
       final convId = res['conversation_id']?.toString();
       final serverMsg = res['message']?.toString().trim();
+      final myId = ref.read(authControllerProvider).user?.id;
       await ChatLocalStore.instance.saveConfessionNoteContext(
         conversationId: convId,
         noteText: noteText,
         fromMe: true,
+        ownerId: myId,
         context: ConfessionReplyContext(
           confessionId: p.id,
           confessionText: p.displayText,

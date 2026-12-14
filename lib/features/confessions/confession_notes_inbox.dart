@@ -10,6 +10,7 @@ import '../../core/theme/spyce_colors.dart';
 import '../../data/models/user_models.dart';
 import '../../data/repositories/api_repositories.dart';
 import '../../shared/widgets/spyce_widgets.dart';
+import '../auth/auth_controller.dart';
 
 /// Inbox of anonymous notes (chat requests) on the user's confessions.
 /// Sender is never named — only gender · sexuality · age.
@@ -66,10 +67,12 @@ class _ConfessionNotesInboxPageState
       final res =
           await ref.read(socialRepositoryProvider).acceptConfessionRequest(r.id);
       final convId = res['conversation_id']?.toString();
+      final myId = ref.read(authControllerProvider).user?.id;
       await ChatLocalStore.instance.saveConfessionNoteContext(
         conversationId: convId,
         noteText: r.message,
         fromMe: false,
+        ownerId: myId,
         context: ConfessionReplyContext(
           confessionId: r.confessionId,
           confessionText: r.confessionText,

@@ -148,8 +148,11 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
     final out = <ConversationItem>[];
     for (final c in list) {
       if (ChatLocalStore.isConfessionAcceptedPlaceholder(c.lastMessage)) {
+        final myId = ref.read(authControllerProvider).user?.id;
         final note = await ChatLocalStore.instance.getNotePreviewForConversation(
           c.id,
+          myId: myId,
+          bindUnbound: true,
         );
         out.add(c.copyWith(lastMessage: note ?? ''));
       } else {
@@ -1625,7 +1628,11 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
       if (ChatLocalStore.isConfessionAcceptedPlaceholder(incoming.text)) {
         unawaited(() async {
           final resolved = await ChatLocalStore.instance
-              .attachConfessionContexts(widget.conversationId, [incoming]);
+              .attachConfessionContexts(
+                widget.conversationId,
+                [incoming],
+                myId: myId,
+              );
           if (!mounted || resolved.isEmpty) return;
           final msg = resolved.first;
           final hadSameId = messages.any((m) => m.id == msg.id);

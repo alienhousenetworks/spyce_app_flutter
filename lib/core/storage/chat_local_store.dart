@@ -214,6 +214,7 @@ class ChatLocalStore {
       final deduped = await attachConfessionContexts(
         conversationId,
         preAttach,
+        myId: myId,
       );
       deduped.sort((a, b) {
         final aT = a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
@@ -351,6 +352,7 @@ class ChatLocalStore {
     final merged = await attachConfessionContexts(
       conversationId,
       byId.values.toList(),
+      myId: myId,
     )
       ..sort((a, b) {
         final aT = a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
@@ -376,6 +378,7 @@ class ChatLocalStore {
     required String noteText,
     required ConfessionReplyContext context,
     bool? fromMe,
+    String? ownerId,
   }) async {
     final normalized = noteText.trim();
     if (normalized.isEmpty) return;
@@ -390,34 +393,64 @@ class ChatLocalStore {
     final list = _readNoteContextList(p);
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     final cutoffMs = nowMs - const Duration(days: 7).inMilliseconds;
+    final owner = ownerId?.trim() ?? '';
     list.removeWhere((e) {
       final savedAt = (e['saved_at_ms'] as num?)?.toInt() ?? 0;
       if (savedAt < cutoffMs) return true;
       final sameConv =
           (e['conversation_id']?.toString() ?? '') == (conversationId ?? '');
       final sameText = (e['note_text']?.toString() ?? '') == normalized;
-      return sameConv && sameText;
+      final sameOwner = (e['owner_id']?.toString() ?? '') == owner;
+      return sameConv && sameText && sameOwner;
     });
     list.add({
       if (conversationId != null && conversationId.isNotEmpty)
         'conversation_id': conversationId,
       'note_text': normalized,
       if (fromMe != null) 'from_me': fromMe,
+      if (owner.isNotEmpty) 'owner_id': owner,
       'saved_at_ms': nowMs,
       'context': effectiveContext.toJson(),
     });
     await p.setString(_confessionNotesKey, jsonEncode(list));
   }
 
+  bool _entryMatchesOwner(Map<String, dynamic> entry, String? myId) {
+    final owner = entry['owner_id']?.toString().trim() ?? '';
+    if (owner.isEmpty || myId == null || myId.trim().isEmpty) return true;
+    return owner == myId.trim();
+  }
+
   /// Returns the remembered note text for [conversationId] if one was saved
   /// locally (used to replace the accepted-request placeholder in Chats list).
-  Future<String?> getNotePreviewForConversation(String conversationId) async {
+  /// When [bindUnbound] is true (caller verified the conversation has the
+  /// confession-accepted placeholder), binds the most recent unbound pending
+  /// note for [myId] to [conversationId] so first-time sender notes show up
+  /// immediately in both the Chats list and thread.
+  Future<String?> getNotePreviewForConversation(
+    String conversationId, {
+    String? myId,
+    bool bindUnbound = false,
+  }) async {
     final p = await _prefs;
     final list = _readNoteContextList(p);
     for (final entry in list.reversed) {
+      if (!_entryMatchesOwner(entry, myId)) continue;
       final conv = entry['conversation_id']?.toString() ?? '';
       final note = entry['note_text']?.toString().trim() ?? '';
       if (conv == conversationId && note.isNotEmpty) return note;
+    }
+    if (bindUnbound) {
+      for (final entry in list.reversed) {
+        if (!_entryMatchesOwner(entry, myId)) continue;
+        final conv = entry['conversation_id']?.toString() ?? '';
+        final note = entry['note_text']?.toString().trim() ?? '';
+        if (conv.isEmpty && note.isNotEmpty) {
+          entry['conversation_id'] = conversationId;
+          await p.setString(_confessionNotesKey, jsonEncode(list));
+          return note;
+        }
+      }
     }
     return null;
   }
@@ -429,9 +462,9 @@ class ChatLocalStore {
   /// and collapse any reply referencing a locally deleted confession.
   Future<List<ChatMessage>> attachConfessionContexts(
     String conversationId,
-    List<ChatMessage> messages,
-  ) async {
-    if (messages.isEmpty) return messages;
+    List<ChatMessage> messages, {
+    String? myId,
+  }) async {
     final p = await _prefs;
     final list = _readNoteContextList(p);
     final deletedIds = await getDeletedConfessionIds();
@@ -451,6 +484,7 @@ class ChatLocalStore {
 
         Map<String, dynamic>? matched;
         for (final entry in list.reversed) {
+          if (!_entryMatchesOwner(entry, myId)) continue;
           final conv = entry['conversation_id']?.toString() ?? '';
           if (conv.isNotEmpty && conv == conversationId) {
             matched = entry;
@@ -459,6 +493,7 @@ class ChatLocalStore {
         }
         if (matched == null) {
           for (final entry in list.reversed) {
+            if (!_entryMatchesOwner(entry, myId)) continue;
             final conv = entry['conversation_id']?.toString() ?? '';
             if (conv.isEmpty) {
               matched = entry;
@@ -484,10 +519,11 @@ class ChatLocalStore {
             final fromMe = matched['from_me'] is bool
                 ? matched['from_me'] as bool
                 : null;
+            final resolvedIsMe = fromMe ?? m.isMe;
             out.add(
               m.copyWith(
                 text: noteText,
-                isMe: fromMe ?? m.isMe,
+                isMe: resolvedIsMe,
                 confessionReply: ctx,
               ),
             );
@@ -516,6 +552,7 @@ class ChatLocalStore {
       final norm = m.text.trim();
       Map<String, dynamic>? matched;
       for (final entry in list.reversed) {
+        if (!_entryMatchesOwner(entry, myId)) continue;
         if ((entry['note_text']?.toString() ?? '') != norm) continue;
         final conv = entry['conversation_id']?.toString() ?? '';
         if (conv.isNotEmpty && conv == conversationId) {
@@ -547,6 +584,65 @@ class ChatLocalStore {
       }
       out.add(m);
     }
+
+    // If a note is already bound to this conversation (e.g. first-time note
+    // bound via Chats list preview or direct send) and the server didn't return
+    // the note or a placeholder message, synthesize it locally so the sender
+    // always sees their sent note + confession banner.
+    final nowHasConfessionMsg = out.any((m) => m.confessionReply != null);
+    if (!nowHasConfessionMsg) {
+      for (final entry in list.reversed) {
+        if (!_entryMatchesOwner(entry, myId)) continue;
+        final conv = entry['conversation_id']?.toString() ?? '';
+        if (conv != conversationId) continue;
+        final noteText = (entry['note_text']?.toString() ?? '').trim();
+        if (noteText.isEmpty || entry['context'] is! Map) continue;
+        var ctx = ConfessionReplyContext.tryFromJson({
+          'confession_reply': entry['context'],
+        });
+        if (ctx == null) continue;
+        if (!ctx.isDeleted &&
+            ctx.confessionId.isNotEmpty &&
+            deletedIds.contains(ctx.confessionId)) {
+          ctx = ctx.markDeleted();
+          entry['context'] = ctx.toJson();
+          changed = true;
+        }
+        final fromMe = entry['from_me'] is bool
+            ? entry['from_me'] as bool
+            : true;
+        final savedAtMs = (entry['saved_at_ms'] as num?)?.toInt();
+        final createdAt = savedAtMs != null
+            ? DateTime.fromMillisecondsSinceEpoch(savedAtMs)
+            : DateTime.now();
+        out.insert(
+          0,
+          ChatMessage(
+            id: 'local-confession-note-${ctx.confessionId}',
+            conversationId: conversationId,
+            senderId: (fromMe && myId != null && myId.isNotEmpty) ? myId : '',
+            text: noteText,
+            createdAt: createdAt,
+            isMe: fromMe,
+            confessionReply: ctx,
+            localStatus: ChatSendStatus.sent,
+          ),
+        );
+        break;
+      }
+    } else {
+      // Remove any synthetic local note if a real server message with a
+      // confession reply is already present.
+      final hasServerConfession = out.any(
+        (m) =>
+            m.confessionReply != null &&
+            !m.id.startsWith('local-confession-note-'),
+      );
+      if (hasServerConfession) {
+        out.removeWhere((m) => m.id.startsWith('local-confession-note-'));
+      }
+    }
+
     if (changed) {
       await p.setString(_confessionNotesKey, jsonEncode(list));
     }
