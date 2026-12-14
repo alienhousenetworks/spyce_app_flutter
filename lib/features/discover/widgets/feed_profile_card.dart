@@ -28,6 +28,7 @@ class FeedProfileCard extends ConsumerStatefulWidget {
     this.onMessage,
     this.onPass,
     this.liked = false,
+    this.showLikeButton = true,
   });
 
   final FeedProfile profile;
@@ -37,6 +38,7 @@ class FeedProfileCard extends ConsumerStatefulWidget {
   final VoidCallback? onMessage;
   final VoidCallback? onPass;
   final bool liked;
+  final bool showLikeButton;
 
   @override
   ConsumerState<FeedProfileCard> createState() => _FeedProfileCardState();
@@ -113,6 +115,7 @@ class _FeedProfileCardState extends ConsumerState<FeedProfileCard> {
                             _HeroPage(
                               profile: p,
                               liked: widget.liked,
+                              showLikeButton: widget.showLikeButton,
                               onLike: widget.onLike,
                               onMessage: widget.onMessage,
                               viewerUsername: viewerUsername,
@@ -249,6 +252,7 @@ class _HeroPage extends StatefulWidget {
   const _HeroPage({
     required this.profile,
     required this.liked,
+    required this.showLikeButton,
     required this.onLike,
     this.onMessage,
     this.viewerUsername,
@@ -256,6 +260,7 @@ class _HeroPage extends StatefulWidget {
 
   final FeedProfile profile;
   final bool liked;
+  final bool showLikeButton;
   final VoidCallback onLike;
   final VoidCallback? onMessage;
 
@@ -524,35 +529,38 @@ class _HeroPageState extends State<_HeroPage> {
           ),
         ),
         // Pinned action footer: sits below short bios, overlaps cleanly over long bios.
-        Positioned(
-          left: 20,
-          right: 20,
-          bottom: 10,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (widget.liked) ...[
-                const IgnorePointer(child: _AlreadyLikedPill()),
-                const SizedBox(height: 8),
-              ],
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  // Message (gender+sexuality DirectMessagePermission) — left of like
-                  if (p.canDirectMessage && widget.onMessage != null) ...[
-                    _RoundAction(
-                      icon: Icons.chat_bubble_outline_rounded,
-                      filled: false,
-                      onTap: widget.onMessage!,
-                    ),
-                    const SizedBox(width: 20),
-                  ],
-                  _LikeButton(liked: widget.liked, onTap: widget.onLike),
+        if (widget.showLikeButton ||
+            (p.canDirectMessage && widget.onMessage != null))
+          Positioned(
+            left: 20,
+            right: 20,
+            bottom: 10,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (widget.showLikeButton && widget.liked) ...[
+                  const IgnorePointer(child: _AlreadyLikedPill()),
+                  const SizedBox(height: 8),
                 ],
-              ),
-            ],
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    // Keep the available message action independent of liking.
+                    if (p.canDirectMessage && widget.onMessage != null) ...[
+                      _RoundAction(
+                        icon: Icons.chat_bubble_outline_rounded,
+                        filled: false,
+                        onTap: widget.onMessage!,
+                      ),
+                      if (widget.showLikeButton) const SizedBox(width: 20),
+                    ],
+                    if (widget.showLikeButton)
+                      _LikeButton(liked: widget.liked, onTap: widget.onLike),
+                  ],
+                ),
+              ],
+            ),
           ),
-        ),
       ],
     );
   }

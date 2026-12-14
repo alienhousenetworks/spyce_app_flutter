@@ -28,12 +28,14 @@ class PeerProfilePage extends ConsumerStatefulWidget {
     this.initialImage,
     /// When true (Chat → Likes), heart likes back and can create a match.
     this.allowLikeBack = false,
+    this.showLikeButton = true,
   });
 
   final String userId;
   final String? initialName;
   final String? initialImage;
   final bool allowLikeBack;
+  final bool showLikeButton;
 
   @override
   ConsumerState<PeerProfilePage> createState() => _PeerProfilePageState();
@@ -315,6 +317,7 @@ class _PeerProfilePageState extends ConsumerState<PeerProfilePage> {
                                   child: FeedProfileCard(
                                     profile: feed,
                                     liked: liked,
+                                    showLikeButton: widget.showLikeButton,
                                     onLike: () {
                                       if (widget.allowLikeBack) {
                                         _likeBack();

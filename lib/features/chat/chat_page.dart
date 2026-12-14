@@ -1378,6 +1378,7 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
                                     extra: {
                                       'title': displayName,
                                       'image': c.peerImage,
+                                      'fromChat': true,
                                     },
                                   );
                                 },
@@ -2034,7 +2035,11 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
     }
     context.push(
       '/app/user/$id',
-      extra: {'title': widget.title, 'image': widget.peerImage},
+      extra: {
+        'title': widget.title,
+        'image': widget.peerImage,
+        'fromChat': true,
+      },
     );
   }
 

@@ -202,6 +202,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           String? name;
           String? image;
           var allowLikeBack = false;
+          var fromChat = false;
           if (extra is Map) {
             name = extra['title']?.toString() ?? extra['name']?.toString();
             image =
@@ -209,12 +210,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             allowLikeBack =
                 extra['allowLikeBack'] == true ||
                 extra['from_incoming_like'] == true;
+            fromChat = extra['fromChat'] == true;
           }
           return PeerProfilePage(
             userId: state.pathParameters['userId']!,
             initialName: name,
             initialImage: image,
             allowLikeBack: allowLikeBack,
+            showLikeButton: !fromChat,
           );
         },
       ),
