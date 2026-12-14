@@ -390,133 +390,115 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
     final reason = draft.reason;
     final description = draft.description;
 
-    final reasonLabel = reasons
-        .firstWhere((r) => r.value == reason, orElse: () => reasons.last)
-        .label;
-
-    final confirmed = await showDialog<bool>(
+    final reported = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: SpyceColors.dark800,
-        title: const Text('Confirm report?'),
-        content: Text(
-          'Report this confession for "$reasonLabel"? It will be hidden from your feed.',
-          style: const TextStyle(color: SpyceColors.dark100),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
+      builder: (dialogContext) {
+        var submitting = false;
+        String? errorText;
+        return StatefulBuilder(
+          builder: (dialogContext, setDialogState) => AlertDialog(
+            backgroundColor: SpyceColors.dark800,
+            title: const Text('Report this confession?'),
+            content: errorText == null
+                ? const Text(
+                    'Your report will be reviewed by our team.',
+                    style: TextStyle(color: SpyceColors.dark100),
+                  )
+                : Text(
+                    errorText!,
+                    style: const TextStyle(color: Colors.redAccent),
+                  ),
+            actions: [
+              TextButton(
+                onPressed: submitting
+                    ? null
+                    : () => Navigator.pop(dialogContext, false),
+                child: const Text('Cancel'),
+              ),
+              TextButton(
+                onPressed: submitting
+                    ? null
+                    : () async {
+                        setDialogState(() {
+                          submitting = true;
+                          errorText = null;
+                        });
+                        if (!_reportingIds.add(p.id)) {
+                          setDialogState(() => submitting = false);
+                          return;
+                        }
+                        if (mounted) setState(() {});
+                        debugPrint(
+                          '[ConfessionReport] Submitting report id=${p.id} reason=$reason',
+                        );
+                        try {
+                          final response = await ref
+                              .read(socialRepositoryProvider)
+                              .reportConfession(
+                                p.id,
+                                reason: reason,
+                                description: description,
+                              );
+                          debugPrint(
+                            '[ConfessionReport] Success id=${p.id} response=$response',
+                          );
+                          if (dialogContext.mounted) {
+                            Navigator.pop(dialogContext, true);
+                          }
+                        } on ApiException catch (e) {
+                          final code = (e.code ?? e.data?['code'] ?? '')
+                              .toString()
+                              .toLowerCase();
+                          final status = (e.data?['status'] ?? '')
+                              .toString()
+                              .toLowerCase();
+                          if (code == 'already_reported' ||
+                              status == 'already_reported') {
+                            if (dialogContext.mounted) {
+                              Navigator.pop(dialogContext, true);
+                            }
+                          } else if (dialogContext.mounted) {
+                            setDialogState(() {
+                              submitting = false;
+                              errorText = 'Could not report. Try again.';
+                            });
+                          }
+                        } catch (e) {
+                          debugPrint(
+                            '[ConfessionReport] Unexpected error id=${p.id}: $e',
+                          );
+                          if (dialogContext.mounted) {
+                            setDialogState(() {
+                              submitting = false;
+                              errorText = 'Could not report. Try again.';
+                            });
+                          }
+                        } finally {
+                          _reportingIds.remove(p.id);
+                          if (mounted) setState(() {});
+                        }
+                      },
+                child: submitting
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Text(
+                        'Report',
+                        style: TextStyle(color: Colors.redAccent),
+                      ),
+              ),
+            ],
           ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text(
-              'Report',
-              style: TextStyle(color: Colors.redAccent),
-            ),
-          ),
-        ],
-      ),
+        );
+      },
     );
-    if (confirmed != true || !mounted) return;
-
-    // Guard against duplicate in-flight reports for the same confession.
-    if (_reportingIds.contains(p.id)) return;
-    setState(() => _reportingIds.add(p.id));
-    debugPrint(
-      '[ConfessionReport] Submitting report id=${p.id} reason=$reason',
-    );
-
-    try {
-      final res = await ref
-          .read(socialRepositoryProvider)
-          .reportConfession(p.id, reason: reason, description: description);
-      debugPrint('[ConfessionReport] Success id=${p.id} response=$res');
-      if (!mounted) return;
-
-      final status = res['confession_status']?.toString().toLowerCase();
-      final pending = res['pending_admin_review'] == true;
-      final global = res['globally_hidden'] == true;
-      final hiddenForYou = res['hidden_for_you'] != false;
-
-      if (hiddenForYou ||
-          global ||
-          status == 'under_review' ||
-          status == 'removed') {
-        _removeFromFeed(p);
-      }
-
-      final serverMsg = res['message']?.toString().trim();
-      final snack = (pending || status == 'under_review')
-          ? 'Report submitted. Hidden and sent to safety review.'
-          : (global || status == 'removed')
-          ? 'Report submitted. This confession was removed for everyone.'
-          : (serverMsg != null && serverMsg.isNotEmpty)
-          ? serverMsg
-          : 'Report submitted. Hidden from your feed.';
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(snack)));
-    } on ApiException catch (e) {
-      debugPrint(
-        '[ConfessionReport] ApiException id=${p.id} status=${e.statusCode} code=${e.code} message=${e.message}',
-      );
-      if (!mounted) return;
-      final code = e.code?.toLowerCase();
-      final data = e.data;
-      final hidden =
-          data?['hidden_for_you'] == true || data?['globally_hidden'] == true;
-
-      if (code == 'already_reported') {
-        _removeFromFeed(p);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('You have already reported this confession.'),
-          ),
-        );
-      } else if (code == 'cannot_report_own_post') {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('You cannot report your own confession.'),
-          ),
-        );
-      } else if (code == 'description_required') {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Description is required when selecting "Other".'),
-          ),
-        );
-      } else if (e.statusCode == 404) {
-        _removeFromFeed(p);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('This confession is no longer available.'),
-          ),
-        );
-      } else {
-        if (hidden) _removeFromFeed(p);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              e.message.isNotEmpty
-                  ? e.message
-                  : 'Could not submit report. Try again.',
-            ),
-          ),
-        );
-      }
-    } catch (e) {
-      debugPrint('[ConfessionReport] Unexpected error id=${p.id}: $e');
-      if (!mounted) return;
+    if (reported == true && mounted) {
+      _removeFromFeed(p);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not submit report. Try again.')),
+        const SnackBar(content: Text("Reported. We'll review it.")),
       );
-    } finally {
-      if (mounted) {
-        setState(() => _reportingIds.remove(p.id));
-      } else {
-        _reportingIds.remove(p.id);
-      }
     }
   }
 
@@ -1781,17 +1763,16 @@ class _ReportConfessionSheetState extends State<_ReportConfessionSheet> {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        20,
-        16,
-        20,
-        20 + MediaQuery.of(context).viewInsets.bottom,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
+    return SafeArea(
+      top: false,
+      child: SingleChildScrollView(
+        padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
           Center(
             child: Container(
               width: 40,
@@ -1890,7 +1871,9 @@ class _ReportConfessionSheetState extends State<_ReportConfessionSheet> {
               style: TextStyle(color: SpyceColors.dark100),
             ),
           ),
-        ],
+            ],
+          ),
+        ),
       ),
     );
   }
