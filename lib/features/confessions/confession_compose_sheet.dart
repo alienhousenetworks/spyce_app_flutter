@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:characters/characters.dart';
 
+import '../../core/network/api_exception.dart';
 import '../../core/theme/spyce_colors.dart';
 import '../../core/utils/content_safety_validator.dart';
+import 'confession_constants.dart';
 import 'confession_formatter.dart';
 import 'confession_themes.dart';
 
@@ -22,11 +25,14 @@ class ConfessionComposeResult {
 
 /// Creative Confession Studio Launcher
 class ConfessionComposeSheet {
-  static Future<ConfessionComposeResult?> show(BuildContext context) {
+  static Future<ConfessionComposeResult?> show(
+    BuildContext context, {
+    required Future<bool> Function(ConfessionComposeResult result) onSubmit,
+  }) {
     return Navigator.of(context).push<ConfessionComposeResult>(
       MaterialPageRoute(
         fullscreenDialog: true,
-        builder: (_) => const ConfessionComposePage(),
+        builder: (_) => ConfessionComposePage(onSubmit: onSubmit),
       ),
     );
   }
@@ -36,10 +42,12 @@ class ConfessionComposeSheet {
 class ConfessionComposePage extends StatefulWidget {
   const ConfessionComposePage({
     super.key,
+    required this.onSubmit,
     this.initialStyle = ConfessionStyleType.standard,
     this.initialTheme = 'OBSIDIAN',
   });
 
+  final Future<bool> Function(ConfessionComposeResult result) onSubmit;
   final ConfessionStyleType initialStyle;
   final String initialTheme;
 
@@ -55,6 +63,16 @@ class _ConfessionComposePageState extends State<ConfessionComposePage> {
   late ConfessionThemeConfig _selectedTheme;
   String? _selectedMood;
   bool _showPreview = false;
+  bool _isSubmitting = false;
+  String? _submitError;
+
+  int get _characterCount => _textCtrl.text.characters.length;
+  bool get _hasVisibleText => _textCtrl.text.trim().isNotEmpty;
+  bool get _canPost =>
+      _characterCount >= kMinConfessionLength &&
+      _characterCount <= kMaxConfessionLength &&
+      _hasVisibleText &&
+      !_isSubmitting;
 
   final List<String> _moodOptions = [
     'DARK_SECRET',
@@ -110,6 +128,7 @@ class _ConfessionComposePageState extends State<ConfessionComposePage> {
           offset: selection.start + snippet.length,
         ),
       );
+      setState(() => _submitError = null);
     } else {
       _textCtrl.value = TextEditingValue(
         text: text + snippet,
@@ -117,6 +136,7 @@ class _ConfessionComposePageState extends State<ConfessionComposePage> {
           offset: (text + snippet).length,
         ),
       );
+      setState(() => _submitError = null);
     }
   }
 
@@ -237,15 +257,16 @@ class _ConfessionComposePageState extends State<ConfessionComposePage> {
     }
   }
 
-  void _submit() {
-    final text = _textCtrl.text.trim();
-    if (text.length < 10) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Write at least 10 characters')),
+  Future<void> _submit() async {
+    final text = _textCtrl.text;
+    if (_characterCount < kMinConfessionLength || !_hasVisibleText) {
+      setState(
+        () => _submitError =
+            'Write at least $kMinConfessionLength characters.',
       );
       return;
     }
-    if (text.length > 2000) {
+    if (_characterCount > kMaxConfessionLength) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Maximum 2,000 characters allowed')),
       );
@@ -265,20 +286,34 @@ class _ConfessionComposePageState extends State<ConfessionComposePage> {
       return;
     }
 
-    Navigator.pop(
-      context,
-      ConfessionComposeResult(
-        text: text,
-        stylePreset: _selectedStyle.code,
-        bgTheme: 'OBSIDIAN',
-        moodTag: _selectedMood,
-      ),
+    final result = ConfessionComposeResult(
+      text: text,
+      stylePreset: _selectedStyle.code,
+      bgTheme: 'OBSIDIAN',
+      moodTag: _selectedMood,
     );
+    setState(() {
+      _isSubmitting = true;
+      _submitError = null;
+    });
+    try {
+      final submitted = await widget.onSubmit(result);
+      if (submitted && mounted) Navigator.pop(context, result);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _submitError = error is ApiException
+            ? error.message
+            : 'Could not post confession. Try again.';
+      });
+    } finally {
+      if (mounted) setState(() => _isSubmitting = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final charCount = _textCtrl.text.length;
+    final charCount = _characterCount;
 
     return Scaffold(
       backgroundColor: SpyceColors.dark950,
@@ -440,11 +475,11 @@ class _ConfessionComposePageState extends State<ConfessionComposePage> {
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w600,
-                            color: charCount > 2000
+                            color: charCount > kMaxConfessionLength
                                 ? Colors.red
-                                : (charCount < 10
+                                : (charCount < kMinConfessionLength
                                     ? SpyceColors.dark200
-                                    : SpyceColors.pinkSoft),
+                                    : SpyceColors.teal),
                           ),
                         ),
                       ),
@@ -455,7 +490,7 @@ class _ConfessionComposePageState extends State<ConfessionComposePage> {
                     width: double.infinity,
                     height: 48,
                     child: ElevatedButton(
-                      onPressed: _submit,
+                      onPressed: _canPost ? _submit : null,
                       style: ElevatedButton.styleFrom(
                         backgroundColor: SpyceColors.pink,
                         foregroundColor: Colors.white,
@@ -464,13 +499,22 @@ class _ConfessionComposePageState extends State<ConfessionComposePage> {
                           borderRadius: BorderRadius.circular(14),
                         ),
                       ),
-                      child: Text(
-                        'Post',
-                        style: GoogleFonts.syne(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
+                      child: _isSubmitting
+                          ? const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : Text(
+                              'Post',
+                              style: GoogleFonts.syne(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
                     ),
                   ),
                 ],
@@ -623,9 +667,27 @@ class _ConfessionComposePageState extends State<ConfessionComposePage> {
                 ),
                 contentPadding: EdgeInsets.zero,
               ),
-              onChanged: (_) => setState(() {}),
+              onChanged: (_) => setState(() => _submitError = null),
             ),
           ),
+          const SizedBox(height: 8),
+          Text(
+            '$_characterCount/$kMinConfessionLength minimum',
+            style: TextStyle(
+              color: _characterCount >= kMinConfessionLength
+                  ? SpyceColors.teal
+                  : SpyceColors.dark200,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          if (_submitError != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              _submitError!,
+              style: const TextStyle(color: SpyceColors.error, fontSize: 12),
+            ),
+          ],
         ],
       ),
     );

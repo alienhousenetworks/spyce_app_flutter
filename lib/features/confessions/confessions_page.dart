@@ -744,9 +744,10 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
   }
 
   Future<void> _compose() async {
-    final result = await ConfessionComposeSheet.show(context);
-    if (result == null) return;
+    await ConfessionComposeSheet.show(context, onSubmit: _submitComposedConfession);
+  }
 
+  Future<bool> _submitComposedConfession(ConfessionComposeResult result) async {
     try {
       final created = await ref
           .read(socialRepositoryProvider)
@@ -758,7 +759,7 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
             lat: lat,
             lon: lon,
           );
-      if (!mounted) return;
+      if (!mounted) return false;
       setState(() {
         mine = [
           created.copyWith(
@@ -775,56 +776,42 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
           backgroundColor: SpyceColors.teal,
         ),
       );
+      return true;
     } on ApiException catch (e) {
-      if (!mounted) return;
+      if (!mounted) return false;
       if (e.code == 'ugc_eula_required' || e.statusCode == 403) {
         final accepted = await _promptUgcEulaAcceptance();
-        if (accepted) {
-          try {
-            await ref.read(socialRepositoryProvider).acceptUgcEula();
-            final created = await ref
-                .read(socialRepositoryProvider)
-                .post(
-                  text: result.text,
-                  moodTag: result.moodTag,
-                  stylePreset: result.stylePreset,
-                  bgTheme: result.bgTheme,
-                  lat: lat,
-                  lon: lon,
-                  acceptUgcEula: true,
-                );
-            if (!mounted) return;
-            setState(() {
-              mine = [created.copyWith(isAuthor: true), ...mine];
-              showMine = true;
-            });
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('Confession posted successfully!'),
-                backgroundColor: SpyceColors.teal,
-              ),
-            );
-            return;
-          } catch (retryErr) {
-            if (!mounted) return;
-            final msg = retryErr is ApiException
-                ? retryErr.message
-                : '$retryErr';
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text('Could not post confession: $msg')),
-            );
-            return;
-          }
-        }
+        if (!accepted) return false;
+        await ref.read(socialRepositoryProvider).acceptUgcEula();
+        final created = await ref.read(socialRepositoryProvider).post(
+          text: result.text,
+          moodTag: result.moodTag,
+          stylePreset: result.stylePreset,
+          bgTheme: result.bgTheme,
+          lat: lat,
+          lon: lon,
+          acceptUgcEula: true,
+        );
+        if (!mounted) return false;
+        setState(() {
+          mine = [
+            created.copyWith(
+              isAuthor: true,
+              moodTag: created.moodTag ?? result.moodTag,
+            ),
+            ...mine,
+          ];
+          showMine = true;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Confession posted successfully!'),
+            backgroundColor: SpyceColors.teal,
+          ),
+        );
+        return true;
       }
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(e.message)));
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Could not post confession: $e')));
+      rethrow;
     }
   }
 
