@@ -1328,7 +1328,14 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                             label: const Text('Any Intent'),
                             selected: selectedIntent.isEmpty,
                             selectedColor: SpyceColors.flame,
+                            materialTapTargetSize:
+                                MaterialTapTargetSize.shrinkWrap,
+                            visualDensity: const VisualDensity(
+                              horizontal: -1,
+                              vertical: -2,
+                            ),
                             labelStyle: TextStyle(
+                              fontSize: 13,
                               color: selectedIntent.isEmpty
                                   ? Colors.white
                                   : Colors.white70,
@@ -1344,7 +1351,14 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                               label: Text(opt.name),
                               selected: isSel,
                               selectedColor: SpyceColors.flame,
+                              materialTapTargetSize:
+                                  MaterialTapTargetSize.shrinkWrap,
+                              visualDensity: const VisualDensity(
+                                horizontal: -1,
+                                vertical: -2,
+                              ),
                               labelStyle: TextStyle(
+                                fontSize: 13,
                                 color: isSel ? Colors.white : Colors.white70,
                               ),
                               onSelected: (sel) => setModal(() {
@@ -1354,10 +1368,11 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                           }),
                         ],
                       ),
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 8),
                     ],
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
+                      visualDensity: VisualDensity.compact,
                       title: const Text(
                         'Currently online only',
                         style: TextStyle(color: Colors.white),
