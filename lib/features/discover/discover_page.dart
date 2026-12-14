@@ -1368,7 +1368,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                           }),
                         ],
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 18),
                     ],
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
