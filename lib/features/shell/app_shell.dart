@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/location/location_bootstrap.dart';
 import '../../core/notifications/confession_notes_notifier.dart';
+import '../../core/notifications/dm_banner_host.dart';
 import '../../core/notifications/push_notification_service.dart';
 import '../../core/presence/presence_service.dart';
 import '../../core/theme/spyce_colors.dart';
@@ -42,6 +43,9 @@ class _AppShellState extends ConsumerState<AppShell>
       ref.read(presenceServiceProvider).start();
       // Watch incoming confession note requests for badge & local notification
       ref.read(confessionNotesWatcherProvider).start();
+      // Watch incoming DMs while app is open so the WhatsApp-style banner
+      // always appears even if FCM is suppressed while online
+      ref.read(incomingDmWatcherProvider).start();
       // Enforce location permission & GPS on first open — user cannot proceed without it
       final locOk = await ref
           .read(locationBootstrapProvider)

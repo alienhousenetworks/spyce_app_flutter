@@ -11,6 +11,7 @@ import '../../data/repositories/api_repositories.dart';
 import '../../features/chat/chat_page.dart';
 import '../config/firebase_options.dart';
 import 'confession_notes_notifier.dart';
+import 'dm_banner_host.dart';
 import 'incoming_call_kit.dart';
 import 'local_push.dart';
 import 'push_payload.dart';
@@ -178,8 +179,45 @@ class PushNotificationService {
             .refresh(notifyIfIncreased: false),
       );
     }
-    if (payload.type == 'NEW_MATCH' || payload.type == 'NEW_MESSAGE') {
+    if (payload.type == 'NEW_MATCH' || payload.isDirectMessage) {
       _ref.read(chatListRefreshProvider.notifier).state++;
+    }
+    if (payload.isDirectMessage) {
+      final convId = payload.conversationId?.trim() ?? '';
+      final activeConvId = _ref.read(activeChatConversationIdProvider);
+      debugPrint(
+        '[DM-BANNER] FCM foreground DM convId=$convId active=$activeConvId '
+        'life=${WidgetsBinding.instance.lifecycleState} type=${payload.type}',
+      );
+      // Suppress pop-up & tray alert if the user is already inside this chat.
+      if (convId.isNotEmpty && activeConvId == convId) {
+        return;
+      }
+      final life = WidgetsBinding.instance.lifecycleState;
+      final inForeground = life == null || life == AppLifecycleState.resumed;
+      if (inForeground) {
+        final senderName =
+            (message.notification?.title ?? payload.peerName ?? payload.title)
+                .trim();
+        final preview = (message.notification?.body ?? payload.body).trim();
+        final alertId =
+            '${convId}_${DateTime.now().millisecondsSinceEpoch}';
+        final initialAlert = InAppDmAlert(
+          id: alertId,
+          conversationId: convId,
+          senderName: senderName.isEmpty ? 'New message' : senderName,
+          messagePreview: preview.isEmpty ? 'Sent you a new message' : preview,
+          senderImage: payload.peerImage,
+          senderUserId: payload.peerUserId,
+        );
+        _ref.read(incomingDmWatcherProvider).markNotified(convId);
+        _ref.read(inAppDmBannerProvider.notifier).state = initialAlert;
+        if (initialAlert.senderImage == null ||
+            initialAlert.senderImage!.isEmpty) {
+          unawaited(_enrichDmBannerAvatar(initialAlert));
+        }
+        return;
+      }
     }
     // Android does not auto-display FCM while the app is open.
     await LocalPush.show(
@@ -187,6 +225,44 @@ class PushNotificationService {
       title: message.notification?.title,
       body: message.notification?.body,
     );
+  }
+
+  /// If the FCM payload didn't include `sender_image`, look up the peer's
+  /// avatar from conversations so the in-app DM banner shows their photo.
+  Future<void> _enrichDmBannerAvatar(InAppDmAlert alert) async {
+    if (alert.conversationId.isEmpty &&
+        (alert.senderUserId == null || alert.senderUserId!.isEmpty)) {
+      return;
+    }
+    try {
+      final convos = await _ref.read(chatRepositoryProvider).getConversations();
+      for (final c in convos) {
+        final matchesConv =
+            alert.conversationId.isNotEmpty && c.id == alert.conversationId;
+        final matchesPeer =
+            alert.senderUserId != null &&
+            alert.senderUserId!.isNotEmpty &&
+            c.peerUserId == alert.senderUserId;
+        if (matchesConv || matchesPeer) {
+          final current = _ref.read(inAppDmBannerProvider);
+          if (current?.id != alert.id) return;
+          final img = c.peerImage;
+          final name = (c.peerUsername != null && c.peerUsername!.isNotEmpty)
+              ? '@${c.peerUsername}'
+              : c.peerName;
+          _ref.read(inAppDmBannerProvider.notifier).state = current!.copyWith(
+            senderImage: (img != null && img.isNotEmpty) ? img : null,
+            senderName:
+                (current.senderName == 'New message' &&
+                    name != null &&
+                    name.isNotEmpty)
+                ? name
+                : null,
+          );
+          return;
+        }
+      }
+    } catch (_) {}
   }
 
   Future<void> _onOpened(RemoteMessage message) async {

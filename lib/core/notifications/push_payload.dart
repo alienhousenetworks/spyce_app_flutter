@@ -10,6 +10,7 @@ class PushPayload {
     this.callType,
     this.peerUserId,
     this.peerName,
+    this.peerImage,
     this.raw = const {},
   });
 
@@ -22,6 +23,7 @@ class PushPayload {
   final String? callType;
   final String? peerUserId;
   final String? peerName;
+  final String? peerImage;
   final Map<String, String> raw;
 
   bool get isCallEnded =>
@@ -47,6 +49,26 @@ class PushPayload {
     return (callId != null && callId!.isNotEmpty) &&
         ((callType != null && callType!.isNotEmpty) ||
             (callerId != null && callerId!.isNotEmpty));
+  }
+
+  bool get isDirectMessage {
+    if (isIncomingCall || isCallEnded || isConfessionNote) return false;
+    if (type == 'NEW_MESSAGE' ||
+        type == 'MESSAGE' ||
+        type == 'DM' ||
+        type == 'DIRECT_MESSAGE' ||
+        type == 'CHAT_MESSAGE' ||
+        type == 'CHAT.MESSAGE' ||
+        type == 'MESSAGE_NEW' ||
+        type == 'INCOMING_MESSAGE') {
+      return true;
+    }
+    return type != 'NEW_MATCH' &&
+        type != 'NEW_LIKE' &&
+        type != 'LIKE' &&
+        type != 'INCOMING_LIKE' &&
+        conversationId != null &&
+        conversationId!.isNotEmpty;
   }
 
   bool get isConfessionNote =>
@@ -77,7 +99,13 @@ class PushPayload {
   }
 
   String get body {
-    final v = (raw['body'] ?? '').trim();
+    final v =
+        (raw['body'] ??
+                raw['message_preview'] ??
+                raw['message'] ??
+                raw['text'] ??
+                '')
+            .trim();
     if (v.isNotEmpty) return v;
     if (isConfessionNote) return 'Someone sent a note on your confession';
     return switch (type) {
@@ -122,6 +150,12 @@ class PushPayload {
       callType: map['call_type'] ?? map['kind'],
       peerUserId: map['peer_user_id'] ?? map['sender_id'] ?? callerId,
       peerName: map['peer_name'] ?? map['name'] ?? callerName,
+      peerImage:
+          map['sender_image'] ??
+          map['peer_image'] ??
+          map['avatar'] ??
+          map['image_url'] ??
+          map['photo_url'],
       raw: map,
     );
   }

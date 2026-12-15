@@ -22,6 +22,7 @@ import 'package:uuid/uuid.dart';
 import '../../core/config/env.dart';
 import '../../core/network/api_exception.dart';
 import '../../core/notifications/confession_notes_notifier.dart';
+import '../../core/notifications/dm_banner_host.dart';
 import '../../core/storage/chat_local_store.dart';
 import '../../core/theme/spyce_colors.dart';
 import '../../core/utils/chat_display_name.dart';
@@ -1547,6 +1548,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
   Timer? _wsHeartbeat;
   Timer? _wsReconnect;
   bool _disposed = false;
+  StateController<String?>? _activeChatCtrl;
 
   String get _peerTitle {
     final supplied = widget.title?.trim();
@@ -1570,6 +1572,16 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
   @override
   void initState() {
     super.initState();
+    _activeChatCtrl = ref.read(activeChatConversationIdProvider.notifier);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_disposed) {
+        _activeChatCtrl?.state = widget.conversationId;
+        final banner = ref.read(inAppDmBannerProvider);
+        if (banner?.conversationId == widget.conversationId) {
+          ref.read(inAppDmBannerProvider.notifier).state = null;
+        }
+      }
+    });
     _isOnline = widget.isOnline;
     _lastSeen = widget.lastSeen;
     _load();
@@ -1758,6 +1770,9 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
   @override
   void dispose() {
     _disposed = true;
+    if (_activeChatCtrl?.state == widget.conversationId) {
+      _activeChatCtrl?.state = null;
+    }
     _highlightTimer?.cancel();
     _confessionExpiryTimer?.cancel();
     _wsHeartbeat?.cancel();

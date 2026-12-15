@@ -9,6 +9,7 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'core/amplify/amplify_bootstrap.dart';
 import 'core/auth/firebase_auth_service.dart';
 import 'core/network/connectivity_banner.dart';
+import 'core/notifications/dm_banner_host.dart';
 import 'core/notifications/local_push.dart';
 import 'core/notifications/push_notification_service.dart';
 import 'core/notifications/push_router.dart';
@@ -91,7 +92,9 @@ class SpyceApp extends ConsumerWidget {
       builder: (context, child) {
         return PushDeepLinkListener(
           child: ConnectivityBannerHost(
-            child: CallOverlayHost(child: child ?? const SizedBox.shrink()),
+            child: DmBannerHost(
+              child: CallOverlayHost(child: child ?? const SizedBox.shrink()),
+            ),
           ),
         );
       },
