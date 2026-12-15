@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:characters/characters.dart';
 
 import '../../core/network/api_exception.dart';
 import '../../core/theme/spyce_colors.dart';
@@ -8,6 +7,7 @@ import '../../core/utils/content_safety_validator.dart';
 import 'confession_constants.dart';
 import 'confession_formatter.dart';
 import 'confession_themes.dart';
+import 'confession_validation.dart';
 
 class ConfessionComposeResult {
   const ConfessionComposeResult({
@@ -66,12 +66,10 @@ class _ConfessionComposePageState extends State<ConfessionComposePage> {
   bool _isSubmitting = false;
   String? _submitError;
 
-  int get _characterCount => _textCtrl.text.characters.length;
-  bool get _hasVisibleText => _textCtrl.text.trim().isNotEmpty;
+  int get _characterCount => confessionCharacterCount(_textCtrl.text);
   bool get _canPost =>
-      _characterCount >= kMinConfessionLength &&
+      hasMinimumConfessionText(_textCtrl.text) &&
       _characterCount <= kMaxConfessionLength &&
-      _hasVisibleText &&
       !_isSubmitting;
 
   final List<String> _moodOptions = [
@@ -259,7 +257,7 @@ class _ConfessionComposePageState extends State<ConfessionComposePage> {
 
   Future<void> _submit() async {
     final text = _textCtrl.text;
-    if (_characterCount < kMinConfessionLength || !_hasVisibleText) {
+    if (!hasMinimumConfessionText(text)) {
       setState(
         () => _submitError =
             'Write at least $kMinConfessionLength characters.',
@@ -671,15 +669,8 @@ class _ConfessionComposePageState extends State<ConfessionComposePage> {
             ),
           ),
           const SizedBox(height: 8),
-          Text(
-            '$_characterCount/$kMinConfessionLength minimum',
-            style: TextStyle(
-              color: _characterCount >= kMinConfessionLength
-                  ? SpyceColors.teal
-                  : SpyceColors.dark200,
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-            ),
+          ConfessionMinimumCounter(
+            characterCount: _characterCount,
           ),
           if (_submitError != null) ...[
             const SizedBox(height: 4),

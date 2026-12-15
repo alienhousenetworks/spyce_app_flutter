@@ -20,9 +20,11 @@ import '../../shared/widgets/spyce_loaders.dart';
 import '../../shared/widgets/spyce_widgets.dart';
 import '../chat/chat_page.dart';
 import 'confession_compose_sheet.dart';
+import 'confession_constants.dart';
 import 'confession_formatter.dart';
 import 'confession_notes_inbox.dart';
 import 'confession_themes.dart';
+import 'confession_validation.dart';
 
 /// Tumblr-style anonymous confessions.
 /// - Feed: others only — like / plain repost (no quote note) / chat note
@@ -1894,6 +1896,9 @@ class _SendConfessionNoteSheetState extends State<_SendConfessionNoteSheet> {
   final _ctrl = TextEditingController();
   String? _errorText;
 
+  int get _characterCount => confessionCharacterCount(_ctrl.text);
+  bool get _canSend => hasMinimumConfessionText(_ctrl.text);
+
   @override
   void dispose() {
     _ctrl.dispose();
@@ -1922,31 +1927,41 @@ class _SendConfessionNoteSheetState extends State<_SendConfessionNoteSheet> {
             'Only if you both prefer each other\'s gender. If they accept, you can chat. Profiles stay hidden until then.',
             style: TextStyle(color: SpyceColors.dark100, fontSize: 13),
           ),
+          const SizedBox(height: 10),
+          Text(
+            'Write at least $kMinConfessionLength characters.',
+            style: TextStyle(color: SpyceColors.dark100, fontSize: 13),
+          ),
           const SizedBox(height: 14),
           TextField(
             controller: _ctrl,
             maxLines: 4,
             maxLength: 300,
-            onChanged: (_) {
-              if (_errorText != null) setState(() => _errorText = null);
-            },
+            onChanged: (_) => setState(() => _errorText = null),
             style: const TextStyle(color: SpyceColors.white),
             decoration: InputDecoration(
-              hintText: 'Your note (10–300 chars)…',
+              hintText: 'Your note…',
               errorText: _errorText,
             ),
           ),
+          const SizedBox(height: 8),
+          ConfessionMinimumCounter(characterCount: _characterCount),
           const SizedBox(height: 12),
           SpycePrimaryButton(
             label: 'Send request',
-            onPressed: () {
-              final text = _ctrl.text.trim();
-              if (text.length < 10) {
-                setState(() => _errorText = 'Write at least 10 characters');
-                return;
-              }
-              Navigator.pop(context, text);
-            },
+            onPressed: _canSend
+                ? () {
+                    final text = _ctrl.text;
+                    if (!hasMinimumConfessionText(text)) {
+                      setState(
+                        () => _errorText =
+                            'Write at least $kMinConfessionLength characters.',
+                      );
+                      return;
+                    }
+                    Navigator.pop(context, text);
+                  }
+                : null,
           ),
         ],
       ),
