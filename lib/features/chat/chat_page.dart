@@ -191,6 +191,16 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
 
   Future<void> _load({bool silent = false}) async {
     if (!silent) setState(() => loading = true);
+    final inboxCache = ChatLocalStore.instance;
+    if (items.isEmpty) {
+      final cachedConversations = await inboxCache.loadConversations();
+      if (mounted && items.isEmpty && cachedConversations.isNotEmpty) {
+        setState(() {
+          items = cachedConversations;
+          loading = false;
+        });
+      }
+    }
     try {
       final chat = ref.read(chatRepositoryProvider);
       final match = ref.read(matchRepositoryProvider);
@@ -204,7 +214,9 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
           if (e is ApiException && e.isSubscriptionRequired) {
             subError = e;
           }
-          return <ConversationItem>[];
+          // A temporary network error is not evidence that the user has no
+          // chats. Keep the last server-backed inbox snapshot visible.
+          return items;
         }),
         match.getMatches().catchError((Object e) {
           debugPrint('[Chats] getMatches failed: $e');
@@ -265,6 +277,7 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
       convos = _applyLocalPreview(convos);
       final myId = ref.read(authControllerProvider).user?.id;
       convos = await _hydrateUnreadCounts(convos, chat, myId);
+      await inboxCache.saveConversations(convos);
 
       // Permission: profile gender+sexuality flag AND /received/ API flag.
       // Button is hidden for combos that cannot see incoming likes.
@@ -306,13 +319,6 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
     } catch (_) {
       if (!mounted) return;
       setState(() {
-        items = [];
-        matches = [];
-        likes = [];
-        likesCount = 0;
-        canSeeLikes = false;
-        canViewFullLikeProfiles = false;
-        canLikeBackIncoming = false;
         loading = false;
       });
     }
@@ -1771,7 +1777,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
     final myId = ref.read(authControllerProvider).user?.id;
     final store = ChatLocalStore.instance;
 
-    // 1) Instant from device storage (48h vanish filter applied)
+    // 1) Show the locally cached history immediately while the server loads.
     final cached = await store.load(widget.conversationId, myId: myId);
     if (mounted && cached.isNotEmpty) {
       for (final message in cached) {

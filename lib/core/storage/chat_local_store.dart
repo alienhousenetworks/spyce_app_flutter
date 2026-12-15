@@ -5,20 +5,21 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../data/models/user_models.dart';
 import '../utils/chat_message_merge.dart';
 
-/// Device-local chat cache with WhatsApp-style **vanish after 48 hours**.
+/// Device-local chat cache for instant chat history rendering.
 ///
 /// - Load previous messages from device storage first (no DB wait).
 /// - Persist after network sync / send.
-/// - Auto-purge messages older than [vanishAfter].
 class ChatLocalStore {
   ChatLocalStore._();
   static final instance = ChatLocalStore._();
 
-  /// Vanish mode ON by default — messages older than this are dropped locally.
+  /// Retained for compatibility with older saved preferences. Message history
+  /// is no longer expired locally; the server is the source of truth.
   static const vanishAfter = Duration(hours: 48);
-  static const vanishModeDefault = true;
+  static const vanishModeDefault = false;
 
   static const _prefix = 'chat_msgs_v1_';
+  static const _conversationsKey = 'chat_conversations_v1';
   static const _vanishKey = 'chat_vanish_mode';
   static const _confessionNotesKey = 'chat_confession_notes_v1';
   static const _deletedConfessionsKey = 'deleted_confession_ids_v1';
@@ -26,12 +27,61 @@ class ChatLocalStore {
 
   Future<SharedPreferences> get _prefs => SharedPreferences.getInstance();
 
+  /// Read the last inbox snapshot for immediate display while the server loads.
+  Future<List<ConversationItem>> loadConversations() async {
+    try {
+      final raw = (await _prefs).getString(_conversationsKey);
+      if (raw == null || raw.isEmpty) return [];
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return [];
+      return decoded
+          .whereType<Map>()
+          .map((item) => ConversationItem.fromJson(
+                Map<String, dynamic>.from(item),
+              ))
+          .where((conversation) => conversation.id.isNotEmpty)
+          .toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// Persist the latest server inbox snapshot between section changes and app
+  /// updates. A successful server response replaces this cache.
+  Future<void> saveConversations(List<ConversationItem> conversations) async {
+    final data = conversations.map((conversation) {
+      return {
+        'id': conversation.id,
+        'other_user': {
+          'id': conversation.peerUserId,
+          'username': conversation.peerUsername,
+          'first_name': conversation.peerName,
+          'image_url': conversation.peerImage,
+          'is_online': conversation.isOnline,
+          'last_seen': conversation.lastSeen,
+        },
+        'last_message': conversation.lastMessage == null
+            ? null
+            : {
+                'content': {'text': conversation.lastMessage},
+                'sender_id': conversation.lastMessageSenderId,
+                'is_seen': conversation.lastMessageIsSeen,
+                'created_at': conversation.updatedAt?.toIso8601String(),
+              },
+        'updated_at': conversation.updatedAt?.toIso8601String(),
+        'unread_count': conversation.unreadCount,
+      };
+    }).toList();
+    await (await _prefs).setString(_conversationsKey, jsonEncode(data));
+  }
+
   /// Purge all locally cached chat messages and confession metadata on logout/delete.
   Future<void> clearAll() async {
     try {
       final p = await _prefs;
       final keys = p.getKeys().where((k) =>
           k.startsWith(_prefix) ||
+          k == _conversationsKey ||
           k == _vanishKey ||
           k == _confessionNotesKey ||
           k == _deletedConfessionsKey ||
@@ -182,7 +232,7 @@ class ChatLocalStore {
     await p.setBool(_vanishKey, on);
   }
 
-  /// Instant local load (filtered by vanish window when enabled).
+  /// Instant local load. The cache does not apply a time-based expiry.
   Future<List<ChatMessage>> load(String conversationId, {String? myId}) async {
     final p = await _prefs;
     final raw = p.getString(_key(conversationId));
@@ -191,8 +241,6 @@ class ChatLocalStore {
     try {
       final list = jsonDecode(raw);
       if (list is! List) return [];
-      final vanish = await isVanishModeOn();
-      final cutoff = DateTime.now().subtract(vanishAfter);
       final out = <ChatMessage>[];
       for (final item in list) {
         if (item is! Map) continue;
@@ -200,14 +248,6 @@ class ChatLocalStore {
           Map<String, dynamic>.from(item),
           myId: myId,
         );
-        // Keep opened one-time media banners and call history logs permanently.
-        final keepForever = (m.isMedia && m.isDeleted) || m.isCallLog;
-        if (vanish &&
-            !keepForever &&
-            m.createdAt != null &&
-            m.createdAt!.isBefore(cutoff)) {
-          continue;
-        }
         out.add(m);
       }
       final preAttach = dedupeChatMessages(out);
@@ -239,18 +279,9 @@ class ChatLocalStore {
     }
   }
 
-  /// Replace full conversation cache (applies vanish filter + ID dedupe).
+  /// Replace full conversation cache (deduplicated by message identity).
   Future<void> save(String conversationId, List<ChatMessage> messages) async {
-    final vanish = await isVanishModeOn();
-    final cutoff = DateTime.now().subtract(vanishAfter);
-    final kept = dedupeChatMessages(messages).where((m) {
-      if (!vanish) return true;
-      if ((m.isMedia && m.isDeleted) || m.isCallLog) return true;
-      if (m.createdAt == null) return true;
-      return !m.createdAt!.isBefore(cutoff);
-    }).toList();
-
-    final encoded = jsonEncode(kept.map(_toMap).toList());
+    final encoded = jsonEncode(dedupeChatMessages(messages).map(_toMap).toList());
     final p = await _prefs;
     await p.setString(_key(conversationId), encoded);
   }
