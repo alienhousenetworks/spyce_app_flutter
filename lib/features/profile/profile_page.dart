@@ -2340,7 +2340,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                 onPressed: _chooseThemeBg,
                 icon: const Icon(
                   Icons.palette_outlined,
-                  color: SpyceColors.pink,
+                  color: Colors.white,
                 ),
                 tooltip: 'Change Theme',
               ),
