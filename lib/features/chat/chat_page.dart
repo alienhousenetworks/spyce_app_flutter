@@ -1531,6 +1531,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
   String? _highlightedMessageId;
   Timer? _highlightTimer;
   Timer? _confessionExpiryTimer;
+  ConversationItem? _resolvedConversation;
   final Map<String, GlobalKey> _messageKeys = {};
   final Set<String> _markedSeen = {};
   late bool _isOnline;
@@ -1540,6 +1541,25 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
   Timer? _wsHeartbeat;
   Timer? _wsReconnect;
   bool _disposed = false;
+
+  String get _peerTitle {
+    final supplied = widget.title?.trim();
+    if (supplied != null &&
+        supplied.isNotEmpty &&
+        supplied.toLowerCase() != 'chat') {
+      return supplied;
+    }
+    return _resolvedConversation?.displayUsername ?? 'Chat';
+  }
+
+  String? get _peerImage {
+    final supplied = widget.peerImage?.trim();
+    if (supplied != null && supplied.isNotEmpty) return supplied;
+    return _resolvedConversation?.peerImage;
+  }
+
+  String? get _peerUserId =>
+      widget.peerUserId ?? _resolvedConversation?.peerUserId;
 
   @override
   void initState() {
@@ -1701,21 +1721,30 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
 
   /// Re-fetch conversation list presence for this peer (fresh online/last_seen).
   Future<void> _refreshPeerPresence() async {
-    final peerId = widget.peerUserId;
-    if (peerId == null || peerId.isEmpty) return;
     try {
       final list = await ref.read(chatRepositoryProvider).getConversations();
       ConversationItem? match;
-      for (final c in list) {
-        if (c.id == widget.conversationId || c.peerUserId == peerId) {
-          match = c;
+      for (final conversation in list) {
+        if (conversation.id == widget.conversationId) {
+          match = conversation;
           break;
         }
       }
+      final peerId = widget.peerUserId;
+      if (match == null && peerId != null && peerId.isNotEmpty) {
+        for (final conversation in list) {
+          if (conversation.peerUserId == peerId) {
+            match = conversation;
+            break;
+          }
+        }
+      }
       if (match == null || !mounted) return;
+      final resolved = match;
       setState(() {
-        _isOnline = match!.isOnline;
-        _lastSeen = match.lastSeen ?? _lastSeen;
+        _resolvedConversation = resolved;
+        _isOnline = resolved.isOnline;
+        _lastSeen = resolved.lastSeen ?? _lastSeen;
       });
     } catch (_) {}
   }
@@ -2026,7 +2055,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
   }
 
   void _openPeerProfile() {
-    final id = widget.peerUserId;
+    final id = _peerUserId;
     if (id == null || id.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Profile unavailable for this chat')),
@@ -2036,8 +2065,8 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
     context.push(
       '/app/user/$id',
       extra: {
-        'title': widget.title,
-        'image': widget.peerImage,
+        'title': _peerTitle,
+        'image': _peerImage,
         'fromChat': true,
       },
     );
@@ -2069,7 +2098,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
   ChatReplyPreview _replyPreviewFromMessage(ChatMessage m) {
     final senderName = m.isMe
         ? (ref.read(viewerUsernameProvider) ?? 'You')
-        : (widget.title ?? 'Match');
+        : _peerTitle;
     final preview = m.isMedia
         ? (m.isVideo ? '🎥 Video' : '📷 Photo')
         : m.text;
@@ -2093,9 +2122,9 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
     if (name != null && name.isNotEmpty) return name;
     final match = _findMessageById(reply.messageId);
     if (match != null) {
-      return match.isMe ? 'You' : (widget.title ?? 'Match');
+      return match.isMe ? 'You' : _peerTitle;
     }
-    return widget.title ?? 'Match';
+    return _peerTitle;
   }
 
   String _formatPeerHandle(String? raw) {
@@ -2110,7 +2139,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
     final targetSender = _resolveReplySender(reply, myId);
     final repliedToMe = targetSender == 'You';
     final peerHandle = _formatPeerHandle(
-      repliedToMe ? widget.title : (reply.senderName ?? widget.title),
+      repliedToMe ? _peerTitle : (reply.senderName ?? _peerTitle),
     );
     if (m.isMe) {
       return repliedToMe ? 'Replying to yourself' : 'Replying to $peerHandle';
@@ -2828,7 +2857,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
   }
 
   Future<void> _startCall(CallKind kind) async {
-    final peerId = widget.peerUserId;
+    final peerId = _peerUserId;
     if (peerId == null || peerId.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -2842,13 +2871,13 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
         .startCall(
           peerUserId: peerId,
           kind: kind,
-          peerName: widget.title,
+          peerName: _peerTitle,
           conversationId: widget.conversationId,
         );
   }
 
   Future<void> _onMenu(String value) async {
-    final peerId = widget.peerUserId;
+    final peerId = _peerUserId;
     final mod = ref.read(moderationRepositoryProvider);
     final chat = ref.read(chatRepositoryProvider);
 
@@ -3062,8 +3091,8 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
               Stack(
                 children: [
                   NetworkAvatar(
-                    url: widget.peerImage,
-                    name: widget.title,
+                    url: _peerImage,
+                    name: _peerTitle,
                     size: 36,
                   ),
                   if (_isOnline)
@@ -3095,7 +3124,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
                       children: [
                         Flexible(
                           child: Text(
-                            displayChatName(widget.title, fallback: 'Chat'),
+                            displayChatName(_peerTitle, fallback: 'Chat'),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: GoogleFonts.syne(
@@ -3277,7 +3306,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
                       : _ReplyPreviewBar(
                           senderName: _replyingTo!.isMe
                               ? 'Replying to yourself'
-                              : 'Replying to ${_formatPeerHandle(widget.title)}',
+                              : 'Replying to ${_formatPeerHandle(_peerTitle)}',
                           previewText: _replyingTo!.isMedia
                               ? (_replyingTo!.isVideo
                                     ? '🎥 Video'
