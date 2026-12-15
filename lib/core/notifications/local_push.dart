@@ -98,18 +98,44 @@ class LocalPush {
       importance: Importance.high,
       priority: Priority.high,
       icon: 'ic_stat_spyce',
-      color: Color(0xFFFF5122),
+      largeIcon: DrawableResourceAndroidBitmap('ic_launcher_foreground'),
+      color: Color(0xFFD83A14),
       playSound: true,
       enableVibration: true,
     );
 
-    await _plugin.show(
-      _idFor(payload),
-      resolvedTitle.isEmpty ? 'SPYCE' : resolvedTitle,
-      resolvedBody,
-      const NotificationDetails(android: android),
-      payload: jsonEncode(payload.raw),
-    );
+    final notifId = _idFor(payload);
+    final notifTitle = resolvedTitle.isEmpty ? 'SPYCE' : resolvedTitle;
+    final notifPayload = jsonEncode(payload.raw);
+    try {
+      await _plugin.show(
+        notifId,
+        notifTitle,
+        resolvedBody,
+        const NotificationDetails(android: android),
+        payload: notifPayload,
+      );
+    } catch (e) {
+      debugPrint('[FCM] LocalPush.show with largeIcon failed, retrying without: $e');
+      const fallbackAndroid = AndroidNotificationDetails(
+        androidDefaultChannelId,
+        'SPYCE',
+        channelDescription: 'Matches, messages, and account alerts',
+        importance: Importance.high,
+        priority: Priority.high,
+        icon: 'ic_stat_spyce',
+        color: Color(0xFFD83A14),
+        playSound: true,
+        enableVibration: true,
+      );
+      await _plugin.show(
+        notifId,
+        notifTitle,
+        resolvedBody,
+        const NotificationDetails(android: fallbackAndroid),
+        payload: notifPayload,
+      );
+    }
   }
 
   static int _idFor(PushPayload payload) {
