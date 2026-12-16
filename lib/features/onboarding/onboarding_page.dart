@@ -181,9 +181,23 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
             }
             sexualityLocked = true;
           }
-          if (profile.intentId != null && profile.intentId!.isNotEmpty) {
-            if (intentOpts.any((o) => o.id == profile.intentId)) {
-              selectedIntent = profile.intentId;
+          final rawIntentId = profile.intentId?.trim() ?? '';
+          final rawIntentLabel = profile.intentLabel?.trim() ?? '';
+          if (rawIntentId.isNotEmpty || rawIntentLabel.isNotEmpty) {
+            final validIntent = intentOpts.where((o) {
+              final oid = o.id.trim().toLowerCase();
+              final oname = o.name.trim().toLowerCase();
+              return (rawIntentId.isNotEmpty &&
+                      (oid == rawIntentId.toLowerCase() ||
+                          oname == rawIntentId.toLowerCase())) ||
+                  (rawIntentLabel.isNotEmpty &&
+                      (oid == rawIntentLabel.toLowerCase() ||
+                          oname == rawIntentLabel.toLowerCase()));
+            });
+            if (validIntent.isNotEmpty) {
+              selectedIntent = validIntent.first.id;
+            } else if (rawIntentId.isNotEmpty) {
+              selectedIntent = rawIntentId;
             }
           }
 

@@ -96,14 +96,29 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
         ...loaded.languageLabels,
         ...loaded.languageIds,
       ]);
+      final loadedIntents = results[2] as List<CatalogOption>;
+      final rawIntentId = loaded.intentId?.trim() ?? '';
+      final rawIntentLabel = loaded.intentLabel?.trim() ?? '';
+      final matchedIntent = loadedIntents.where((o) {
+        final oid = o.id.trim().toLowerCase();
+        final oname = o.name.trim().toLowerCase();
+        return (rawIntentId.isNotEmpty &&
+                (oid == rawIntentId.toLowerCase() ||
+                    oname == rawIntentId.toLowerCase())) ||
+            (rawIntentLabel.isNotEmpty &&
+                (oid == rawIntentLabel.toLowerCase() ||
+                    oname == rawIntentLabel.toLowerCase()));
+      }).firstOrNull;
       setState(() {
         profile = loaded.copyWith(
+          intentId: matchedIntent?.id ?? loaded.intentId,
+          intentLabel: matchedIntent?.name ?? loaded.intentLabel,
           languageLabels: fixedLangs.isNotEmpty
               ? fixedLangs
               : loaded.languageLabels,
         );
         sexualityOpts = results[1] as List<CatalogOption>;
-        intentOpts = results[2] as List<CatalogOption>;
+        intentOpts = loadedIntents;
         genderOpts = results[3] as List<CatalogOption>;
         turnOnOpts = results[4] as List<CatalogOption>;
         languageOpts = langs;
@@ -449,6 +464,17 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
       return;
     }
     String? selected = currentId;
+    if (selected != null &&
+        selected.trim().isNotEmpty &&
+        !options.any((o) => o.id == selected)) {
+      final norm = selected.trim().toLowerCase();
+      final match = options.where(
+        (o) =>
+            o.id.trim().toLowerCase() == norm ||
+            o.name.trim().toLowerCase() == norm,
+      );
+      if (match.isNotEmpty) selected = match.first.id;
+    }
     final ok = await showModalBottomSheet<bool>(
       context: context,
       backgroundColor: SpyceColors.dark800,
