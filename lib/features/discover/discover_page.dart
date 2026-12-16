@@ -384,7 +384,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
   /// Enter variety mode once: short 2-line bridge page, then more profiles.
   Future<void> _enterVarietyAndContinue({bool keepProfiles = true}) async {
     if (filters['currently_online'] == true) return;
-    if (_varietyMode || _enteringVariety) return;
+    if (((filters['distance'] as num?)?.toDouble() ?? 0) > 0) return;
     if (_varietyMode || _enteringVariety) return;
     _enteringVariety = true;
     final keep = keepProfiles && profiles.isNotEmpty;
@@ -432,8 +432,17 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     _isProfileIncomplete = false;
     _missingFields = [];
 
+    final maxDistanceKm = filters['location_mode'] == 'region'
+        ? 0.0
+        : ((filters['distance'] as num?)?.toDouble() ?? 0.0);
     var resolved = _withResolvedLanguages(res.results)
         .where((p) => !_isMatchedProfile(p))
+        .where(
+          (p) =>
+              maxDistanceKm <= 0 ||
+              p.distanceKm == null ||
+              p.distanceKm! <= maxDistanceKm,
+        )
         .toList();
     showPaywall = false;
     _pruneLiked();
