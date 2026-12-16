@@ -363,10 +363,10 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
         .toList();
   }
 
-  /// Widen discovery so the feed does not stop — only informs the user.
-  /// Keep the user's age slider bounds (do not force 18–100).
-  void _applyRelaxedFilters() {
-    filters = {
+  /// Build a relaxed copy of filters for variety mode without overwriting the
+  /// user's saved [filters] (so reopening the Filters sheet keeps Near me/km).
+  Map<String, dynamic> _relaxedFilters() {
+    final relaxed = <String, dynamic>{
       ...filters,
       'distance': 0,
       'location_mode': 'distance',
@@ -374,17 +374,17 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
       'include_liked': true,
       // Age range stays whatever the user set in filters
     };
-    filters.remove('city');
-    filters.remove('state');
-    filters.remove('country');
-    filters.remove('city_lat');
-    filters.remove('city_lon');
+    relaxed.remove('city');
+    relaxed.remove('state');
+    relaxed.remove('country');
+    relaxed.remove('city_lat');
+    relaxed.remove('city_lon');
+    return relaxed;
   }
 
   /// Enter variety mode once: short 2-line bridge page, then more profiles.
   Future<void> _enterVarietyAndContinue({bool keepProfiles = true}) async {
     if (filters['currently_online'] == true) return;
-    if (((filters['distance'] as num?)?.toDouble() ?? 0) > 0) return;
     if (_varietyMode || _enteringVariety) return;
     _enteringVariety = true;
     final keep = keepProfiles && profiles.isNotEmpty;
@@ -393,7 +393,6 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
       _showVarietyBridge = true;
       // Bridge sits right after current last profile (or at 0 if starting fresh)
       _bridgePageIndex = keep ? profiles.length : 0;
-      _applyRelaxedFilters();
     });
     try {
       await _load(0, append: keep);
@@ -432,7 +431,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     _isProfileIncomplete = false;
     _missingFields = [];
 
-    final maxDistanceKm = filters['location_mode'] == 'region'
+    final maxDistanceKm = (_varietyMode || filters['location_mode'] == 'region')
         ? 0.0
         : ((filters['distance'] as num?)?.toDouble() ?? 0.0);
     var resolved = _withResolvedLanguages(res.results)
@@ -522,12 +521,13 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
       final Future<void>? matchesSync = (cursor == 0 && !append)
           ? _refreshMatchedUsers(pruneCurrent: false)
           : null;
+      final activeFilters = _varietyMode ? _relaxedFilters() : filters;
       final res = await ref
           .read(feedRepositoryProvider)
           .getFeed(
             cursor: cursor,
             refresh: refresh || (cursor == 0 && !append),
-            filters: filters,
+            filters: activeFilters,
           );
       if (matchesSync != null) {
         await matchesSync;
