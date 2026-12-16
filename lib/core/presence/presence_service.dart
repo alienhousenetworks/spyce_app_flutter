@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 
+import '../../data/models/user_models.dart';
 import '../../data/repositories/api_repositories.dart';
 
 /// Keeps Redis presence / last_active fresh while the app is in the foreground.
@@ -155,3 +156,56 @@ final presenceServiceProvider = Provider<PresenceService>((ref) {
   ref.onDispose(service.stop);
   return service;
 });
+
+/// Live presence snapshot for a matched peer, shared across Chat list,
+/// Chat thread header, and PeerProfilePage so all three always agree.
+class PeerPresence {
+  const PeerPresence({required this.isOnline, this.lastSeen});
+
+  final bool isOnline;
+  final String? lastSeen;
+}
+
+class PeerPresenceNotifier extends StateNotifier<Map<String, PeerPresence>> {
+  PeerPresenceNotifier(this._ref) : super(const {});
+
+  final Ref _ref;
+  bool _refreshing = false;
+
+  void updateFromConversations(List<ConversationItem> convos) {
+    if (convos.isEmpty) return;
+    final next = Map<String, PeerPresence>.from(state);
+    var changed = false;
+    for (final c in convos) {
+      final uid = c.peerUserId?.trim();
+      if (uid == null || uid.isEmpty) continue;
+      final prev = next[uid];
+      final nextLastSeen = c.isOnline ? 'Online' : (c.lastSeen ?? prev?.lastSeen);
+      if (prev == null ||
+          prev.isOnline != c.isOnline ||
+          prev.lastSeen != nextLastSeen) {
+        next[uid] = PeerPresence(isOnline: c.isOnline, lastSeen: nextLastSeen);
+        changed = true;
+      }
+    }
+    if (changed) state = next;
+  }
+
+  Future<void> refresh() async {
+    if (_refreshing) return;
+    _refreshing = true;
+    try {
+      final convos = await _ref.read(chatRepositoryProvider).getConversations();
+      updateFromConversations(convos);
+    } catch (_) {
+      // Keep last known presence on transient network error
+    } finally {
+      _refreshing = false;
+    }
+  }
+}
+
+final peerPresenceProvider =
+    StateNotifierProvider<PeerPresenceNotifier, Map<String, PeerPresence>>(
+      (ref) => PeerPresenceNotifier(ref),
+    );

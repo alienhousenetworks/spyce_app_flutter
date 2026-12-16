@@ -2935,7 +2935,14 @@ class UserProfile {
   }
 
   /// Map to FeedProfile so peer UI can reuse feed layout pieces.
-  FeedProfile toFeedProfile() {
+  FeedProfile toFeedProfile({
+    bool? onlineOverride,
+    String? lastSeenOverride,
+  }) {
+    final effectiveOnline = (onlineOverride ?? isOnline) && !hideOnlineStatus;
+    final effectiveLastSeen = hideOnlineStatus
+        ? null
+        : (effectiveOnline ? 'Online' : (lastSeenOverride ?? lastSeen));
     return FeedProfile(
       id: id,
       userId: id,
@@ -2956,8 +2963,8 @@ class UserProfile {
       layoutId: layoutId,
       bgId: bgId,
       bgVariantId: bgVariantId,
-      isOnline: isOnline && !hideOnlineStatus,
-      lastSeen: hideOnlineStatus ? null : lastSeen,
+      isOnline: effectiveOnline,
+      lastSeen: effectiveLastSeen,
       turnOns: turnOnLabels.isNotEmpty ? turnOnLabels : turnOnIds,
       turnOnItems: turnOnItems.isNotEmpty
           ? turnOnItems
@@ -3124,7 +3131,12 @@ class UserProfile {
       genderLabel: labelOf(json['gender_detail'] ?? json['gender']),
       sexualityId: idOf(json['sexuality']),
       sexualityLabel: labelOf(json['sexuality_detail'] ?? json['sexuality']),
-      intentId: idOf(json['intent']),
+      intentId: () {
+        final rawId = idOf(json['intent'])?.trim();
+        if (rawId != null && rawId.isNotEmpty) return rawId;
+        final detailId = idOf(json['intent_detail'])?.trim();
+        return (detailId != null && detailId.isNotEmpty) ? detailId : null;
+      }(),
       intentLabel: labelOf(json['intent_detail'] ?? json['intent']),
       preferredGenderIds: idList(
         json['preferred_genders'] ?? json['preferred_genders_detail'],

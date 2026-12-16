@@ -23,6 +23,7 @@ import '../../core/config/env.dart';
 import '../../core/network/api_exception.dart';
 import '../../core/notifications/confession_notes_notifier.dart';
 import '../../core/notifications/dm_banner_host.dart';
+import '../../core/presence/presence_service.dart';
 import '../../core/storage/chat_local_store.dart';
 import '../../core/theme/spyce_colors.dart';
 import '../../core/utils/chat_display_name.dart';
@@ -245,6 +246,7 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
       }
 
       var convos = results[0] as List<ConversationItem>;
+      ref.read(peerPresenceProvider.notifier).updateFromConversations(convos);
       final m = [...(results[1] as List<MatchItem>)]
         ..sort((a, b) {
           final at = a.matchedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
@@ -882,6 +884,7 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
     final confessionNotesCount = ref.watch(
       incomingConfessionNotesCountProvider,
     );
+    final presenceMap = ref.watch(peerPresenceProvider);
 
     // Split conversations into:
     // 1) Normal chat list: conversations where a chat has already been initiated.
@@ -1393,7 +1396,11 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
                                   url: c.peerImage,
                                   name: displayName,
                                   size: 54,
-                                  online: c.isOnline,
+                                  online:
+                                      (c.peerUserId != null
+                                          ? presenceMap[c.peerUserId!]?.isOnline
+                                          : null) ??
+                                      c.isOnline,
                                   ring: c.unreadCount > 0,
                                 ),
                               ),
@@ -1741,6 +1748,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
   Future<void> _refreshPeerPresence() async {
     try {
       final list = await ref.read(chatRepositoryProvider).getConversations();
+      ref.read(peerPresenceProvider.notifier).updateFromConversations(list);
       ConversationItem? match;
       for (final conversation in list) {
         if (conversation.id == widget.conversationId) {
@@ -3101,6 +3109,15 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
         unawaited(_refreshLocalCallLogs());
       }
     });
+    final sharedPresence = _peerUserId != null
+        ? ref.watch(peerPresenceProvider)[_peerUserId!]
+        : null;
+    final headerOnline = sharedPresence?.isOnline ?? _isOnline;
+    final headerLastSeen = sharedPresence != null
+        ? (sharedPresence.isOnline
+              ? 'Online'
+              : (sharedPresence.lastSeen ?? _lastSeen))
+        : _lastSeen;
     return Scaffold(
       appBar: AppBar(
         titleSpacing: 0,
@@ -3116,7 +3133,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
                     name: _peerTitle,
                     size: 36,
                   ),
-                  if (_isOnline)
+                  if (headerOnline)
                     Positioned(
                       right: 0,
                       bottom: 0,
@@ -3165,17 +3182,17 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
                     const SizedBox(height: 1),
                     Text(
                       PresenceLabels.display(
-                        isOnline: _isOnline,
-                        lastSeenLabel: _lastSeen,
+                        isOnline: headerOnline,
+                        lastSeenLabel: headerLastSeen,
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: _isOnline
+                        color: headerOnline
                             ? SpyceColors.onlineSoft
                             : SpyceColors.dark200,
                         fontSize: 12,
-                        fontWeight: _isOnline
+                        fontWeight: headerOnline
                             ? FontWeight.w600
                             : FontWeight.w400,
                       ),

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../core/network/api_exception.dart';
+import '../../core/presence/presence_service.dart';
 import '../../core/theme/spyce_colors.dart';
 import '../../core/utils/profile_age.dart';
 import '../../core/utils/language_labels.dart';
@@ -47,11 +50,24 @@ class _PeerProfilePageState extends ConsumerState<PeerProfilePage> {
   String? error;
   bool liked = false;
   bool liking = false;
+  Timer? _presenceTimer;
 
   @override
   void initState() {
     super.initState();
     _load();
+    // Refresh shared live presence immediately and every 20s while viewing
+    unawaited(ref.read(peerPresenceProvider.notifier).refresh());
+    _presenceTimer = Timer.periodic(
+      const Duration(seconds: 20),
+      (_) => unawaited(ref.read(peerPresenceProvider.notifier).refresh()),
+    );
+  }
+
+  @override
+  void dispose() {
+    _presenceTimer?.cancel();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -240,7 +256,11 @@ class _PeerProfilePageState extends ConsumerState<PeerProfilePage> {
   Widget build(BuildContext context) {
     final p = profile;
     final title = p?.displayName ?? widget.initialName ?? 'Profile';
-    final feed = p?.toFeedProfile();
+    final livePresence = ref.watch(peerPresenceProvider)[widget.userId];
+    final feed = p?.toFeedProfile(
+      onlineOverride: livePresence?.isOnline,
+      lastSeenOverride: livePresence?.lastSeen,
+    );
 
     return Scaffold(
       backgroundColor: SpyceColors.dark950,
