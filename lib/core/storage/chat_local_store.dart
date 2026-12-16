@@ -471,18 +471,6 @@ class ChatLocalStore {
       final note = entry['note_text']?.toString().trim() ?? '';
       if (conv == conversationId && note.isNotEmpty) return note;
     }
-    if (bindUnbound) {
-      for (final entry in list.reversed) {
-        if (!_entryMatchesOwner(entry, myId)) continue;
-        final conv = entry['conversation_id']?.toString() ?? '';
-        final note = entry['note_text']?.toString().trim() ?? '';
-        if (conv.isEmpty && note.isNotEmpty) {
-          entry['conversation_id'] = conversationId;
-          await p.setString(_confessionNotesKey, jsonEncode(list));
-          return note;
-        }
-      }
-    }
     return null;
   }
 
@@ -520,18 +508,6 @@ class ChatLocalStore {
           if (conv.isNotEmpty && conv == conversationId) {
             matched = entry;
             break;
-          }
-        }
-        if (matched == null) {
-          for (final entry in list.reversed) {
-            if (!_entryMatchesOwner(entry, myId)) continue;
-            final conv = entry['conversation_id']?.toString() ?? '';
-            if (conv.isEmpty) {
-              matched = entry;
-              entry['conversation_id'] = conversationId;
-              changed = true;
-              break;
-            }
           }
         }
         if (matched != null && matched['context'] is Map) {
