@@ -204,6 +204,7 @@ class CallController extends StateNotifier<CallUiState> {
   bool _renderersReady = false;
   bool _acceptInFlight = false;
   bool _peerReady = false;
+  bool _offerSent = false;
   bool _listening = false;
   bool _hasInboundMedia = false;
   bool _metricsSubmitted = false;
@@ -1082,19 +1083,8 @@ class CallController extends StateNotifier<CallUiState> {
           if (_peerReady) {
             _startTurnTimer();
           }
-          if (_isInitiator && _peerReady) {
+          if (_isInitiator && _peerReady && !_offerSent) {
             unawaited(_createOffer());
-          } else if (_isInitiator && !_peerReady) {
-            // Offer after peer finishes setup
-            unawaited(() async {
-              for (var i = 0; i < 20 && !_peerReady; i++) {
-                await Future<void>.delayed(const Duration(milliseconds: 100));
-              }
-              if (_isInitiator && _peerReady) {
-                _startTurnTimer();
-                await _createOffer();
-              }
-            }());
           }
         case 'call.connected':
           if (_hasInboundMedia) {
@@ -1349,6 +1339,7 @@ class CallController extends StateNotifier<CallUiState> {
     _connectedAt = null;
     _iceConnectedAt = null;
     _peerReady = false;
+    _offerSent = false;
     _pendingOffer = null;
     _pendingLocalCandidates.clear();
     _localCandidateCount = 0;
@@ -1492,6 +1483,11 @@ class CallController extends StateNotifier<CallUiState> {
     if (!isInitiator || _negotiationStartedAt != null) {
       _startTurnTimer();
     }
+    // If call.accepted arrived while peer/camera/ICE setup was still running,
+    // send the offer now instead of staying stuck on "Connecting…".
+    if (isInitiator && _negotiationStartedAt != null && !_offerSent) {
+      unawaited(_createOffer());
+    }
   }
 
   void _startTurnTimer() {
@@ -1634,6 +1630,7 @@ class CallController extends StateNotifier<CallUiState> {
   }
 
   Future<void> _createOffer({bool iceRestart = false}) async {
+    _offerSent = true;
     final pc = _pc;
     if (pc == null || _creatingOffer) return;
     _creatingOffer = true;
@@ -2040,6 +2037,7 @@ class CallController extends StateNotifier<CallUiState> {
     _turnTimer?.cancel();
     _mediaWatchdog?.cancel();
     _peerReady = false;
+    _offerSent = false;
     _hasInboundMedia = false;
     try {
       final tracks = _localStream?.getTracks() ?? [];
