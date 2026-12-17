@@ -1121,6 +1121,7 @@ class ConversationItem {
     this.lastSeen,
     this.lastMessageSenderId,
     this.lastMessageIsSeen,
+    this.hasOtherUserLeft = false,
   });
 
   final String id;
@@ -1137,6 +1138,7 @@ class ConversationItem {
   final String? lastSeen;
   final String? lastMessageSenderId;
   final bool? lastMessageIsSeen;
+  final bool hasOtherUserLeft;
 
   /// Chat list label, without the handle marker.
   String get displayUsername {
@@ -1169,6 +1171,7 @@ class ConversationItem {
     String? lastSeen,
     String? lastMessageSenderId,
     bool? lastMessageIsSeen,
+    bool? hasOtherUserLeft,
   }) {
     return ConversationItem(
       id: id,
@@ -1183,6 +1186,7 @@ class ConversationItem {
       lastSeen: lastSeen ?? this.lastSeen,
       lastMessageSenderId: lastMessageSenderId ?? this.lastMessageSenderId,
       lastMessageIsSeen: lastMessageIsSeen ?? this.lastMessageIsSeen,
+      hasOtherUserLeft: hasOtherUserLeft ?? this.hasOtherUserLeft,
     );
   }
 
@@ -1325,6 +1329,12 @@ class ConversationItem {
         ? rawUnread.toInt()
         : int.tryParse(rawUnread?.toString() ?? '') ?? 0;
 
+    final hasOtherUserLeft =
+        json['has_other_user_left'] == true ||
+        json['other_user_left'] == true ||
+        json['is_closed'] == true ||
+        (lastText?.trim().toLowerCase() == 'left the chat.');
+
     return ConversationItem(
       id: (json['id'] ?? '').toString(),
       peerName: peerName,
@@ -1338,6 +1348,7 @@ class ConversationItem {
       lastSeen: lastSeen,
       lastMessageSenderId: lastSenderId,
       lastMessageIsSeen: lastIsSeen,
+      hasOtherUserLeft: hasOtherUserLeft,
     );
   }
 }

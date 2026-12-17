@@ -221,6 +221,9 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
       if (u != null) nextUsernames.add(u);
     }
     for (final c in convosRes ?? const <ConversationItem>[]) {
+      // Once the other user leaves/unmatches, the match has ended even if the
+      // remaining user hasn't left the closed chat yet — allow rediscovery.
+      if (c.hasOtherUserLeft) continue;
       if (c.peerUserId != null && c.peerUserId!.isNotEmpty) {
         nextIds.add(c.peerUserId!);
       }
@@ -234,6 +237,12 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     _matchedUsernames
       ..clear()
       ..addAll(nextUsernames);
+    debugPrint(
+      '[DiscoverMatchFilter] matches=${matchesRes?.length} '
+      'convos=${convosRes?.length} '
+      'leftConvos=${convosRes?.where((c) => c.hasOtherUserLeft).length} '
+      'excludedUsernames=$_matchedUsernames',
+    );
 
     if (pruneCurrent) {
       final before = profiles.length;
@@ -472,6 +481,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     final maxDistanceKm = (_varietyMode || filters['location_mode'] == 'region')
         ? 0.0
         : ((filters['distance'] as num?)?.toDouble() ?? 0.0);
+    final rawUsernames = res.results.map((p) => p.username).toList();
     var resolved = _withResolvedLanguages(res.results)
         .where((p) => !_isMatchedProfile(p))
         .where(
@@ -481,6 +491,10 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
               p.distanceKm! <= maxDistanceKm,
         )
         .toList();
+    debugPrint(
+      '[DiscoverFeed] raw=${rawUsernames.length} $rawUsernames '
+      'kept=${resolved.length} maxDist=$maxDistanceKm',
+    );
     showPaywall = false;
     _pruneLiked();
     // Server like:ts TTL is the source of truth. Do not keep a card liked
