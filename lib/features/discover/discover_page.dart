@@ -33,6 +33,7 @@ class DiscoverPage extends ConsumerStatefulWidget {
 class _DiscoverPageState extends ConsumerState<DiscoverPage> {
   final _pageCtrl = PageController();
   final _liked = <String>{};
+  final _messaged = <String>{};
   final _likedAtMs = <String, int>{};
   final _matchedUserIds = <String>{};
   final _matchedUsernames = <String>{};
@@ -66,6 +67,10 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
 
   /// PageView index where the bridge sits (profiles after it are offset by 1).
   int _bridgePageIndex = 0;
+
+  /// Human-readable label of the active intent filter (e.g. "New friends")
+  /// used to strictly filter pre-bridge feed cards by dating intent.
+  String _selectedIntentName = '';
 
   /// distance 0 = Anywhere (worldwide). 1–1000 = radius km. Default Anywhere.
   Map<String, dynamic> filters = {
@@ -237,12 +242,6 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     _matchedUsernames
       ..clear()
       ..addAll(nextUsernames);
-    debugPrint(
-      '[DiscoverMatchFilter] matches=${matchesRes?.length} '
-      'convos=${convosRes?.length} '
-      'leftConvos=${convosRes?.where((c) => c.hasOtherUserLeft).length} '
-      'excludedUsernames=$_matchedUsernames',
-    );
 
     if (pruneCurrent) {
       final before = profiles.length;
@@ -426,6 +425,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     relaxed.remove('country');
     relaxed.remove('city_lat');
     relaxed.remove('city_lon');
+    relaxed.remove('intent');
     return relaxed;
   }
 
@@ -481,7 +481,12 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     final maxDistanceKm = (_varietyMode || filters['location_mode'] == 'region')
         ? 0.0
         : ((filters['distance'] as num?)?.toDouble() ?? 0.0);
-    final rawUsernames = res.results.map((p) => p.username).toList();
+    final activeIntentId = _varietyMode
+        ? ''
+        : (filters['intent']?.toString().trim().toLowerCase() ?? '');
+    final activeIntentName = _varietyMode
+        ? ''
+        : _selectedIntentName.trim().toLowerCase();
     var resolved = _withResolvedLanguages(res.results)
         .where((p) => !_isMatchedProfile(p))
         .where(
@@ -490,11 +495,14 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
               p.distanceKm == null ||
               p.distanceKm! <= maxDistanceKm,
         )
+        .where((p) {
+          if (activeIntentId.isEmpty && activeIntentName.isEmpty) return true;
+          final pi = p.intent?.trim().toLowerCase() ?? '';
+          if (pi.isEmpty) return false;
+          return (activeIntentName.isNotEmpty && pi == activeIntentName) ||
+              (activeIntentId.isNotEmpty && pi == activeIntentId);
+        })
         .toList();
-    debugPrint(
-      '[DiscoverFeed] raw=${rawUsernames.length} $rawUsernames '
-      'kept=${resolved.length} maxDist=$maxDistanceKm',
-    );
     showPaywall = false;
     _pruneLiked();
     // Server like:ts TTL is the source of truth. Do not keep a card liked
@@ -709,6 +717,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
         return;
       }
       ref.read(chatListRefreshProvider.notifier).state++;
+      setState(() => _messaged.add(p.userId ?? p.id));
       _showToast('Message sent to ${p.shortName}');
     } on ApiException catch (e) {
       if (mounted) _showToast(e.message);
@@ -1468,6 +1477,16 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                         _varietyMode = false;
                         _showVarietyBridge = false;
                         _bridgePageIndex = 0;
+                        final pickedIntentOpt = intentOptions
+                            .where(
+                              (o) =>
+                                  o.id == selectedIntent ||
+                                  o.name == selectedIntent,
+                            )
+                            .firstOrNull;
+                        _selectedIntentName = selectedIntent.isEmpty
+                            ? ''
+                            : (pickedIntentOpt?.name ?? selectedIntent);
                         filters = {
                           ...filters,
                           'min_age': minAge.round(),
