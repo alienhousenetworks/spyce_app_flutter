@@ -45,6 +45,11 @@ import '../premium/subscription_paywall.dart';
 /// Increment to silently refresh the Chat tab (new matches + conversations).
 final chatListRefreshProvider = StateProvider<int>((ref) => 0);
 
+/// Emitted whenever the user leaves/unmatches a chat so Discover immediately
+/// clears local session match/like state for that peer and refreshes the feed.
+final unmatchedPeerEventProvider =
+    StateProvider<({String? userId, String? username, int seq})?>((ref) => null);
+
 /// Increment whenever a confession is deleted so open chat threads immediately
 /// collapse its confession reply banner to "Replied to a confession".
 final confessionDeletedRefreshProvider = StateProvider<int>((ref) => 0);
@@ -2938,6 +2943,13 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
         try {
           await chat.leaveConversation(widget.conversationId);
         } catch (_) {}
+        final prevSeq = ref.read(unmatchedPeerEventProvider)?.seq ?? 0;
+        ref.read(unmatchedPeerEventProvider.notifier).state = (
+          userId: peerId,
+          username: _peerTitle,
+          seq: prevSeq + 1,
+        );
+        ref.read(chatListRefreshProvider.notifier).state++;
         if (mounted) context.pop();
       case 'block':
         if (peerId == null) return;

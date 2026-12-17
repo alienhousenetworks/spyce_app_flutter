@@ -36,8 +36,11 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
   final _likedAtMs = <String, int>{};
   final _matchedUserIds = <String>{};
   final _matchedUsernames = <String>{};
-  final _sessionMatchedUserIds = <String>{};
-  final _sessionMatchedUsernames = <String>{};
+  // Short-lived optimistic match cache (only prevents a brand-new match from
+  // flickering back before the server commits; expires so unmatches sync cleanly).
+  final _sessionMatchedIdsAtMs = <String, int>{};
+  final _sessionMatchedUsernamesAtMs = <String, int>{};
+  static const _sessionMatchGraceMs = 15000;
 
   List<FeedProfile> profiles = [];
   bool loading = true;
@@ -102,23 +105,33 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     return clean.isEmpty ? null : clean;
   }
 
+  bool _isRecentSessionMatch(Map<String, int> map, String key) {
+    final ts = map[key];
+    if (ts == null) return false;
+    if (DateTime.now().millisecondsSinceEpoch - ts > _sessionMatchGraceMs) {
+      map.remove(key);
+      return false;
+    }
+    return true;
+  }
+
   bool _isMatchedProfile(FeedProfile p) {
     if (p.id.isNotEmpty &&
         (_matchedUserIds.contains(p.id) ||
-            _sessionMatchedUserIds.contains(p.id))) {
+            _isRecentSessionMatch(_sessionMatchedIdsAtMs, p.id))) {
       return true;
     }
     final uid = p.userId;
     if (uid != null &&
         uid.isNotEmpty &&
         (_matchedUserIds.contains(uid) ||
-            _sessionMatchedUserIds.contains(uid))) {
+            _isRecentSessionMatch(_sessionMatchedIdsAtMs, uid))) {
       return true;
     }
     final uname = _normalizeUsername(p.username);
     if (uname != null &&
         (_matchedUsernames.contains(uname) ||
-            _sessionMatchedUsernames.contains(uname))) {
+            _isRecentSessionMatch(_sessionMatchedUsernamesAtMs, uname))) {
       return true;
     }
     return false;
@@ -134,21 +147,38 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
   }
 
   void _rememberMatchedProfile(FeedProfile p) {
+    final now = DateTime.now().millisecondsSinceEpoch;
     if (p.id.isNotEmpty) {
       _matchedUserIds.add(p.id);
-      _sessionMatchedUserIds.add(p.id);
+      _sessionMatchedIdsAtMs[p.id] = now;
     }
     final uid = p.userId;
     if (uid != null && uid.isNotEmpty) {
       _matchedUserIds.add(uid);
-      _sessionMatchedUserIds.add(uid);
+      _sessionMatchedIdsAtMs[uid] = now;
     }
     final uname = _normalizeUsername(p.username);
     if (uname != null) {
       _matchedUsernames.add(uname);
-      _sessionMatchedUsernames.add(uname);
+      _sessionMatchedUsernamesAtMs[uname] = now;
     }
     _pruneMatchedProfilesFromList();
+  }
+
+  void _clearUnmatchedPeer(String? userId, String? username) {
+    final uid = userId?.trim();
+    if (uid != null && uid.isNotEmpty) {
+      _matchedUserIds.remove(uid);
+      _sessionMatchedIdsAtMs.remove(uid);
+      _liked.remove(uid);
+      _likedAtMs.remove(uid);
+    }
+    final uname = _normalizeUsername(username);
+    if (uname != null) {
+      _matchedUsernames.remove(uname);
+      _sessionMatchedUsernamesAtMs.remove(uname);
+    }
+    unawaited(_persistLiked());
   }
 
   Future<void> _refreshMatchedUsers({bool pruneCurrent = true}) async {
@@ -173,8 +203,16 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     if (!mounted) return;
     if (matchesRes == null && convosRes == null) return;
 
-    final nextIds = <String>{..._sessionMatchedUserIds};
-    final nextUsernames = <String>{..._sessionMatchedUsernames};
+    final now = DateTime.now().millisecondsSinceEpoch;
+    _sessionMatchedIdsAtMs.removeWhere(
+      (_, ts) => now - ts > _sessionMatchGraceMs,
+    );
+    _sessionMatchedUsernamesAtMs.removeWhere(
+      (_, ts) => now - ts > _sessionMatchGraceMs,
+    );
+
+    final nextIds = <String>{..._sessionMatchedIdsAtMs.keys};
+    final nextUsernames = <String>{..._sessionMatchedUsernamesAtMs.keys};
     for (final m in matchesRes ?? const <MatchItem>[]) {
       if (m.userId != null && m.userId!.isNotEmpty) {
         nextIds.add(m.userId!);
@@ -1467,6 +1505,15 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
         unawaited(_refreshMatchedUsers(pruneCurrent: true));
       }
     });
+    ref.listen<({String? userId, String? username, int seq})?>(
+      unmatchedPeerEventProvider,
+      (prev, next) {
+        if (next != null && next.seq != prev?.seq && mounted) {
+          _clearUnmatchedPeer(next.userId, next.username);
+          unawaited(_load(0, refresh: true));
+        }
+      },
+    );
 
     if (showPaywall) {
       return SubscriptionPaywall(
