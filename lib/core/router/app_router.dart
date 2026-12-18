@@ -1,9 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:uuid/uuid.dart';
 
-import '../../data/repositories/api_repositories.dart';
 import '../../features/auth/auth_controller.dart';
 import '../../features/auth/auth_page.dart';
 import '../../features/chat/chat_page.dart';
@@ -234,11 +232,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             builder: (context, ref, child) {
               return SubscriptionPaywall(
                 allowClose: true,
-                onPurchase: () async {
-                  await ref
-                      .read(subscriptionRepositoryProvider)
-                      .purchase(const Uuid().v4());
-                  if (context.mounted) context.pop();
+                onPurchased: () {
+                  if (context.mounted && context.canPop()) context.pop();
                 },
               );
             },

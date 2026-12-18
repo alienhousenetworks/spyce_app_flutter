@@ -7,7 +7,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:uuid/uuid.dart';
 
 import '../../core/bootstrap/app_preload.dart';
 import '../../core/network/api_exception.dart';
@@ -665,6 +664,17 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     }
   }
 
+  /// setState that is safe after the widget was disposed (navigated away
+  /// while an async like/purchase was in flight): still applies the local
+  /// mutation, but only rebuilds when mounted.
+  void _safeSetState(VoidCallback fn) {
+    if (mounted) {
+      setState(fn);
+    } else {
+      fn();
+    }
+  }
+
   Future<void> _like(FeedProfile p) async {
     final id = p.id;
     final uid = p.userId ?? p.id;
@@ -673,7 +683,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     if (_likingInProgress.contains(uid)) return;
     _likingInProgress.add(uid);
 
-    setState(() {
+    _safeSetState(() {
       _rememberLiked(p);
       final i = profiles.indexWhere((x) => x.id == id || x.userId == uid);
       if (i >= 0) {
@@ -691,19 +701,19 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
       final status = res['status']?.toString() ?? '';
       final retryAfter = int.tryParse('${res['retry_after_seconds'] ?? ''}');
       if (status == 'match') {
+        _safeSetState(() => _rememberMatchedProfile(p));
         if (mounted) {
-          setState(() => _rememberMatchedProfile(p));
+          ref.read(chatListRefreshProvider.notifier).state++;
         }
-        ref.read(chatListRefreshProvider.notifier).state++;
         _showToast("It's a match! 💖");
       } else if (status == 'cooldown' || status == 'already_liked') {
-        setState(() => _rememberLiked(p, retryAfterSeconds: retryAfter));
+        _safeSetState(() => _rememberLiked(p, retryAfterSeconds: retryAfter));
         unawaited(_persistLiked());
         _showToast(
           res['message']?.toString() ?? 'Already liked ${p.shortName}',
         );
       } else if (status == 'error') {
-        setState(() => _forgetLiked(p));
+        _safeSetState(() => _forgetLiked(p));
         unawaited(_persistLiked());
         _showToast(res['message']?.toString() ?? 'Could not like. Try again.');
       } else {
@@ -721,10 +731,10 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
           msg.contains('already') ||
           msg.contains('cooldown');
       if (e.isSubscriptionRequired) {
-        setState(() => _forgetLiked(p));
-        setState(() => showPaywall = true);
+        _safeSetState(() => _forgetLiked(p));
+        _safeSetState(() => showPaywall = true);
       } else if (isCooldown) {
-        setState(() => _rememberLiked(p, retryAfterSeconds: retryAfter));
+        _safeSetState(() => _rememberLiked(p, retryAfterSeconds: retryAfter));
         unawaited(_persistLiked());
         _showToast(
           e.data?['message']?.toString() ??
@@ -733,7 +743,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                   : e.message),
         );
       } else {
-        setState(() => _forgetLiked(p));
+        _safeSetState(() => _forgetLiked(p));
         unawaited(_persistLiked());
         _showToast(
           e.message == 'Something went wrong'
@@ -742,7 +752,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
         );
       }
     } catch (_) {
-      setState(() => _forgetLiked(p));
+      _safeSetState(() => _forgetLiked(p));
       unawaited(_persistLiked());
       _showToast('Could not like. Try again.');
     } finally {
@@ -751,22 +761,17 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
   }
 
   void _showToast(String msg) {
-    setState(() => toast = msg);
+    _safeSetState(() => toast = msg);
     Future.delayed(const Duration(seconds: 2), () {
       if (mounted && toast == msg) setState(() => toast = null);
     });
   }
 
-  Future<void> _purchase() async {
-    try {
-      await ref
-          .read(subscriptionRepositoryProvider)
-          .purchase(const Uuid().v4());
-      setState(() => showPaywall = false);
-      await _load(0);
-    } on ApiException catch (e) {
-      _showToast(e.message);
-    }
+  /// Called by the paywall after a store purchase was verified server-side.
+  Future<void> _onPurchased() async {
+    if (!mounted) return;
+    setState(() => showPaywall = false);
+    await _load(0);
   }
 
   void _openFilters() async {
@@ -776,6 +781,12 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     } catch (_) {}
 
     if (!mounted) return;
+
+    // Sheet-scoped resources: cancelled / disposed when the sheet closes so a
+    // pending city search can't call setModal() on a dismissed sheet.
+    var sheetClosed = false;
+    final sheetControllers = <TextEditingController>[];
+    final sheetTimers = <Timer>[];
 
     showModalBottomSheet(
       context: context,
@@ -834,11 +845,13 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                   if (selectedCountry.isNotEmpty) selectedCountry,
                 ].join(', '),
         );
+        sheetControllers.add(cityCtrl);
 
         Future<void> runCitySearch(
           String raw,
           void Function(void Function()) setModal,
         ) async {
+          if (sheetClosed) return;
           final q = raw.trim();
           // If user is editing free text, strip display "City, State, Country" to first segment for API
           final queryForApi = q.contains(',') ? q.split(',').first.trim() : q;
@@ -856,14 +869,14 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
             final list = await ref
                 .read(profileRepositoryProvider)
                 .autocompleteCity(queryForApi);
-            if (req != cityRequestId) return;
+            if (sheetClosed || !mounted || req != cityRequestId) return;
             setModal(() {
               citySuggestions = list;
               cityLoading = false;
               showCitySuggest = list.isNotEmpty;
             });
           } catch (_) {
-            if (req != cityRequestId) return;
+            if (sheetClosed || req != cityRequestId) return;
             setModal(() {
               citySuggestions = [];
               cityLoading = false;
@@ -896,8 +909,10 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
             return;
           }
           cityDebounce = Timer(const Duration(milliseconds: 280), () {
+            if (sheetClosed) return;
             runCitySearch(v, setModal);
           });
+          sheetTimers.add(cityDebounce!);
         }
 
         void pickCity(
@@ -1456,7 +1471,18 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
         );
       },
     ).whenComplete(() {
-      // sheet closed
+      sheetClosed = true;
+      for (final t in sheetTimers) {
+        t.cancel();
+      }
+      sheetTimers.clear();
+      // Widgets stay mounted during the close animation; dispose afterwards.
+      Future<void>.delayed(const Duration(milliseconds: 500), () {
+        for (final c in sheetControllers) {
+          c.dispose();
+        }
+        sheetControllers.clear();
+      });
     });
   }
 
@@ -1471,7 +1497,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     if (showPaywall) {
       return SubscriptionPaywall(
         status: paywallStatus,
-        onPurchase: _purchase,
+        onPurchased: _onPurchased,
         allowClose: false,
       );
     }
@@ -1499,7 +1525,15 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                 SpyceHeaderButton(
                   icon: Icons.refresh_rounded,
                   tooltip: 'Refresh',
-                  onPressed: () => _load(0),
+                  onPressed: () {
+                    // Refresh = back to the user's own filters.
+                    setState(() {
+                      _varietyMode = false;
+                      _showVarietyBridge = false;
+                      _bridgePageIndex = 0;
+                    });
+                    _load(0);
+                  },
                 ),
               ],
             ),

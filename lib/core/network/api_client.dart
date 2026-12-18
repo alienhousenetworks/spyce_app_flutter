@@ -69,7 +69,8 @@ class ApiClient {
         onRequest: (options, handler) async {
           final deviceId = await _tokenStorage.getOrCreateDeviceId();
           options.headers['X-Device-ID'] = deviceId;
-          if (!_isAnonymousPath(options.path)) {
+          if (!_isAnonymousPath(options.path) &&
+              options.extra['public'] != true) {
             final token = await _validAccessToken();
             if (token != null) {
               options.headers['Authorization'] = 'Bearer $token';
@@ -108,6 +109,7 @@ class ApiClient {
 
           if (error.response?.statusCode == 401 &&
               error.requestOptions.extra['retried'] != true &&
+              error.requestOptions.extra['public'] != true &&
               !_isAnonymousPath(error.requestOptions.path)) {
             final outcome = await _refreshAccessToken();
             if (outcome == _RefreshOutcome.success) {
@@ -126,7 +128,8 @@ class ApiClient {
             }
             // Only kick the user out when the refresh token is actually invalid.
             // Connection aborts / timeouts must not log them out.
-            if (outcome == _RefreshOutcome.invalid) {
+            if (outcome == _RefreshOutcome.invalid &&
+                _suppressSessionExpiry == 0) {
               _onSessionExpired?.call();
             }
           }
@@ -151,6 +154,19 @@ class ApiClient {
   final TokenStorage _tokenStorage;
   final OnSessionExpired? _onSessionExpired;
   Future<_RefreshOutcome>? _refreshInFlight;
+
+  /// >0 while running calls (e.g. logout) whose 401 must not re-trigger
+  /// the session-expired flow.
+  int _suppressSessionExpiry = 0;
+
+  Future<T> runWithoutSessionExpiry<T>(Future<T> Function() body) async {
+    _suppressSessionExpiry++;
+    try {
+      return await body();
+    } finally {
+      _suppressSessionExpiry--;
+    }
+  }
   String? _cachedToken;
   int? _cachedExpSeconds;
 
@@ -409,17 +425,15 @@ class ApiClient {
   }
 
   /// Public GET without auth headers (catalogs).
+  /// Unauthenticated GET through the shared client, so it keeps SSL pinning,
+  /// timeouts and transient-retry handling (no per-call Dio instance leak).
+  /// The `public` flag skips the Authorization header and 401 refresh flow.
   Future<dynamic> getPublic(String path) async {
     try {
-      final res = await Dio(
-        BaseOptions(
-          baseUrl: Env.apiV1,
-          headers: {
-            'Accept': 'application/json',
-            'X-App-Version': Env.appVersion,
-          },
-        ),
-      ).get(path);
+      final res = await _dio.get(
+        path,
+        options: Options(extra: {'public': true}),
+      );
       return res.data;
     } on DioException catch (e) {
       throw _mapError(e);

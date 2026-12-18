@@ -12,7 +12,7 @@ class FirebaseSession {
   final String email;
 }
 
-/// Firebase Auth (Google Sign-In + Email/Password + Verification) → Backend `/auth/firebase-login/`.
+/// Firebase Auth (Google Sign-In) → Backend `/auth/firebase-login/`.
 class FirebaseAuthService {
   FirebaseAuthService._();
 
@@ -33,107 +33,6 @@ class FirebaseAuthService {
       debugPrint('[AUTH] GoogleSignIn.initialize: $e');
     }
     _ready = true;
-  }
-
-  /// Sign up with email & password via Firebase and send verification link.
-  static Future<String> signUpWithEmailPassword({
-    required String email,
-    required String password,
-  }) async {
-    await ensureInitialized();
-    try {
-      final credential = await FirebaseAuth.instance
-          .createUserWithEmailAndPassword(
-            email: email.trim(),
-            password: password,
-          );
-      final user = credential.user;
-      if (user != null && !user.emailVerified) {
-        await user.sendEmailVerification();
-      }
-      return 'A verification link has been sent to ${email.trim()}. Please verify your email before signing in.';
-    } on FirebaseAuthException catch (e) {
-      switch (e.code) {
-        case 'email-already-in-use':
-          throw StateError('An account with this email already exists. Please sign in.');
-        case 'invalid-email':
-          throw StateError('Invalid email address.');
-        case 'weak-password':
-          throw StateError('Password is too weak. Please use at least 8 characters.');
-        default:
-          throw StateError(e.message ?? 'Registration failed. Please try again.');
-      }
-    }
-  }
-
-  /// Sign in with email & password via Firebase. Requires email verification.
-  static Future<FirebaseSession> signInWithEmailPassword({
-    required String email,
-    required String password,
-  }) async {
-    await ensureInitialized();
-    try {
-      final credential = await FirebaseAuth.instance
-          .signInWithEmailAndPassword(
-            email: email.trim(),
-            password: password,
-          );
-      final user = credential.user;
-      if (user == null) {
-        throw StateError('Could not sign in with provided credentials.');
-      }
-
-      await user.reload();
-      final freshUser = FirebaseAuth.instance.currentUser;
-      if (freshUser != null && !freshUser.emailVerified) {
-        try {
-          await freshUser.sendEmailVerification();
-        } catch (_) {}
-        throw StateError(
-          'Email not verified yet. We resent a verification link to $email. Please click the link to verify.',
-        );
-      }
-
-      final idToken = await freshUser?.getIdToken(true);
-      if (idToken == null || idToken.isEmpty) {
-        throw StateError('Could not obtain authentication token.');
-      }
-
-      return FirebaseSession(
-        idToken: idToken,
-        email: freshUser?.email ?? email.trim(),
-      );
-    } on FirebaseAuthException catch (e) {
-      switch (e.code) {
-        case 'user-not-found':
-        case 'wrong-password':
-        case 'invalid-credential':
-          throw StateError('Invalid email or password.');
-        case 'user-disabled':
-          throw StateError('This account has been disabled.');
-        case 'too-many-requests':
-          throw StateError('Too many failed attempts. Please wait a moment and try again.');
-        default:
-          throw StateError(e.message ?? 'Sign-in failed. Please try again.');
-      }
-    }
-  }
-
-  /// Send password reset link to user email via Firebase.
-  static Future<void> sendPasswordResetEmail(String email) async {
-    await ensureInitialized();
-    try {
-      await FirebaseAuth.instance.sendPasswordResetEmail(email: email.trim());
-    } on FirebaseAuthException catch (e) {
-      switch (e.code) {
-        case 'user-not-found':
-          throw StateError('No account found with this email.');
-        case 'invalid-email':
-          throw StateError('Invalid email address.');
-        default:
-          throw StateError(e.message ?? 'Could not send password reset email.');
-      }
-    }
   }
 
   static Future<FirebaseSession?> signInWithGoogle() async {

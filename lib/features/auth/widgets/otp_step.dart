@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../../core/captcha/captcha_service.dart';
 import '../../../core/config/env.dart';
 import '../../../core/theme/onboarding_theme.dart';
 import '../../../core/theme/spyce_colors.dart';
@@ -14,6 +15,7 @@ class OtpStep extends StatefulWidget {
     super.key,
     required this.email,
     required this.mode,
+    this.turnstileRequired = false,
     required this.loading,
     required this.error,
     required this.message,
@@ -24,11 +26,15 @@ class OtpStep extends StatefulWidget {
 
   final String email;
   final AuthMode mode;
+
+  /// Show the Turnstile widget for resend. reCAPTCHA needs no widget.
+  final bool turnstileRequired;
   final bool loading;
   final String? error;
   final String? message;
   final VoidCallback onBack;
-  final Future<void> Function(String? captchaToken) onResend;
+  /// [turnstileToken] is null unless [turnstileRequired].
+  final Future<void> Function(String? turnstileToken) onResend;
   final Future<void> Function(String otp) onVerify;
 
   @override
@@ -134,7 +140,7 @@ class _OtpStepState extends State<OtpStep> with WidgetsBindingObserver {
   }
 
   Future<void> _resend() async {
-    if (Env.turnstileEnabled &&
+    if (widget.turnstileRequired &&
         (_captchaToken == null || _captchaToken!.isEmpty)) {
       setState(
         () => _localError = 'Complete the captcha below to resend the code.',
@@ -340,9 +346,14 @@ class _OtpStepState extends State<OtpStep> with WidgetsBindingObserver {
                   ),
                 ),
 
-                if (Env.turnstileEnabled) ...[
+                if (widget.turnstileRequired) ...[
                   const SizedBox(height: 16),
                   TurnstileWidget(
+                    siteKey: CaptchaService.instance.config.turnstileSiteKey
+                            .trim()
+                            .isEmpty
+                        ? null
+                        : CaptchaService.instance.config.turnstileSiteKey.trim(),
                     resetKey: _turnstileReset,
                     onTokenReceived: (token) {
                       setState(() {

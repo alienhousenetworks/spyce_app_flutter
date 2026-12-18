@@ -3,9 +3,11 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/config/env.dart';
 import '../../core/network/api_client.dart';
+import '../../core/network/api_exception.dart';
 import '../../core/storage/chat_local_store.dart';
 import '../../core/storage/token_storage.dart';
 import '../models/user_models.dart';
@@ -74,20 +76,21 @@ class AuthRepository {
   final ApiClient _api;
   final TokenStorage _storage;
 
+  /// [captcha]: fields from `AuthController._captchaFields` (captcha_token,
+  /// captcha_platform, captcha_site_key, captcha_action). Empty when off.
   Future<Map<String, dynamic>> requestOtp(
     String email, {
     String? intent,
-    String? captchaToken,
+    Map<String, String> captcha = const {},
   }) async {
     final deviceId = await _storage.getOrCreateDeviceId();
-    final token = captchaToken?.trim();
     final data = await _api.post<dynamic>(
       '/auth/register/',
       data: {
         'email': email,
         'device_id': deviceId,
         if (intent != null) 'intent': intent,
-        if (token != null && token.isNotEmpty) 'captcha_token': token,
+        ...captcha,
       },
     );
     return _asMap(data);
@@ -118,6 +121,7 @@ class AuthRepository {
   Future<({bool ok, Map<String, dynamic> data})> firebaseLogin(
     String idToken, {
     String? intent,
+    Map<String, String> captcha = const {},
   }) async {
     final deviceId = await _storage.getOrCreateDeviceId();
     try {
@@ -127,131 +131,7 @@ class AuthRepository {
           'id_token': idToken,
           'device_id': deviceId,
           if (intent != null) 'intent': intent,
-        },
-      );
-      final map = _asMap(data);
-      final access = map['access']?.toString();
-      final refresh = map['refresh']?.toString();
-      if (access != null && refresh != null) {
-        await _storage.saveTokens(access: access, refresh: refresh);
-      }
-      return (ok: access != null, data: map);
-    } catch (e) {
-      rethrow;
-    }
-  }
-
-  Future<({bool ok, Map<String, dynamic> data})> registerWithPassword(
-    String email,
-    String password, {
-    String? otp,
-    String? captchaToken,
-  }) async {
-    final deviceId = await _storage.getOrCreateDeviceId();
-    final token = captchaToken?.trim();
-    try {
-      final data = await _api.post<dynamic>(
-        '/auth/password/register/',
-        data: {
-          'email': email.trim().toLowerCase(),
-          'password': password,
-          'device_id': deviceId,
-          if (otp != null && otp.trim().isNotEmpty) 'otp': otp.trim(),
-          if (token != null && token.isNotEmpty) 'captcha_token': token,
-        },
-      );
-      final map = _asMap(data);
-      final access = map['access']?.toString();
-      final refresh = map['refresh']?.toString();
-      if (access != null && refresh != null) {
-        await _storage.saveTokens(access: access, refresh: refresh);
-      }
-      return (ok: access != null || map['requires_otp'] == true, data: map);
-    } catch (e) {
-      rethrow;
-    }
-  }
-
-  Future<({bool ok, Map<String, dynamic> data})> loginWithPassword(
-    String email,
-    String password, {
-    String? captchaToken,
-  }) async {
-    final deviceId = await _storage.getOrCreateDeviceId();
-    final token = captchaToken?.trim();
-    try {
-      final data = await _api.post<dynamic>(
-        '/auth/password/login/',
-        data: {
-          'email': email.trim().toLowerCase(),
-          'password': password,
-          'device_id': deviceId,
-          if (token != null && token.isNotEmpty) 'captcha_token': token,
-        },
-      );
-      final map = _asMap(data);
-      final access = map['access']?.toString();
-      final refresh = map['refresh']?.toString();
-      if (access != null && refresh != null) {
-        await _storage.saveTokens(access: access, refresh: refresh);
-      }
-      return (ok: access != null, data: map);
-    } catch (e) {
-      rethrow;
-    }
-  }
-
-  Future<({bool ok, Map<String, dynamic> data})> changePassword(
-    String newPassword, {
-    String? oldPassword,
-  }) async {
-    try {
-      final data = await _api.post<dynamic>(
-        '/auth/password/change/',
-        data: {
-          'new_password': newPassword,
-          if (oldPassword != null && oldPassword.isNotEmpty)
-            'old_password': oldPassword,
-        },
-      );
-      final map = _asMap(data);
-      return (ok: true, data: map);
-    } catch (e) {
-      rethrow;
-    }
-  }
-
-  Future<Map<String, dynamic>> requestPasswordReset(
-    String email, {
-    String? captchaToken,
-  }) async {
-    final deviceId = await _storage.getOrCreateDeviceId();
-    final token = captchaToken?.trim();
-    final data = await _api.post<dynamic>(
-      '/auth/password/reset-request/',
-      data: {
-        'email': email.trim().toLowerCase(),
-        'device_id': deviceId,
-        if (token != null && token.isNotEmpty) 'captcha_token': token,
-      },
-    );
-    return _asMap(data);
-  }
-
-  Future<({bool ok, Map<String, dynamic> data})> confirmPasswordReset(
-    String email,
-    String otp,
-    String newPassword,
-  ) async {
-    final deviceId = await _storage.getOrCreateDeviceId();
-    try {
-      final data = await _api.post<dynamic>(
-        '/auth/password/reset-confirm/',
-        data: {
-          'email': email.trim().toLowerCase(),
-          'otp': otp.trim(),
-          'new_password': newPassword,
-          'device_id': deviceId,
+          ...captcha,
         },
       );
       final map = _asMap(data);
@@ -285,35 +165,39 @@ class AuthRepository {
   Future<Map<String, dynamic>> resendOtp(
     String email, {
     String? intent,
-    String? captchaToken,
+    Map<String, String> captcha = const {},
   }) async {
     final deviceId = await _storage.getOrCreateDeviceId();
-    final token = captchaToken?.trim();
     final data = await _api.post<dynamic>(
       '/auth/otp/resend/',
       data: {
         'email': email,
         'device_id': deviceId,
         if (intent != null) 'intent': intent,
-        if (token != null && token.isNotEmpty) 'captcha_token': token,
+        ...captcha,
       },
     );
     return _asMap(data);
   }
 
-  Future<void> logout({String? fcmToken}) async {
+  /// [sessionExpired]: the refresh token was already rejected, so skip the
+  /// server call — it would 401 → refresh → fire onSessionExpired again.
+  Future<void> logout({String? fcmToken, bool sessionExpired = false}) async {
     final refresh = await _storage.getRefreshToken();
-    try {
-      if (refresh != null) {
-        await _api.post('/auth/logout/', data: {
-          'refresh': refresh,
-          if (fcmToken != null && fcmToken.isNotEmpty) 'fcm_token': fcmToken,
-        });
+    if (!sessionExpired) {
+      try {
+        if (refresh != null) {
+          await _api.runWithoutSessionExpiry(() => _api.post('/auth/logout/', data: {
+                'refresh': refresh,
+                if (fcmToken != null && fcmToken.isNotEmpty) 'fcm_token': fcmToken,
+              }));
+        }
+      } catch (_) {
+        /* still clear local */
       }
-    } catch (_) {
-      /* still clear local */
     }
     await _storage.clearTokens();
+    await _clearCachedSession();
     await ChatLocalStore.instance.clearAll();
   }
 
@@ -329,10 +213,17 @@ class AuthRepository {
       '/users/delete-account/?code=${Uri.encodeQueryComponent(code.trim())}',
     );
     await _storage.clearTokens();
+    await _clearCachedSession();
     await ChatLocalStore.instance.clearAll();
     return {'status': 'deleted'};
   }
 
+  static const _cachedMeKey = 'auth_cached_me_v1';
+  static const _cachedOnboardingKey = 'auth_cached_onboarding_v1';
+
+  /// Returns the signed-in user, or null when there is no session / the
+  /// session is rejected (401/403/404). Network failures and 5xx are
+  /// **rethrown** so callers do not mistake a flaky connection for a logout.
   Future<AuthUser?> getMe() async {
     final token = await _storage.getAccessToken();
     if (token == null) return null;
@@ -340,10 +231,56 @@ class AuthRepository {
       final data = await _api.get<dynamic>('/users/me/');
       final map = _asMap(data);
       if (map['id'] == null) return null;
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(_cachedMeKey, jsonEncode(map));
+      } catch (_) {}
+      return AuthUser.fromJson(map);
+    } on ApiException catch (e) {
+      final code = e.statusCode;
+      if (code == 401 || code == 403 || code == 404) return null;
+      rethrow;
+    }
+  }
+
+  /// Last successful /users/me/ payload, for offline app starts. Only
+  /// returned while tokens are still stored.
+  Future<AuthUser?> getCachedMe() async {
+    if (await _storage.getRefreshToken() == null) return null;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_cachedMeKey);
+      if (raw == null || raw.isEmpty) return null;
+      final map = _asMap(jsonDecode(raw));
+      if (map['id'] == null) return null;
       return AuthUser.fromJson(map);
     } catch (_) {
       return null;
     }
+  }
+
+  Future<bool?> getCachedOnboardingComplete() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return prefs.getBool(_cachedOnboardingKey);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> cacheOnboardingComplete(bool value) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_cachedOnboardingKey, value);
+    } catch (_) {}
+  }
+
+  Future<void> _clearCachedSession() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_cachedMeKey);
+      await prefs.remove(_cachedOnboardingKey);
+    } catch (_) {}
   }
 
   Future<AuthSession?> getSession() async {

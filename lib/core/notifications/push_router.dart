@@ -19,11 +19,15 @@ Future<void> handlePushPayload(
   PushPayload payload, {
   bool acceptCall = false,
 }) async {
-  PendingPush.payload = payload;
   final auth = ref.read(authControllerProvider);
   if (!auth.bootstrapped || !auth.isLoggedIn || auth.onboardingComplete != true) {
+    // Not ready yet: keep it for consumePendingPush() after login/bootstrap.
+    PendingPush.payload = payload;
     return;
   }
+  // Dispatching now — don't leave it pending, or the next login (possibly a
+  // different user) would replay this stale deep link.
+  PendingPush.payload = null;
   await _dispatch(ref, payload, acceptCall: acceptCall);
 }
 

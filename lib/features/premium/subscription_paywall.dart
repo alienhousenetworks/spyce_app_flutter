@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,7 +17,7 @@ class SubscriptionPaywall extends ConsumerStatefulWidget {
   const SubscriptionPaywall({
     super.key,
     this.status,
-    this.onPurchase,
+    this.onPurchased,
     this.allowClose = true,
     this.title = 'Unlock SPYCE Premium',
     this.subtitle =
@@ -24,7 +25,10 @@ class SubscriptionPaywall extends ConsumerStatefulWidget {
   });
 
   final SubscriptionStatus? status;
-  final Future<void> Function()? onPurchase;
+
+  /// Called after a store purchase has been verified by the backend and the
+  /// shared subscription state refreshed (e.g. to close / hide the paywall).
+  final FutureOr<void> Function()? onPurchased;
   final bool allowClose;
   final String title;
   final String subtitle;
@@ -54,13 +58,90 @@ class _SubscriptionPaywallState extends ConsumerState<SubscriptionPaywall> {
       (_status?.isPremium ?? false) ||
       (_entitlements?.isPremium ?? false);
 
+  StreamSubscription<IAPVerificationResult>? _verificationSub;
+  String? _pendingProductId;
+
   @override
   void initState() {
     super.initState();
     _status = widget.status;
     _entitlements = widget.status?.entitlements;
     _statusLoading = widget.status == null;
+    _verificationSub = ref
+        .read(iapServiceProvider)
+        .verificationStream
+        .listen(_onVerificationResult);
     _loadData();
+  }
+
+  @override
+  void dispose() {
+    _verificationSub?.cancel();
+    super.dispose();
+  }
+
+  /// Store product id for a backend tier plan on this platform.
+  String? _storeIdFor(SubscriptionTierPlan plan) {
+    final id = Platform.isIOS ? plan.appleProductId : plan.googleProductId;
+    return (id != null && id.isNotEmpty) ? id : null;
+  }
+
+  /// Match by product id — the store returns products in arbitrary order and
+  /// mixes call passes with subscription tiers, so never index by position.
+  ProductDetails? _productForPlan(SubscriptionTierPlan plan) {
+    final id = _storeIdFor(plan);
+    if (id == null) return null;
+    for (final p in _products) {
+      if (p.id == id) return p;
+    }
+    return null;
+  }
+
+  ProductDetails? get _selectedProduct {
+    final idx = _selectedPackageIndex;
+    if (_tierPlans.isNotEmpty) {
+      if (idx < 0 || idx >= _tierPlans.length) return null;
+      return _productForPlan(_tierPlans[idx]);
+    }
+    if (idx < 0 || idx >= _products.length) return null;
+    return _products[idx];
+  }
+
+  Future<void> _onVerificationResult(IAPVerificationResult result) async {
+    if (_pendingProductId == null || result.productId != _pendingProductId) {
+      return;
+    }
+    _pendingProductId = null;
+    if (!result.success) {
+      if (!mounted) return;
+      setState(() => _loading = false);
+      if (result.status == PurchaseStatus.error ||
+          result.status == PurchaseStatus.purchased) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'We could not confirm your purchase yet. It will be retried automatically.',
+            ),
+          ),
+        );
+      }
+      return;
+    }
+    try {
+      final access =
+          await ref.read(subscriptionAccessProvider.notifier).refresh();
+      if (mounted) {
+        setState(() {
+          if (access.status != null) _status = access.status;
+          if (access.entitlements != null) _entitlements = access.entitlements;
+        });
+      }
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() => _loading = false);
+    if (widget.onPurchased != null) {
+      await widget.onPurchased!();
+    }
   }
 
   Future<void> _loadData() async {
@@ -124,18 +205,27 @@ class _SubscriptionPaywallState extends ConsumerState<SubscriptionPaywall> {
   }
 
   Future<void> _handleStorePurchase() async {
+    final product = _selectedProduct;
+    if (product == null) {
+      // Never fall back to a non-store purchase path.
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'This plan is not available from the store right now. Please try again later.',
+          ),
+        ),
+      );
+      return;
+    }
     setState(() => _loading = true);
+    var launched = false;
     try {
       final iap = ref.read(iapServiceProvider);
-      if (_products.isNotEmpty && _selectedPackageIndex < _products.length) {
-        final product = _products[_selectedPackageIndex];
-        if (product.id.contains('pass') || product.id.contains('pkg')) {
-          await iap.buyPass(product);
-        } else {
-          await iap.buySubscription(product);
-        }
-      } else if (widget.onPurchase != null) {
-        await widget.onPurchase!();
+      _pendingProductId = product.id;
+      if (product.id.contains('pass') || product.id.contains('pkg')) {
+        launched = await iap.buyPass(product);
+      } else {
+        launched = await iap.buySubscription(product);
       }
     } catch (e) {
       if (mounted) {
@@ -144,7 +234,11 @@ class _SubscriptionPaywallState extends ConsumerState<SubscriptionPaywall> {
         );
       }
     } finally {
-      if (mounted) setState(() => _loading = false);
+      // Stay in loading state until verificationStream reports the outcome.
+      if (!launched) {
+        _pendingProductId = null;
+        if (mounted) setState(() => _loading = false);
+      }
     }
   }
 
@@ -392,9 +486,7 @@ class _SubscriptionPaywallState extends ConsumerState<SubscriptionPaywall> {
                   children: List.generate(_tierPlans.length, (idx) {
                     final plan = _tierPlans[idx];
                     final isSelected = _selectedPackageIndex == idx;
-                    final matchingProduct = _products.isNotEmpty && idx < _products.length
-                        ? _products[idx]
-                        : null;
+                    final matchingProduct = _productForPlan(plan);
                     final priceStr = matchingProduct?.price ??
                         (plan.priceDisplay != null
                             ? '${s?.currency ?? 'INR'} ${plan.priceDisplay!.toStringAsFixed(0)}'

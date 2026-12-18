@@ -14,6 +14,7 @@ import 'confession_notes_notifier.dart';
 import 'dm_banner_host.dart';
 import 'incoming_call_kit.dart';
 import 'local_push.dart';
+import 'notification_prefs.dart';
 import 'push_payload.dart';
 import 'push_router.dart';
 
@@ -48,13 +49,14 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
     await IncomingCallKit.instance.end(payload.callId);
     return;
   }
+  final wantsAlert = await alertsEnabledFor(payload);
   if (payload.isIncomingCall) {
-    await IncomingCallKit.instance.showIncoming(payload);
+    if (wantsAlert) await IncomingCallKit.instance.showIncoming(payload);
     return;
   }
   PendingPush.payload = payload;
   // Data-only FCM (no notification block) never hits the system tray.
-  if (message.notification == null) {
+  if (message.notification == null && wantsAlert) {
     await LocalPush.show(
       payload: payload,
       title: message.notification?.title,
@@ -166,7 +168,7 @@ class PushNotificationService {
     if (payload.isIncomingCall) {
       final resumed =
           WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
-      if (!resumed) {
+      if (!resumed && await alertsEnabledFor(payload)) {
         await IncomingCallKit.instance.showIncoming(payload);
       }
       await PushBridge.dispatch?.call(payload);
@@ -182,6 +184,9 @@ class PushNotificationService {
     if (payload.type == 'NEW_MATCH' || payload.isDirectMessage) {
       _ref.read(chatListRefreshProvider.notifier).state++;
     }
+    // Data refreshes above always run; visible alerts honour the user's
+    // per-category toggles in Notification Settings.
+    if (!await alertsEnabledFor(payload)) return;
     if (payload.isDirectMessage) {
       final convId = payload.conversationId?.trim() ?? '';
       final activeConvId = _ref.read(activeChatConversationIdProvider);
@@ -287,6 +292,27 @@ class PushNotificationService {
   Future<void> ensureTokenSynced() async {
     if (kIsWeb || _tokenSynced) return;
     await syncTokenWithBackend();
+  }
+
+  /// This device's current FCM token, or null if unavailable (web/offline).
+  /// Sent on logout so the backend deactivates this device and stops
+  /// delivering the previous user's pushes to it.
+  Future<String?> currentToken() async {
+    if (kIsWeb) return null;
+    try {
+      return await FirebaseMessaging.instance
+          .getToken()
+          .timeout(const Duration(seconds: 3));
+    } catch (e) {
+      debugPrint('[FCM] Could not read token for logout: $e');
+      return null;
+    }
+  }
+
+  /// Forget the "already registered" state so the next sign-in re-registers
+  /// this device for the new user.
+  void markSignedOut() {
+    _tokenSynced = false;
   }
 
   /// Fetch FCM Token and register with Django backend.

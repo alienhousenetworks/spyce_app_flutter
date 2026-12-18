@@ -285,6 +285,16 @@ class CallController extends StateNotifier<CallUiState> {
 
   /// Close signaling socket (e.g. on logout) so stale accounts don't stay bound.
   Future<void> stopListening() async {
+    // Logout / session expiry: end any live or ringing call first so the
+    // overlay, WebRTC peer and camera/mic don't keep running.
+    if (state.phase != CallPhase.idle || _pc != null || _localStream != null) {
+      try {
+        await hangup(reason: 'logout', silent: true);
+      } catch (_) {
+        await _teardownMedia();
+        state = const CallUiState().copyWith(renderersReady: _renderersReady);
+      }
+    }
     _wsConnectGen++;
     _listening = false;
     _listeningUserId = null;
@@ -532,6 +542,8 @@ class CallController extends StateNotifier<CallUiState> {
       // Accept first so the server adds this socket to call_<id> before ICE.
       _wsSend({'action': 'accept', 'call_id': callId});
       await _setupPeer(isInitiator: false, kind: kind);
+      // Hung up / superseded while setting up — nothing left to do.
+      if (_pc == null || !_peerReady || state.callId != callId) return;
       _flushLocalCandidates();
       state = state.copyWith(statusText: 'Accepted — waiting for peer…');
 
@@ -1214,7 +1226,9 @@ class CallController extends StateNotifier<CallUiState> {
           try {
             final full = await _calls.getIceServers(stunOnly: false);
             final servers = _normalizeIceServers(full.iceServers, stunOnly: false);
-            await _pc!.setConfiguration({
+            final pcNow = _pc;
+            if (pcNow == null) return; // call ended while fetching TURN
+            await pcNow.setConfiguration({
               'iceServers': servers,
               'iceTransportPolicy': 'all',
               'sdpSemantics': 'unified-plan',
@@ -1226,10 +1240,13 @@ class CallController extends StateNotifier<CallUiState> {
           }
         }
 
-        await _pc!.setRemoteDescription(RTCSessionDescription(sdp, 'offer'));
+        final pc = _pc;
+        if (pc == null) return; // call ended during async work above
+        await pc.setRemoteDescription(RTCSessionDescription(sdp, 'offer'));
         await _flushCandidates();
-        final answer = await _pc!.createAnswer();
-        await _pc!.setLocalDescription(answer);
+        if (!identical(_pc, pc)) return;
+        final answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
         _flushLocalCandidates();
         _wsSend({
           'action': 'answer',
@@ -1340,7 +1357,11 @@ class CallController extends StateNotifier<CallUiState> {
     _iceConnectedAt = null;
     _peerReady = false;
     _offerSent = false;
-    _pendingOffer = null;
+    // The callee sends `accept` before awaiting _setupPeer, so the caller's
+    // SDP offer can arrive (and be buffered in _pendingOffer) while we are
+    // still in here. Keep it; acceptIncoming() applies it once the peer is
+    // ready. Stale offers from earlier calls are cleared by hangup().
+    if (isInitiator) _pendingOffer = null;
     _pendingLocalCandidates.clear();
     _localCandidateCount = 0;
     _remoteCandidateCount = 0;
@@ -1391,8 +1412,18 @@ class CallController extends StateNotifier<CallUiState> {
       'turnNow=$_turnEscalated servers=${(config['iceServers'] as List).length}',
     );
 
-    _pc = await createPeerConnection(config);
-    if (generation != _setupGeneration) return;
+    final pc = await createPeerConnection(config);
+    if (generation != _setupGeneration) {
+      // Hung up (or a newer setup started) while creating the PC.
+      try {
+        await pc.close();
+      } catch (_) {}
+      try {
+        await pc.dispose();
+      } catch (_) {}
+      return;
+    }
+    _pc = pc;
 
     _pc!.onIceCandidate = (RTCIceCandidate c) {
       if (c.candidate == null || c.candidate!.isEmpty) return;
@@ -1458,8 +1489,20 @@ class CallController extends StateNotifier<CallUiState> {
     };
 
     // Local media with progressive fallback (prevents native crash on some devices)
-    _localStream = await _acquireLocalMedia(kind);
-    if (generation != _setupGeneration) return;
+    final stream = await _acquireLocalMedia(kind);
+    if (generation != _setupGeneration) {
+      // Hung up during getUserMedia: release camera/mic immediately.
+      for (final t in stream.getTracks()) {
+        try {
+          await t.stop();
+        } catch (_) {}
+      }
+      try {
+        await stream.dispose();
+      } catch (_) {}
+      return;
+    }
+    _localStream = stream;
     try {
       localRenderer.srcObject = _localStream;
     } catch (e) {
@@ -1606,7 +1649,9 @@ class CallController extends StateNotifier<CallUiState> {
     try {
       final full = await _calls.getIceServers(stunOnly: false);
       final servers = _normalizeIceServers(full.iceServers, stunOnly: false);
-      await _pc!.setConfiguration({
+      final pc = _pc;
+      if (pc == null) return; // call ended while fetching TURN credentials
+      await pc.setConfiguration({
         'iceServers': servers,
         'iceTransportPolicy': 'all',
         'sdpSemantics': 'unified-plan',
@@ -1615,6 +1660,7 @@ class CallController extends StateNotifier<CallUiState> {
       });
       // Let both peers apply TURN before the restart offer is sent.
       await Future<void>.delayed(const Duration(milliseconds: 250));
+      if (_pc == null) return;
       _iceRestartCount += 1;
       if (_isInitiator) {
         await _createOffer(iceRestart: true);
@@ -2034,6 +2080,9 @@ class CallController extends StateNotifier<CallUiState> {
   }
 
   Future<void> _teardownMedia({bool keepRenderers = false}) async {
+    // Invalidate any in-flight _setupPeer() so it cannot attach a PC / start
+    // camera+mic / timers after this teardown (e.g. hangup mid-setup).
+    _setupGeneration++;
     _turnTimer?.cancel();
     _mediaWatchdog?.cancel();
     _peerReady = false;

@@ -20,6 +20,7 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../core/config/env.dart';
+import '../../core/location/current_coords.dart';
 import '../../core/network/api_exception.dart';
 import '../../core/notifications/confession_notes_notifier.dart';
 import '../../core/notifications/dm_banner_host.dart';
@@ -151,9 +152,10 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
     List<ConversationItem> list,
   ) async {
     final out = <ConversationItem>[];
+    // Read once up-front: the awaits below may outlive this widget.
+    final myId = mounted ? ref.read(authControllerProvider).user?.id : null;
     for (final c in list) {
       if (ChatLocalStore.isConfessionAcceptedPlaceholder(c.lastMessage)) {
-        final myId = ref.read(authControllerProvider).user?.id;
         final note = await ChatLocalStore.instance.getNotePreviewForConversation(
           c.id,
           myId: myId,
@@ -203,6 +205,7 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
         });
       }
     }
+    if (!mounted) return;
     try {
       final chat = ref.read(chatRepositoryProvider);
       final match = ref.read(matchRepositoryProvider);
@@ -245,6 +248,7 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
         return;
       }
 
+      if (!mounted) return;
       var convos = results[0] as List<ConversationItem>;
       ref.read(peerPresenceProvider.notifier).updateFromConversations(convos);
       final m = [...(results[1] as List<MatchItem>)]
@@ -276,7 +280,9 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
 
       // Enrich missing avatars from public profile (uploaded OR admin pool)
       convos = await _enrichConversationAvatars(convos, profile);
+      if (!mounted) return;
       convos = await _replaceConfessionPlaceholderPreviews(convos);
+      if (!mounted) return;
       convos = _applyLocalPreview(convos);
       final myId = ref.read(authControllerProvider).user?.id;
       convos = await _hydrateUnreadCounts(convos, chat, myId);
@@ -1748,6 +1754,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
   Future<void> _refreshPeerPresence() async {
     try {
       final list = await ref.read(chatRepositoryProvider).getConversations();
+      if (!mounted) return;
       ref.read(peerPresenceProvider.notifier).updateFromConversations(list);
       ConversationItem? match;
       for (final conversation in list) {
@@ -1949,9 +1956,12 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
     if (activeReplies.isEmpty) return;
 
     try {
+      final coords =
+          await resolveCurrentCoords(ref.read(profileRepositoryProvider));
+      if (!mounted) return;
       final feed = await ref
           .read(socialRepositoryProvider)
-          .getFeed(lat: 19.076, lon: 72.877);
+          .getFeed(lat: coords?.$1 ?? 19.076, lon: coords?.$2 ?? 72.877);
       if (!mounted) return;
 
       final activeAllIds = <String>{};

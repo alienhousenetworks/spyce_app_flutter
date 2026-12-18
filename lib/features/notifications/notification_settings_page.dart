@@ -6,6 +6,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/notifications/confession_notes_notifier.dart';
+import '../../core/notifications/notification_prefs.dart';
 import '../../core/notifications/push_notification_service.dart';
 import '../../core/theme/spyce_colors.dart';
 import '../../widgets/spyce_toggle.dart';
@@ -37,18 +38,27 @@ class _NotificationSettingsPageState
   Future<void> _loadAlertPrefs() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final confessionAlerts = prefs.getBool(kConfessionAlertsPrefKey) ?? true;
       if (mounted) {
-        setState(() => _confessionAlerts = confessionAlerts);
+        setState(() {
+          _confessionAlerts = prefs.getBool(kConfessionAlertsPrefKey) ?? true;
+          _matchAlerts = prefs.getBool(kMatchAlertsPrefKey) ?? true;
+          _messageAlerts = prefs.getBool(kMessageAlertsPrefKey) ?? true;
+          _likeAlerts = prefs.getBool(kLikeAlertsPrefKey) ?? true;
+          _callAlerts = prefs.getBool(kCallAlertsPrefKey) ?? true;
+        });
       }
     } catch (_) {}
   }
 
   Future<void> _setConfessionAlerts(bool enabled) async {
     setState(() => _confessionAlerts = enabled);
+    await _persistPref(kConfessionAlertsPrefKey, enabled);
+  }
+
+  Future<void> _persistPref(String key, bool enabled) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool(kConfessionAlertsPrefKey, enabled);
+      await prefs.setBool(key, enabled);
     } catch (_) {}
   }
 
@@ -207,28 +217,40 @@ class _NotificationSettingsPageState
                   title: 'New Matches',
                   subtitle: 'When someone matches with your profile',
                   value: _matchAlerts,
-                  onChanged: (v) => setState(() => _matchAlerts = v),
+                  onChanged: (v) {
+                    setState(() => _matchAlerts = v);
+                    _persistPref(kMatchAlertsPrefKey, v);
+                  },
                 ),
                 const Divider(height: 1, indent: 16, endIndent: 16),
                 _switchTile(
                   title: 'Messages & Chat Notes',
                   subtitle: 'Direct chat messages and conversation requests',
                   value: _messageAlerts,
-                  onChanged: (v) => setState(() => _messageAlerts = v),
+                  onChanged: (v) {
+                    setState(() => _messageAlerts = v);
+                    _persistPref(kMessageAlertsPrefKey, v);
+                  },
                 ),
                 const Divider(height: 1, indent: 16, endIndent: 16),
                 _switchTile(
                   title: 'Incoming Calls',
                   subtitle: 'Voice and video call ringing notifications',
                   value: _callAlerts,
-                  onChanged: (v) => setState(() => _callAlerts = v),
+                  onChanged: (v) {
+                    setState(() => _callAlerts = v);
+                    _persistPref(kCallAlertsPrefKey, v);
+                  },
                 ),
                 const Divider(height: 1, indent: 16, endIndent: 16),
                 _switchTile(
                   title: 'Likes & Admirers',
                   subtitle: 'When someone shows interest in your card',
                   value: _likeAlerts,
-                  onChanged: (v) => setState(() => _likeAlerts = v),
+                  onChanged: (v) {
+                    setState(() => _likeAlerts = v);
+                    _persistPref(kLikeAlertsPrefKey, v);
+                  },
                 ),
                 const Divider(height: 1, indent: 16, endIndent: 16),
                 _switchTile(

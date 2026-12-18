@@ -1,32 +1,33 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/auth/firebase_auth_service.dart';
+import '../../core/captcha/captcha_service.dart';
 import '../../core/network/api_exception.dart';
+import '../../core/notifications/confession_notes_notifier.dart';
+import '../../core/notifications/dm_banner_host.dart';
 import '../../core/notifications/push_notification_service.dart';
+import '../../core/notifications/push_payload.dart';
+import '../../core/presence/presence_service.dart';
 import '../../core/utils/onboarding.dart';
 import '../../data/models/user_models.dart';
 import '../../data/repositories/api_repositories.dart';
+import '../call/call_controller.dart';
+import '../premium/subscription_provider.dart';
 
 /// High-level auth UI steps.
 enum AuthStep {
   /// Choose Sign in or Sign up.
   welcome,
 
-  /// Enter email (or password / OTP).
+  /// Enter email to receive an OTP (or continue with Google).
   email,
 
   /// Enter OTP for email verification.
   otp,
-
-  /// Request password reset OTP.
-  forgotPassword,
-
-  /// Enter OTP and new password.
-  resetPassword,
 }
-
-enum AuthMethod { otp, password }
 
 enum AuthMode { signIn, signUp }
 
@@ -42,7 +43,7 @@ class AuthState {
   const AuthState({
     this.step = AuthStep.welcome,
     this.mode = AuthMode.signIn,
-    this.method = AuthMethod.otp,
+    this.turnstileRequired = false,
     this.email = '',
     this.user,
     this.loading = false,
@@ -54,7 +55,9 @@ class AuthState {
 
   final AuthStep step;
   final AuthMode mode;
-  final AuthMethod method;
+  /// True when the server uses Cloudflare Turnstile, so the UI must show the
+  /// widget. reCAPTCHA Enterprise runs invisibly and needs no widget.
+  final bool turnstileRequired;
   final String email;
   final AuthUser? user;
   final bool loading;
@@ -74,7 +77,7 @@ class AuthState {
   AuthState copyWith({
     AuthStep? step,
     AuthMode? mode,
-    AuthMethod? method,
+    bool? turnstileRequired,
     String? email,
     AuthUser? user,
     bool clearUser = false,
@@ -90,7 +93,7 @@ class AuthState {
     return AuthState(
       step: step ?? this.step,
       mode: mode ?? this.mode,
-      method: method ?? this.method,
+      turnstileRequired: turnstileRequired ?? this.turnstileRequired,
       email: email ?? this.email,
       user: clearUser ? null : (user ?? this.user),
       loading: loading ?? this.loading,
@@ -119,6 +122,7 @@ class AuthController extends StateNotifier<AuthState> {
       clearError: true,
       clearMessage: true,
     );
+    unawaited(loadCaptchaConfig());
   }
 
   void chooseSignUp() {
@@ -128,13 +132,80 @@ class AuthController extends StateNotifier<AuthState> {
       clearError: true,
       clearMessage: true,
     );
+    unawaited(loadCaptchaConfig());
   }
 
-  void setAuthMethod(AuthMethod method) {
-    state = state.copyWith(
-      method: method,
-      clearError: true,
-      clearMessage: true,
+  /// Pull CAPTCHA settings (active flag, provider, public site keys) from
+  /// `/auth/captcha-config/` so the app follows the server's configuration
+  /// instead of build-time defaults.
+  Future<void> loadCaptchaConfig() async {
+    await CaptchaService.instance.ensureLoaded();
+    if (!mounted) return;
+    final cfg = CaptchaService.instance.config;
+    final turnstile = cfg.useTurnstile;
+    if (turnstile != state.turnstileRequired) {
+      state = state.copyWith(turnstileRequired: turnstile);
+    }
+  }
+
+  /// CAPTCHA fields for an auth request.
+  ///
+  /// * CAPTCHA off on the server → empty map.
+  /// * reCAPTCHA Enterprise → a fresh token is minted here (invisible to the
+  ///   user). Tokens are single-use and short-lived, so mint right before
+  ///   each request.
+  /// * Turnstile → uses [turnstileToken] from the on-screen widget.
+  ///
+  /// [action] must be what the backend expects: `login` or `signup`.
+  Future<({Map<String, String> fields, String? error})> _captchaFields(
+    String action, {
+    String? turnstileToken,
+  }) async {
+    await loadCaptchaConfig();
+    final cfg = CaptchaService.instance.config;
+    if (!cfg.active) return (fields: const <String, String>{}, error: null);
+
+    if (cfg.useRecaptcha) {
+      final res = await CaptchaService.instance.executeForAuth(action: action);
+      final token = res.token;
+      if (res.error != null || token == null || token.isEmpty) {
+        debugPrint('🔴 [AuthController] reCAPTCHA: ${res.error}');
+        return (
+          fields: const <String, String>{},
+          error: 'Security check failed. Please try again.',
+        );
+      }
+      return (
+        fields: <String, String>{
+          'captcha_token': token,
+          if (res.platform != null) 'captcha_platform': res.platform!,
+          if (res.siteKey != null && res.siteKey!.isNotEmpty)
+            'captcha_site_key': res.siteKey!,
+          'captcha_action': res.action ?? action,
+        },
+        error: null,
+      );
+    }
+
+    if (cfg.useTurnstile) {
+      final t = turnstileToken?.trim() ?? '';
+      if (t.isEmpty) {
+        return (
+          fields: const <String, String>{},
+          error: 'Please complete the captcha verification.',
+        );
+      }
+      return (
+        fields: <String, String>{'captcha_token': t, 'captcha_action': action},
+        error: null,
+      );
+    }
+
+    // Server requires CAPTCHA but this build has no site key for it.
+    return (
+      fields: const <String, String>{},
+      error: 'Security check is not available on this device. '
+          'Please update the app or use Google sign-in.',
     );
   }
 
@@ -159,14 +230,6 @@ class AuthController extends StateNotifier<AuthState> {
   void goBackToEmail() {
     state = state.copyWith(
       step: AuthStep.email,
-      clearError: true,
-      clearMessage: true,
-    );
-  }
-
-  void goToForgotPassword() {
-    state = state.copyWith(
-      step: AuthStep.forgotPassword,
       clearError: true,
       clearMessage: true,
     );
@@ -297,10 +360,46 @@ class AuthController extends StateNotifier<AuthState> {
     return true;
   }
 
+  /// getMe() with a couple of retries; null = no / rejected session.
+  /// Throws only when the backend stayed unreachable.
+  Future<AuthUser?> _getMeWithRetry() async {
+    Object? lastError;
+    for (var attempt = 0; attempt < 3; attempt++) {
+      if (attempt > 0) {
+        await Future<void>.delayed(Duration(milliseconds: 600 * attempt));
+      }
+      try {
+        return await _auth.getMe();
+      } catch (e) {
+        lastError = e;
+      }
+    }
+    throw lastError ?? StateError('getMe failed');
+  }
+
   Future<void> bootstrap() async {
     state = state.copyWith(loading: true);
     try {
-      final user = await _auth.getMe();
+      AuthUser? user;
+      try {
+        user = await _getMeWithRetry();
+      } catch (_) {
+        // Offline / server unreachable: keep a valid session instead of
+        // kicking the user to /auth. Tokens are still stored; requests will
+        // succeed once the network is back.
+        final cached = await _auth.getCachedMe();
+        if (cached != null) {
+          final cachedOnboarding = await _auth.getCachedOnboardingComplete();
+          state = state.copyWith(
+            user: cached,
+            onboardingComplete: cachedOnboarding ?? true,
+            loading: false,
+            bootstrapped: true,
+          );
+          return;
+        }
+        user = null;
+      }
       if (user != null) {
         bool? sessionFlag;
         UserProfile? profile;
@@ -341,6 +440,7 @@ class AuthController extends StateNotifier<AuthState> {
           loading: false,
           bootstrapped: true,
         );
+        unawaited(_auth.cacheOnboardingComplete(onboarding));
 
         // Initialize and sync push notification token
         try {
@@ -363,7 +463,7 @@ class AuthController extends StateNotifier<AuthState> {
     }
   }
 
-  Future<bool> requestOtp(String email, {String? captchaToken}) async {
+  Future<bool> requestOtp(String email, {String? turnstileToken}) async {
     final trimmed = email.trim();
     if (trimmed.isEmpty || !trimmed.contains('@')) {
       state = state.copyWith(error: 'Enter a valid email address.');
@@ -377,10 +477,15 @@ class AuthController extends StateNotifier<AuthState> {
     );
     try {
       final intent = state.mode == AuthMode.signUp ? 'signup' : 'login';
+      final captcha = await _captchaFields(intent, turnstileToken: turnstileToken);
+      if (captcha.error != null) {
+        state = state.copyWith(loading: false, error: captcha.error);
+        return false;
+      }
       final data = await _auth.requestOtp(
         trimmed,
         intent: intent,
-        captchaToken: captchaToken,
+        captcha: captcha.fields,
       );
       if (data['error'] != null) {
         state = state.copyWith(loading: false, error: data['error'].toString());
@@ -437,228 +542,9 @@ class AuthController extends StateNotifier<AuthState> {
     }
   }
 
-  Future<bool> registerWithPassword(
-    String email,
-    String password, {
-    String? captchaToken,
-  }) async {
-    final trimmedEmail = email.trim();
-    if (trimmedEmail.isEmpty || !trimmedEmail.contains('@')) {
-      state = state.copyWith(error: 'Enter a valid email address.');
-      return false;
-    }
-    if (password.length < 8) {
-      state = state.copyWith(error: 'Password must be at least 8 characters.');
-      return false;
-    }
-    state = state.copyWith(
-      email: trimmedEmail,
-      loading: true,
-      clearError: true,
-      clearMessage: true,
-    );
-    try {
-      final result = await _auth.registerWithPassword(
-        trimmedEmail,
-        password,
-        captchaToken: captchaToken,
-      );
-      if (!result.ok) {
-        state = state.copyWith(
-          loading: false,
-          error: result.data['error']?.toString() ?? 'Registration failed.',
-        );
-        return false;
-      }
-      if (result.data['requires_otp'] == true) {
-        state = state.copyWith(
-          loading: false,
-          step: AuthStep.otp,
-          email: trimmedEmail,
-          message: result.data['message']?.toString() ??
-              'Verification code sent to $trimmedEmail. Please enter the OTP to complete registration.',
-        );
-        return false;
-      }
-      return await _handleAuthSuccess(result.data);
-    } on ApiException catch (e) {
-      debugPrint('🔴 [AuthController] registerWithPassword ApiException: ${e.fullDetail}');
-      state = state.copyWith(loading: false, error: e.message);
-      return false;
-    } catch (e, stack) {
-      debugPrint('🔴 [AuthController] registerWithPassword error: $e\n$stack');
-      state = state.copyWith(
-        loading: false,
-        error: 'Could not complete registration. Check your connection.',
-      );
-      return false;
-    }
-  }
-
-  Future<bool> loginWithPassword(
-    String email,
-    String password, {
-    String? captchaToken,
-  }) async {
-    final trimmedEmail = email.trim();
-    if (trimmedEmail.isEmpty || !trimmedEmail.contains('@')) {
-      state = state.copyWith(error: 'Enter a valid email address.');
-      return false;
-    }
-    if (password.isEmpty) {
-      state = state.copyWith(error: 'Enter your password.');
-      return false;
-    }
-    state = state.copyWith(
-      email: trimmedEmail,
-      loading: true,
-      clearError: true,
-      clearMessage: true,
-    );
-    try {
-      final result = await _auth.loginWithPassword(
-        trimmedEmail,
-        password,
-        captchaToken: captchaToken,
-      );
-      if (!result.ok) {
-        if (result.data['requires_otp'] == true) {
-          state = state.copyWith(
-            loading: false,
-            step: AuthStep.otp,
-            email: trimmedEmail,
-            message: result.data['error']?.toString() ??
-                'Please enter the verification code sent to your email.',
-          );
-          return false;
-        }
-        state = state.copyWith(
-          loading: false,
-          error:
-              result.data['error']?.toString() ??
-              'Invalid email or password.',
-        );
-        return false;
-      }
-      return await _handleAuthSuccess(result.data);
-    } on ApiException catch (e) {
-      debugPrint('🔴 [AuthController] Backend loginWithPassword ApiException: ${e.fullDetail}');
-      if (e.data is Map && (e.data as Map)['requires_otp'] == true) {
-        state = state.copyWith(
-          loading: false,
-          step: AuthStep.otp,
-          email: trimmedEmail,
-          message: (e.data as Map)['error']?.toString() ??
-              'Please enter the verification code sent to your email.',
-        );
-        return false;
-      }
-      // Check Firebase Auth fallback if legacy/migrated Firebase user
-      try {
-        final session = await FirebaseAuthService.signInWithEmailPassword(
-          email: trimmedEmail,
-          password: password,
-        );
-        return await signInWithFirebaseToken(session.idToken);
-      } catch (_) {
-        state = state.copyWith(loading: false, error: e.message);
-        return false;
-      }
-    } catch (e, stack) {
-      debugPrint('🔴 [AuthController] Backend loginWithPassword error: $e\n$stack');
-      state = state.copyWith(
-        loading: false,
-        error: 'Could not sign in: ${ApiException.describe(e)}',
-      );
-      return false;
-    }
-  }
-
-  Future<bool> requestPasswordReset(
-    String email, {
-    String? captchaToken,
-  }) async {
-    final trimmed = email.trim();
-    if (trimmed.isEmpty || !trimmed.contains('@')) {
-      state = state.copyWith(error: 'Enter a valid email address.');
-      return false;
-    }
-    state = state.copyWith(
-      email: trimmed,
-      loading: true,
-      clearError: true,
-      clearMessage: true,
-    );
-    try {
-      final data = await _auth.requestPasswordReset(
-        trimmed,
-        captchaToken: captchaToken,
-      );
-      if (data['error'] != null) {
-        state = state.copyWith(
-          loading: false,
-          error: data['error'].toString(),
-        );
-        return false;
-      }
-      state = state.copyWith(
-        loading: false,
-        step: AuthStep.resetPassword,
-        message: data['message']?.toString() ?? 'Reset code sent to $trimmed',
-      );
-      return true;
-    } on ApiException catch (e) {
-      debugPrint('🔴 [AuthController] requestPasswordReset ApiException: ${e.fullDetail}');
-      state = state.copyWith(loading: false, error: e.message);
-      return false;
-    } catch (e, stack) {
-      debugPrint('🔴 [AuthController] requestPasswordReset error: $e\n$stack');
-      state = state.copyWith(
-        loading: false,
-        error: 'Could not send reset code. Check your connection.',
-      );
-      return false;
-    }
-  }
-
-  Future<bool> confirmPasswordReset(String otp, String newPassword) async {
-    final code = otp.trim();
-    if (code.length < 4) {
-      state = state.copyWith(error: 'Enter the reset code.');
-      return false;
-    }
-    if (newPassword.length < 8) {
-      state = state.copyWith(error: 'Password must be at least 8 characters.');
-      return false;
-    }
-    state = state.copyWith(loading: true, clearError: true);
-    try {
-      final result = await _auth.confirmPasswordReset(
-        state.email,
-        code,
-        newPassword,
-      );
-      if (!result.ok) {
-        state = state.copyWith(
-          loading: false,
-          error: result.data['error']?.toString() ?? 'Password reset failed.',
-        );
-        return false;
-      }
-      return await _handleAuthSuccess(result.data);
-    } on ApiException catch (e) {
-      state = state.copyWith(loading: false, error: e.message);
-      return false;
-    } catch (_) {
-      state = state.copyWith(
-        loading: false,
-        error: 'Could not reset password. Check your connection.',
-      );
-      return false;
-    }
-  }
-
-  Future<bool> signInWithGoogle() async {
+  /// [turnstileToken]: only used when the server runs Turnstile (the widget
+  /// lives on the email step). With reCAPTCHA a token is minted invisibly.
+  Future<bool> signInWithGoogle({String? turnstileToken}) async {
     state = state.copyWith(loading: true, clearError: true, clearMessage: true);
     try {
       final session = await FirebaseAuthService.signInWithGoogle();
@@ -669,8 +555,18 @@ class AuthController extends StateNotifier<AuthState> {
       if (session.email.isNotEmpty) {
         state = state.copyWith(email: session.email);
       }
+      // The backend only checks CAPTCHA when this creates a new account, so a
+      // failed mint must not block existing users: send what we have.
+      final captcha = await _captchaFields(
+        'signup',
+        turnstileToken: turnstileToken,
+      );
       // Omit intent (pass null) so the backend automatically signs in existing users OR provisions new accounts without 404/409 conflicts.
-      return await signInWithFirebaseToken(session.idToken, intent: null);
+      return await signInWithFirebaseToken(
+        session.idToken,
+        intent: null,
+        captcha: captcha.fields,
+      );
     } on ApiException catch (e) {
       debugPrint('🔴 [AuthController] Google sign-in ApiException: ${e.fullDetail}');
       state = state.copyWith(loading: false, error: e.message);
@@ -682,16 +578,24 @@ class AuthController extends StateNotifier<AuthState> {
         loading: false,
         error: msg.isNotEmpty
             ? msg
-            : 'Google Sign-In failed. You can still use Email OTP or Password.',
+            : 'Google Sign-In failed. You can still sign in with an email code.',
       );
       return false;
     }
   }
 
-  Future<bool> signInWithFirebaseToken(String idToken, {String? intent}) async {
+  Future<bool> signInWithFirebaseToken(
+    String idToken, {
+    String? intent,
+    Map<String, String> captcha = const {},
+  }) async {
     state = state.copyWith(loading: true, clearError: true);
     try {
-      final result = await _auth.firebaseLogin(idToken, intent: intent);
+      final result = await _auth.firebaseLogin(
+        idToken,
+        intent: intent,
+        captcha: captcha,
+      );
       if (!result.ok) {
         if (result.data['requires_otp'] == true) {
           state = state.copyWith(
@@ -711,6 +615,21 @@ class AuthController extends StateNotifier<AuthState> {
       return await _handleAuthSuccess(result.data);
     } on ApiException catch (e) {
       debugPrint('🔴 [AuthController] signInWithFirebaseToken ApiException: ${e.fullDetail}');
+      if (e.data is Map &&
+          (e.data as Map)['code'] == 'captcha_failed' &&
+          state.turnstileRequired) {
+        // New Google account in Turnstile mode: the widget is on the email step.
+        try {
+          await FirebaseAuthService.signOut();
+        } catch (_) {}
+        state = state.copyWith(
+          loading: false,
+          step: AuthStep.email,
+          mode: AuthMode.signUp,
+          error: 'Complete the security check below, then tap Continue with Google.',
+        );
+        return false;
+      }
       if (e.data is Map && (e.data as Map)['requires_otp'] == true) {
         state = state.copyWith(
           loading: false,
@@ -732,32 +651,19 @@ class AuthController extends StateNotifier<AuthState> {
     }
   }
 
-  Future<({bool ok, String message})> changePassword(
-    String newPassword, {
-    String? oldPassword,
-  }) async {
-    try {
-      final res = await _auth.changePassword(
-        newPassword,
-        oldPassword: oldPassword,
-      );
-      final msg = res.data['message']?.toString() ?? 'Password changed successfully.';
-      return (ok: true, message: msg);
-    } on ApiException catch (e) {
-      return (ok: false, message: e.message);
-    } catch (e) {
-      return (ok: false, message: 'Could not change password.');
-    }
-  }
-
-  Future<void> resendOtp({String? captchaToken}) async {
+  Future<void> resendOtp({String? turnstileToken}) async {
     state = state.copyWith(loading: true, clearError: true);
     try {
       final intent = state.mode == AuthMode.signUp ? 'signup' : 'login';
+      final captcha = await _captchaFields(intent, turnstileToken: turnstileToken);
+      if (captcha.error != null) {
+        state = state.copyWith(loading: false, error: captcha.error);
+        return;
+      }
       final data = await _auth.resendOtp(
         state.email.trim(),
         intent: intent,
-        captchaToken: captchaToken,
+        captcha: captcha.fields,
       );
       state = state.copyWith(
         loading: false,
@@ -773,13 +679,42 @@ class AuthController extends StateNotifier<AuthState> {
     }
   }
 
-  Future<void> logout() async {
+  /// Stop every per-user background service so nothing from this account
+  /// (timers, sockets, cached premium flags, GPS, pending deep links) leaks
+  /// into the next session on this device.
+  Future<void> _teardownSessionServices() async {
     try {
-      await _auth.logout();
+      await _ref.read(callControllerProvider.notifier).stopListening();
     } catch (_) {}
+    // Invalidate → onDispose stops timers; next read builds a fresh instance.
+    _ref.invalidate(presenceServiceProvider);
+    _ref.invalidate(confessionNotesWatcherProvider);
+    _ref.invalidate(incomingDmWatcherProvider);
+    _ref.invalidate(incomingConfessionNotesCountProvider);
+    _ref.invalidate(receivedConfessionNotesByIdProvider);
+    _ref.invalidate(subscriptionAccessProvider);
+    PendingPush.payload = null;
+  }
+
+  /// [sessionExpired]: refresh token already rejected — don't call the
+  /// server logout endpoint (it would 401 and re-trigger session expiry).
+  Future<void> logout({bool sessionExpired = false}) async {
+    await _teardownSessionServices();
+    final push = _ref.read(pushNotificationServiceProvider);
+    // Pass the FCM token so the backend deactivates this device; otherwise the
+    // next person on this phone keeps getting the old user's pushes.
+    String? fcmToken;
+    try {
+      fcmToken = await push.currentToken();
+    } catch (_) {}
+    try {
+      await _auth.logout(fcmToken: fcmToken, sessionExpired: sessionExpired);
+    } catch (_) {}
+    push.markSignedOut();
     try {
       await FirebaseAuthService.signOut();
     } catch (_) {}
+    _ref.read(sessionExpiredProvider.notifier).state = false;
     state = const AuthState(bootstrapped: true);
   }
 
@@ -792,6 +727,10 @@ class AuthController extends StateNotifier<AuthState> {
   /// only if the delete succeeds, so a wrong code keeps them logged in.
   Future<Map<String, dynamic>> deleteAccount(String code) async {
     final result = await _auth.deleteAccount(code);
+    await _teardownSessionServices();
+    try {
+      _ref.read(pushNotificationServiceProvider).markSignedOut();
+    } catch (_) {}
     try {
       await FirebaseAuthService.signOut();
     } catch (_) {}
@@ -800,6 +739,7 @@ class AuthController extends StateNotifier<AuthState> {
   }
 
   void markOnboardingComplete({String? username}) {
+    unawaited(_auth.cacheOnboardingComplete(true));
     final u = state.user;
     state = state.copyWith(
       onboardingComplete: true,

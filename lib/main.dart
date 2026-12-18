@@ -17,6 +17,8 @@ import 'core/observability/sentry_bootstrap.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/spyce_colors.dart';
 import 'core/theme/spyce_theme.dart';
+import 'data/repositories/api_repositories.dart';
+import 'features/auth/auth_controller.dart';
 import 'features/call/call_overlay.dart';
 
 void main() async {
@@ -75,6 +77,18 @@ class SpyceApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final router = ref.watch(appRouterProvider);
+
+    // Session expiry must be handled app-wide (not only inside AppShell), so
+    // a refresh-token failure during onboarding etc. also signs out cleanly.
+    ref.listen<bool>(sessionExpiredProvider, (prev, next) {
+      if (next == true && prev != true) {
+        ref.read(sessionExpiredProvider.notifier).state = false;
+        ref
+            .read(authControllerProvider.notifier)
+            .logout(sessionExpired: true)
+            .whenComplete(() => router.go('/auth'));
+      }
+    });
 
     return MaterialApp.router(
       title: 'SPYCE',

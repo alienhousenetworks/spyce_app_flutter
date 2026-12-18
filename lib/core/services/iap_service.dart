@@ -9,8 +9,23 @@ import '../network/api_exception.dart';
 
 final iapServiceProvider = Provider<IAPService>((ref) {
   final apiClient = ref.watch(apiClientProvider);
-  return IAPService(apiClient);
+  final service = IAPService(apiClient);
+  ref.onDispose(service.dispose);
+  return service;
 });
+
+/// Outcome of backend verification for a store purchase.
+class IAPVerificationResult {
+  const IAPVerificationResult({
+    required this.productId,
+    required this.success,
+    required this.status,
+  });
+
+  final String productId;
+  final bool success;
+  final PurchaseStatus status;
+}
 
 enum IAPProductType {
   subscription,
@@ -50,6 +65,13 @@ class IAPService {
 
   final _purchaseStatusController = StreamController<PurchaseDetails>.broadcast();
   Stream<PurchaseDetails> get purchaseStatusStream => _purchaseStatusController.stream;
+
+  /// Emits after the backend has (or has not) credited a purchase — UIs should
+  /// listen here (not purchaseStatusStream) before showing premium as active.
+  final _verificationController =
+      StreamController<IAPVerificationResult>.broadcast();
+  Stream<IAPVerificationResult> get verificationStream =>
+      _verificationController.stream;
 
   List<ProductDetails> _availableProducts = [];
   List<ProductDetails> get availableProducts => _availableProducts;
@@ -99,7 +121,9 @@ class IAPService {
   /// Process incoming purchase updates from StoreKit / Play Billing
   Future<void> _handlePurchaseUpdates(List<PurchaseDetails> purchaseDetailsList) async {
     for (final purchase in purchaseDetailsList) {
-      _purchaseStatusController.add(purchase);
+      if (!_purchaseStatusController.isClosed) {
+        _purchaseStatusController.add(purchase);
+      }
 
       if (purchase.status == PurchaseStatus.purchased ||
           purchase.status == PurchaseStatus.restored) {
@@ -112,9 +136,23 @@ class IAPService {
         if (shouldComplete && purchase.pendingCompletePurchase) {
           await _iap.completePurchase(purchase);
         }
+        if (!_verificationController.isClosed) {
+          _verificationController.add(IAPVerificationResult(
+            productId: purchase.productID,
+            success: shouldComplete,
+            status: purchase.status,
+          ));
+        }
       } else if (purchase.status == PurchaseStatus.error ||
           purchase.status == PurchaseStatus.canceled) {
         debugPrint('[IAP] Purchase ${purchase.status}: ${purchase.error}');
+        if (!_verificationController.isClosed) {
+          _verificationController.add(IAPVerificationResult(
+            productId: purchase.productID,
+            success: false,
+            status: purchase.status,
+          ));
+        }
         if (purchase.pendingCompletePurchase) {
           await _iap.completePurchase(purchase);
         }
@@ -171,6 +209,8 @@ class IAPService {
 
   void dispose() {
     _subscription?.cancel();
+    _subscription = null;
     _purchaseStatusController.close();
+    _verificationController.close();
   }
 }

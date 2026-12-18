@@ -12,6 +12,7 @@ import '../../shared/widgets/spyce_widgets.dart';
 import '../router/app_router.dart';
 import '../storage/chat_local_store.dart';
 import '../theme/spyce_colors.dart';
+import 'notification_prefs.dart';
 
 /// Tracks the conversationId currently open in [ChatThreadPage], or null when
 /// the user is not inside any chat thread. Used to suppress DM pop-ups for the
@@ -164,6 +165,7 @@ class IncomingDmWatcher with WidgetsBindingObserver {
         final fcmAt = _fcmNotifiedAtMs[c.id] ?? 0;
         if (nowMs - fcmAt < 10000) continue;
 
+        if (!await messageAlertsEnabled()) break;
         final senderName = c.displayUsername;
         debugPrint(
           '[DM-BANNER] Watcher detected new DM convId=${c.id} from=$senderName',

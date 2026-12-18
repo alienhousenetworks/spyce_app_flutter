@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 
+import '../../core/location/current_coords.dart';
 import '../../core/network/api_exception.dart';
 import '../../core/notifications/confession_notes_notifier.dart';
 import '../../core/storage/chat_local_store.dart';
@@ -42,8 +43,21 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
   List<ConfessionPost> mine = [];
   bool loading = true;
   bool showMine = false;
+  // Fallback only — replaced by device / profile coordinates in _resolveCoords.
   double lat = 19.076;
   double lon = 72.877;
+  bool _coordsResolved = false;
+
+  Future<void> _resolveCoords() async {
+    if (_coordsResolved || !mounted) return;
+    final coords =
+        await resolveCurrentCoords(ref.read(profileRepositoryProvider));
+    if (coords != null) {
+      lat = coords.$1;
+      lon = coords.$2;
+      _coordsResolved = true;
+    }
+  }
   int incomingNotes = 0;
   Timer? _expiryTimer;
   Set<String> _deletedIds = {};
@@ -116,6 +130,7 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
       final n = await ref
           .read(socialRepositoryProvider)
           .countConfessionRequests();
+      if (!mounted) return;
       ref.read(confessionNotesWatcherProvider).syncCount(n);
       if (mounted) setState(() => incomingNotes = n);
     } catch (_) {}
@@ -140,13 +155,18 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
   Future<void> _load() async {
     setState(() => loading = true);
     await _loadDeletedIds();
+    if (!mounted) return;
     await _restoreRelated();
+    if (!mounted) return;
+    await _resolveCoords();
+    if (!mounted) return;
     await Future.wait([
       _loadIncomingCount(),
       ref
           .read(confessionNotesWatcherProvider)
           .refresh(notifyIfIncreased: false),
     ]);
+    if (!mounted) return;
     try {
       final list = await ref
           .read(socialRepositoryProvider)
@@ -764,6 +784,8 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
   }
 
   Future<bool> _submitComposedConfession(ConfessionComposeResult result) async {
+    await _resolveCoords();
+    if (!mounted) return false;
     try {
       final created = await ref
           .read(socialRepositoryProvider)
@@ -795,7 +817,9 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
       return true;
     } on ApiException catch (e) {
       if (!mounted) return false;
-      if (e.code == 'ugc_eula_required' || e.statusCode == 403) {
+      // Only the explicit EULA code — other 403s (banned, restricted, rate
+      // limited) must surface their own message instead of the EULA prompt.
+      if (e.code == 'ugc_eula_required') {
         final accepted = await _promptUgcEulaAcceptance();
         if (!accepted) return false;
         await ref.read(socialRepositoryProvider).acceptUgcEula();

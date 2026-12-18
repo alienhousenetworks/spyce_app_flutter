@@ -58,7 +58,7 @@ class CaptchaRuntimeConfig {
   bool get requiresCaptcha => useRecaptcha || useTurnstile;
 }
 
-/// Executes Google reCAPTCHA Enterprise before OTP request/resend.
+/// Executes Google reCAPTCHA Enterprise before OTP request/resend and Google sign-up.
 class CaptchaService {
   CaptchaService._();
   static final CaptchaService instance = CaptchaService._();
@@ -73,8 +73,16 @@ class CaptchaService {
 
   RecaptchaClient? _client;
   String? _clientSiteKey;
+  bool _loaded = false;
+  Future<void>? _loading;
 
   CaptchaRuntimeConfig get config => _config;
+
+  /// Load the server config once (retried on the next call if it failed).
+  Future<void> ensureLoaded() {
+    if (_loaded) return Future<void>.value();
+    return _loading ??= refreshFromBackend().whenComplete(() => _loading = null);
+  }
 
   /// Merge server config (public keys + active flag). Call once at app start / auth open.
   Future<void> refreshFromBackend({Dio? dio}) async {
@@ -115,6 +123,7 @@ class CaptchaService {
                 ? (data['expected_action'] as String).trim()
                 : Env.recaptchaAction,
       );
+      _loaded = true;
     } catch (_) {
       // Keep dart-define defaults
     }

@@ -66,11 +66,31 @@ class _MatchesPageState extends ConsumerState<MatchesPage> {
           child: loading
               ? const ShimmerList()
               : matches.isEmpty
-                  ? EmptyState(
-                      icon: Icons.favorite_border,
-                      title: error != null ? 'Could not load matches' : 'No matches yet',
-                      subtitle: error ??
-                          'Like people in Discover — when they like you back, they land here.',
+                  // Scrollable so pull-to-refresh works in the empty / error
+                  // state too (the message tells users to pull to refresh).
+                  ? RefreshIndicator(
+                      color: SpyceColors.pink,
+                      onRefresh: _load,
+                      child: LayoutBuilder(
+                        builder: (context, constraints) => SingleChildScrollView(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              minHeight: constraints.maxHeight,
+                            ),
+                            child: Center(
+                              child: EmptyState(
+                                icon: Icons.favorite_border,
+                                title: error != null
+                                    ? 'Could not load matches'
+                                    : 'No matches yet',
+                                subtitle: error ??
+                                    'Like people in Discover — when they like you back, they land here.',
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
                     )
                   : RefreshIndicator(
                       color: SpyceColors.pink,

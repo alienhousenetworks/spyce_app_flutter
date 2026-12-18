@@ -13,8 +13,6 @@ import '../../core/notifications/dm_banner_host.dart';
 import '../../core/notifications/push_notification_service.dart';
 import '../../core/presence/presence_service.dart';
 import '../../core/theme/spyce_colors.dart';
-import '../../data/repositories/api_repositories.dart';
-import '../auth/auth_controller.dart';
 import '../call/call_controller.dart';
 import '../chat/chat_page.dart';
 
@@ -161,13 +159,7 @@ class _AppShellState extends ConsumerState<AppShell>
 
   @override
   Widget build(BuildContext context) {
-    ref.listen(sessionExpiredProvider, (prev, next) {
-      if (next == true && prev != true) {
-        ref.read(sessionExpiredProvider.notifier).state = false;
-        ref.read(authControllerProvider.notifier).logout();
-        context.go('/auth');
-      }
-    });
+    // Session expiry is handled app-wide in SpyceApp (main.dart).
 
     final i = widget.navigationShell.currentIndex;
     final confessionNotesCount = ref.watch(incomingConfessionNotesCountProvider);

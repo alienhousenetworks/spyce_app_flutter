@@ -166,7 +166,7 @@ class WelcomeStep extends StatelessWidget {
                         ..onTap = openPrivacyPolicy,
                     ),
                     const TextSpan(
-                      text: '. Google, email OTP, or password. 18+ only.',
+                      text: '. Google or email code. 18+ only.',
                     ),
                   ],
                 ),

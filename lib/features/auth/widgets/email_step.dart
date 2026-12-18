@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-import '../../../core/config/env.dart';
+import '../../../core/captcha/captcha_service.dart';
 import '../../../core/theme/onboarding_theme.dart';
 import '../../../core/theme/spyce_colors.dart';
 import '../../../shared/widgets/onboarding_widgets.dart';
@@ -13,39 +13,33 @@ class EmailStep extends StatefulWidget {
   const EmailStep({
     super.key,
     required this.mode,
-    required this.method,
+    required this.turnstileRequired,
     required this.loading,
     required this.error,
     required this.message,
     required this.initialEmail,
     required this.onBack,
     required this.onSwitchMode,
-    required this.onSwitchMethod,
     required this.onSendOtp,
-    required this.onPasswordAuth,
-    required this.onForgotPassword,
     required this.onGoogle,
     this.keyboardVisible = false,
   });
 
   final AuthMode mode;
-  final AuthMethod method;
+
+  /// Show the Turnstile widget (server uses Turnstile). reCAPTCHA Enterprise
+  /// needs no widget: the controller mints its token invisibly.
+  final bool turnstileRequired;
   final bool loading;
   final String? error;
   final String? message;
   final String initialEmail;
   final VoidCallback onBack;
   final VoidCallback onSwitchMode;
-  final ValueChanged<AuthMethod> onSwitchMethod;
-  final Future<bool> Function(String email, String? captchaToken) onSendOtp;
-  final Future<bool> Function(
-    String email,
-    String password,
-    String? captchaToken,
-  )
-  onPasswordAuth;
-  final VoidCallback onForgotPassword;
-  final Future<bool> Function() onGoogle;
+
+  /// [turnstileToken] is null unless [turnstileRequired].
+  final Future<bool> Function(String email, String? turnstileToken) onSendOtp;
+  final Future<bool> Function(String? turnstileToken) onGoogle;
   final bool keyboardVisible;
 
   @override
@@ -54,61 +48,47 @@ class EmailStep extends StatefulWidget {
 
 class _EmailStepState extends State<EmailStep> {
   late final TextEditingController _emailCtrl;
-  late final TextEditingController _passCtrl;
   late final FocusNode _emailFocus;
-  late final FocusNode _passFocus;
-  bool _obscurePassword = true;
   String? _captchaToken;
   int _turnstileReset = 0;
   String? _localError;
   bool _googleBusy = false;
 
+  String? get _turnstileSiteKey {
+    final key = CaptchaService.instance.config.turnstileSiteKey.trim();
+    return key.isEmpty ? null : key;
+  }
+
   @override
   void initState() {
     super.initState();
     _emailCtrl = TextEditingController(text: widget.initialEmail);
-    _passCtrl = TextEditingController();
     _emailFocus = FocusNode();
-    _passFocus = FocusNode();
   }
 
   @override
   void dispose() {
     _emailCtrl.dispose();
-    _passCtrl.dispose();
     _emailFocus.dispose();
-    _passFocus.dispose();
     super.dispose();
   }
 
   Future<void> _submit() async {
     FocusScope.of(context).unfocus();
-    if (Env.turnstileEnabled &&
+    if (widget.turnstileRequired &&
         (_captchaToken == null || _captchaToken!.isEmpty)) {
       setState(() => _localError = 'Please complete the captcha verification.');
       return;
     }
     setState(() => _localError = null);
 
-    if (widget.method == AuthMethod.otp) {
-      await widget.onSendOtp(_emailCtrl.text, _captchaToken);
-    } else {
-      if (_passCtrl.text.isEmpty) {
-        setState(() => _localError = 'Please enter your password.');
-        return;
-      }
-      if (widget.mode == AuthMode.signUp && _passCtrl.text.length < 8) {
-        setState(() => _localError = 'Password must be at least 8 characters.');
-        return;
-      }
-      await widget.onPasswordAuth(
-        _emailCtrl.text,
-        _passCtrl.text,
-        _captchaToken,
-      );
-    }
+    await widget.onSendOtp(_emailCtrl.text, _captchaToken);
+    _resetTurnstile();
+  }
 
-    if (!mounted) return;
+  /// Turnstile tokens are single-use: get a fresh one after each request.
+  void _resetTurnstile() {
+    if (!mounted || !widget.turnstileRequired) return;
     setState(() {
       _captchaToken = null;
       _turnstileReset++;
@@ -116,86 +96,21 @@ class _EmailStepState extends State<EmailStep> {
   }
 
   Future<void> _handleGoogle() async {
-    setState(() => _googleBusy = true);
+    setState(() {
+      _googleBusy = true;
+      _localError = null;
+    });
     try {
-      await widget.onGoogle();
+      await widget.onGoogle(_captchaToken);
     } finally {
       if (mounted) setState(() => _googleBusy = false);
+      _resetTurnstile();
     }
-  }
-
-  Widget _buildAuthMethodSelector(bool isOtp) {
-    return Container(
-      key: const ValueKey('auth-method-selector'),
-      decoration: BoxDecoration(
-        color: OnboardingColors.inputFill,
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: OnboardingColors.inputBorder),
-      ),
-      padding: const EdgeInsets.all(3),
-      child: Row(
-        children: [
-          Expanded(
-            child: GestureDetector(
-              onTap: widget.loading
-                  ? null
-                  : () => widget.onSwitchMethod(AuthMethod.otp),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 180),
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                decoration: BoxDecoration(
-                  color: isOtp ? OnboardingColors.primary : Colors.transparent,
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                alignment: Alignment.center,
-                child: Text(
-                  'Email OTP',
-                  style: GoogleFonts.dmSans(
-                    fontSize: 13,
-                    fontWeight: isOtp ? FontWeight.w700 : FontWeight.w500,
-                    color: isOtp
-                        ? Colors.white
-                        : OnboardingColors.textSecondary,
-                  ),
-                ),
-              ),
-            ),
-          ),
-          Expanded(
-            child: GestureDetector(
-              onTap: widget.loading
-                  ? null
-                  : () => widget.onSwitchMethod(AuthMethod.password),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 180),
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                decoration: BoxDecoration(
-                  color: !isOtp ? OnboardingColors.primary : Colors.transparent,
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                alignment: Alignment.center,
-                child: Text(
-                  'Password',
-                  style: GoogleFonts.dmSans(
-                    fontSize: 13,
-                    fontWeight: !isOtp ? FontWeight.w700 : FontWeight.w500,
-                    color: !isOtp
-                        ? Colors.white
-                        : OnboardingColors.textSecondary,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
   }
 
   @override
   Widget build(BuildContext context) {
     final isSignUp = widget.mode == AuthMode.signUp;
-    final isOtp = widget.method == AuthMethod.otp;
     final keyboardVisible = widget.keyboardVisible;
     final showError = _localError ?? widget.error;
 
@@ -234,8 +149,8 @@ class _EmailStepState extends State<EmailStep> {
               const SizedBox(height: 8),
               Text(
                 isSignUp
-                    ? 'Use email OTP or a password. You can also continue with Google.'
-                    : 'Sign in with OTP, password, or Google.',
+                    ? "We'll email you a code. You can also continue with Google."
+                    : 'Sign in with an email code or Google.',
                 style: GoogleFonts.dmSans(
                   fontSize: keyboardVisible ? 13 : 15,
                   height: keyboardVisible ? 1.2 : 1.4,
@@ -245,10 +160,6 @@ class _EmailStepState extends State<EmailStep> {
               SizedBox(height: keyboardVisible ? 10 : 24),
             ],
           ),
-        ),
-        Padding(
-          padding: EdgeInsets.fromLTRB(24, keyboardVisible ? 6 : 12, 24, 8),
-          child: _buildAuthMethodSelector(isOtp),
         ),
         Expanded(
           child: SingleChildScrollView(
@@ -271,62 +182,19 @@ class _EmailStepState extends State<EmailStep> {
                   scrollPadding: const EdgeInsets.only(bottom: 96),
                   onChanged: (_) => setState(() {}),
                 ),
-                if (!isOtp) ...[
-                  const SizedBox(height: 16),
-                  const OnboardingFieldLabel('Password'),
-                  OnboardingTextField(
-                    controller: _passCtrl,
-                    focusNode: _passFocus,
-                    obscureText: _obscurePassword,
-                    scrollPadding: const EdgeInsets.only(bottom: 96),
-                    hintText: isSignUp
-                        ? 'Create a password (min 8 chars)'
-                        : 'Your password',
-                    suffixIcon: IconButton(
-                      icon: Icon(
-                        _obscurePassword
-                            ? Icons.visibility_off
-                            : Icons.visibility,
-                        color: OnboardingColors.textSecondary,
-                        size: 20,
-                      ),
-                      onPressed: () =>
-                          setState(() => _obscurePassword = !_obscurePassword),
-                    ),
-                    onChanged: (_) => setState(() {}),
+                const SizedBox(height: 8),
+                Text(
+                  "We'll send a 6-digit code to this email.",
+                  style: GoogleFonts.dmSans(
+                    color: Colors.white.withValues(alpha: 0.88),
+                    fontSize: 14,
+                    height: 1.35,
                   ),
-                  if (!isSignUp)
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: TextButton(
-                        onPressed: widget.loading
-                            ? null
-                            : widget.onForgotPassword,
-                        child: Text(
-                          'Forgot password?',
-                          style: GoogleFonts.dmSans(
-                            color: OnboardingColors.textSecondary,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-                if (isOtp) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    "We'll send a 6-digit code to this email.",
-                    style: GoogleFonts.dmSans(
-                      color: Colors.white.withValues(alpha: 0.88),
-                      fontSize: 14,
-                      height: 1.35,
-                    ),
-                  ),
-                ],
-                if (Env.turnstileEnabled) ...[
+                ),
+                if (widget.turnstileRequired) ...[
                   const SizedBox(height: 16),
                   TurnstileWidget(
+                    siteKey: _turnstileSiteKey,
                     resetKey: _turnstileReset,
                     onTokenReceived: (token) {
                       setState(() {
@@ -375,7 +243,7 @@ class _EmailStepState extends State<EmailStep> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               OnboardingPrimaryButton(
-                label: isOtp ? 'Get OTP' : (isSignUp ? 'Sign up' : 'Sign in'),
+                label: 'Get OTP',
                 loading: widget.loading && !_googleBusy,
                 onPressed:
                     (_emailCtrl.text.trim().isNotEmpty && !widget.loading)
