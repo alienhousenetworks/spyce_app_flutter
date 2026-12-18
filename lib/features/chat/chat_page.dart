@@ -551,7 +551,13 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
           res['matched'] == true ||
           res['match'] != null;
       if (isMatch) {
-        showMatchAnimation(context);
+        showMatchAnimation(
+          context,
+          username: l.username,
+          peerUserId: l.id,
+          peerImage: l.imageUrl,
+          matchResponse: res,
+        );
       }
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(

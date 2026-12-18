@@ -783,7 +783,13 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
       if (status == 'match') {
         if (mounted) {
           setState(() => _rememberMatchedProfile(p));
-          showMatchAnimation(context);
+          showMatchAnimation(
+            context,
+            username: p.username ?? p.shortName,
+            peerUserId: uid,
+            peerImage: p.heroImageUrl,
+            matchResponse: res,
+          );
         }
         ref.read(chatListRefreshProvider.notifier).state++;
         _showToast("It's a match! 💖");

@@ -125,7 +125,13 @@ class _PeerProfilePageState extends ConsumerState<PeerProfilePage> {
           res['match'] != null;
       if (isMatch) {
         ref.read(chatListRefreshProvider.notifier).state++;
-        showMatchAnimation(context);
+        showMatchAnimation(
+          context,
+          username: profile?.username ?? widget.initialName,
+          peerUserId: widget.userId,
+          peerImage: profile?.displayImageUrl ?? widget.initialImage,
+          matchResponse: res,
+        );
       }
       setState(() {
         liked = true;
