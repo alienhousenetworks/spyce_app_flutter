@@ -172,16 +172,34 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
 
   void _clearUnmatchedPeer(String? userId, String? username) {
     final uid = userId?.trim();
+    var messagedChanged = false;
     if (uid != null && uid.isNotEmpty) {
       _matchedUserIds.remove(uid);
       _sessionMatchedIdsAtMs.remove(uid);
       _liked.remove(uid);
       _likedAtMs.remove(uid);
+      messagedChanged = _messaged.remove(uid) || messagedChanged;
+      for (final p in profiles) {
+        if (p.userId == uid || p.id == uid) {
+          messagedChanged = _messaged.remove(p.id) || messagedChanged;
+        }
+      }
     }
     final uname = _normalizeUsername(username);
     if (uname != null) {
       _matchedUsernames.remove(uname);
       _sessionMatchedUsernamesAtMs.remove(uname);
+      for (final p in profiles) {
+        if (_normalizeUsername(p.username) == uname) {
+          messagedChanged = _messaged.remove(p.id) || messagedChanged;
+          if (p.userId != null) {
+            messagedChanged = _messaged.remove(p.userId!) || messagedChanged;
+          }
+        }
+      }
+    }
+    if (messagedChanged && mounted) {
+      setState(() {});
     }
     unawaited(_persistLiked());
   }
@@ -236,12 +254,22 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
       if (u != null) nextUsernames.add(u);
     }
 
+    final droppedIds = _matchedUserIds.difference(nextIds);
+    var messagedCleared = false;
+    if (droppedIds.isNotEmpty) {
+      for (final uid in droppedIds) {
+        messagedCleared = _messaged.remove(uid) || messagedCleared;
+      }
+    }
     _matchedUserIds
       ..clear()
       ..addAll(nextIds);
     _matchedUsernames
       ..clear()
       ..addAll(nextUsernames);
+    if (messagedCleared && mounted) {
+      setState(() {});
+    }
 
     if (pruneCurrent) {
       final before = profiles.length;
