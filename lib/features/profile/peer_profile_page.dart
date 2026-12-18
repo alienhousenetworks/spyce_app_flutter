@@ -15,6 +15,7 @@ import '../../core/utils/media_url.dart';
 import '../../core/utils/presence_labels.dart';
 import '../../data/models/user_models.dart';
 import '../../data/repositories/api_repositories.dart';
+import '../../shared/widgets/match_animation_overlay.dart';
 import '../../shared/widgets/media_user_id_watermark.dart';
 import '../../shared/widgets/spyce_widgets.dart';
 import '../../shared/widgets/turn_on_stickers.dart';
@@ -124,6 +125,7 @@ class _PeerProfilePageState extends ConsumerState<PeerProfilePage> {
           res['match'] != null;
       if (isMatch) {
         ref.read(chatListRefreshProvider.notifier).state++;
+        showMatchAnimation(context);
       }
       setState(() {
         liked = true;

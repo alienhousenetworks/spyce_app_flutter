@@ -15,6 +15,7 @@ import '../../core/theme/spyce_colors.dart';
 import '../../core/utils/language_labels.dart';
 import '../../data/models/user_models.dart';
 import '../../data/repositories/api_repositories.dart';
+import '../../shared/widgets/match_animation_overlay.dart';
 import '../../shared/widgets/spyce_loaders.dart';
 import '../../shared/widgets/spyce_widgets.dart';
 import '../auth/auth_controller.dart';
@@ -782,6 +783,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
       if (status == 'match') {
         if (mounted) {
           setState(() => _rememberMatchedProfile(p));
+          showMatchAnimation(context);
         }
         ref.read(chatListRefreshProvider.notifier).state++;
         _showToast("It's a match! 💖");

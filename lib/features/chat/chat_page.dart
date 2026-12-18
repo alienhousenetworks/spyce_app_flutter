@@ -28,6 +28,7 @@ import '../../core/storage/chat_local_store.dart';
 import '../../core/theme/spyce_colors.dart';
 import '../../core/utils/chat_display_name.dart';
 import '../../core/utils/chat_message_merge.dart';
+import '../../shared/widgets/match_animation_overlay.dart';
 import '../../core/utils/media_url.dart';
 import '../../core/utils/presence_labels.dart';
 import '../../data/models/user_models.dart';
@@ -549,6 +550,9 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
           res['is_match'] == true ||
           res['matched'] == true ||
           res['match'] != null;
+      if (isMatch) {
+        showMatchAnimation(context);
+      }
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
