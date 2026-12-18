@@ -3,6 +3,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../../core/theme/feed_backgrounds.dart';
 import '../../../core/theme/spyce_colors.dart';
@@ -28,6 +29,7 @@ class FeedProfileCard extends ConsumerStatefulWidget {
     this.onMessage,
     this.onPass,
     this.liked = false,
+    this.messaged = false,
     this.showLikeButton = true,
   });
 
@@ -38,6 +40,7 @@ class FeedProfileCard extends ConsumerStatefulWidget {
   final VoidCallback? onMessage;
   final VoidCallback? onPass;
   final bool liked;
+  final bool messaged;
   final bool showLikeButton;
 
   @override
@@ -111,23 +114,22 @@ class _FeedProfileCardState extends ConsumerState<FeedProfileCard> {
                     onPageChanged: (i) => setState(() => _page = i),
                     itemBuilder: (context, index) {
                       return switch (pages[index]) {
-                        _FeedPage.hero =>
-                            _HeroPage(
-                              profile: p,
-                              liked: widget.liked,
-                              showLikeButton: widget.showLikeButton,
-                              onLike: widget.onLike,
-                              onMessage: widget.onMessage,
-                              viewerUsername: viewerUsername,
-                            ),
-                        _FeedPage.photos =>
-                            _PhotosPage(
-                              images: p.galleryImages,
-                              selected: _photoIdx,
-                              onSelect: (i) => setState(() => _photoIdx = i),
-                              username: viewerUsername,
-                              intent: p.intent,
-                            ),
+                        _FeedPage.hero => _HeroPage(
+                          profile: p,
+                          liked: widget.liked,
+                          messaged: widget.messaged,
+                          showLikeButton: widget.showLikeButton,
+                          onLike: widget.onLike,
+                          onMessage: widget.onMessage,
+                          viewerUsername: viewerUsername,
+                        ),
+                        _FeedPage.photos => _PhotosPage(
+                          images: p.galleryImages,
+                          selected: _photoIdx,
+                          onSelect: (i) => setState(() => _photoIdx = i),
+                          username: viewerUsername,
+                          intent: p.intent,
+                        ),
                         _FeedPage.details => _DetailsPage(profile: p),
                         _FeedPage.turnOns => _TurnOnsPage(profile: p),
                       };
@@ -157,10 +159,7 @@ class _MoodChips extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final shown = moods.where((m) =>
-    m
-        .trim()
-        .isNotEmpty).take(3).toList();
+    final shown = moods.where((m) => m.trim().isNotEmpty).take(3).toList();
     if (shown.isEmpty) return const SizedBox.shrink();
 
     return Column(
@@ -252,6 +251,7 @@ class _HeroPage extends StatefulWidget {
   const _HeroPage({
     required this.profile,
     required this.liked,
+    this.messaged = false,
     required this.showLikeButton,
     required this.onLike,
     this.onMessage,
@@ -260,6 +260,7 @@ class _HeroPage extends StatefulWidget {
 
   final FeedProfile profile;
   final bool liked;
+  final bool messaged;
   final bool showLikeButton;
   final VoidCallback onLike;
   final VoidCallback? onMessage;
@@ -353,146 +354,140 @@ class _HeroPageState extends State<_HeroPage> {
                     mainAxisAlignment: MainAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                        // Small top inset so content sits higher than before
-                        SizedBox(height: hasBio ? 20 : 28),
-                        // Frameless hero — fills box, transparent areas show feed bg
-                        Container(
-                          width: photoW,
-                          height: h,
-                          clipBehavior: Clip.antiAlias,
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Stack(
-                            fit: StackFit.expand,
-                            alignment: Alignment.center,
-                            children: [
-                              if (hero != null && hero.isNotEmpty)
-                                MediaUserIdWatermark(
-                                  username: widget.viewerUsername,
-                                  child: CachedNetworkImage(
-                                    imageUrl: hero,
-                                    fit: BoxFit.cover,
-                                    alignment: Alignment.topCenter,
-                                    width: photoW,
-                                    height: h,
-                                    memCacheWidth:
-                                    (photoW *
-                                        MediaQuery.devicePixelRatioOf(
-                                          context,
-                                        ))
-                                        .round()
-                                        .clamp(200, 1600),
-                                    fadeInDuration: const Duration(
-                                      milliseconds: 150,
-                                    ),
-                                    placeholder: (_, _) =>
-                                    const Center(
-                                      child: SizedBox(
-                                        width: 28,
-                                        height: 28,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                          color: SpyceColors.feedFlameSoft,
-                                        ),
+                      // Small top inset so content sits higher than before
+                      SizedBox(height: hasBio ? 20 : 28),
+                      // Frameless hero — fills box, transparent areas show feed bg
+                      Container(
+                        width: photoW,
+                        height: h,
+                        clipBehavior: Clip.antiAlias,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Stack(
+                          fit: StackFit.expand,
+                          alignment: Alignment.center,
+                          children: [
+                            if (hero != null && hero.isNotEmpty)
+                              MediaUserIdWatermark(
+                                username: widget.viewerUsername,
+                                child: CachedNetworkImage(
+                                  imageUrl: hero,
+                                  fit: BoxFit.cover,
+                                  alignment: Alignment.topCenter,
+                                  width: photoW,
+                                  height: h,
+                                  memCacheWidth:
+                                      (photoW *
+                                              MediaQuery.devicePixelRatioOf(
+                                                context,
+                                              ))
+                                          .round()
+                                          .clamp(200, 1600),
+                                  fadeInDuration: const Duration(
+                                    milliseconds: 150,
+                                  ),
+                                  placeholder: (_, _) => const Center(
+                                    child: SizedBox(
+                                      width: 28,
+                                      height: 28,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: SpyceColors.feedFlameSoft,
                                       ),
                                     ),
-                                    errorWidget: (_, _, _) =>
-                                        _AvatarPlaceholder(name: p.shortName),
                                   ),
-                                )
-                              else
-                                _AvatarPlaceholder(name: p.shortName),
-                            ],
-                          ),
-                        ),
-                        SizedBox(height: hasBio ? 12 : 16),
-                        Text(
-                          joinVisibleProfileParts(
-                            [
-                              p.displayName,
-                              formatAge(p.age, hideAge: p.hideAge),
-                            ],
-                            separator: ', ',
-                          ),
-                          textAlign: TextAlign.center,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: GoogleFonts.playfairDisplay(
-                            fontSize: hasBio ? 30 : 34,
-                            fontWeight: FontWeight.w600,
-                            color: SpyceColors.white,
-                            height: 1.1,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        if (p.moods.isNotEmpty) ...[
-                          _MoodChips(moods: p.moods),
-                          const SizedBox(height: 8),
-                        ],
-                        _PresenceStatusChip(
-                          isOnline: p.isOnline,
-                          lastSeen: p.lastSeen,
-                          lastActiveAt: p.lastActiveAt,
-                        ),
-                        // Hero: city + privacy-bucketed distance (e.g. "Mumbai · ~15 km")
-                        if ((p.city != null && p.city!.trim().isNotEmpty) ||
-                            p.distanceKm != null) ...[
-                          const SizedBox(height: 6),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(
-                                Icons.location_on,
-                                size: 16,
-                                color: SpyceColors.white.withValues(
-                                  alpha: 0.85,
+                                  errorWidget: (_, _, _) =>
+                                      _AvatarPlaceholder(name: p.shortName),
                                 ),
-                              ),
-                              const SizedBox(width: 4),
-                              Flexible(
-                                child: Text(
-                                      () {
-                                    final dist = generalizedDistanceLabel(
-                                      p.distanceKm,
-                                    );
-                                    final city = p.city?.trim();
-                                    if (city != null &&
-                                        city.isNotEmpty &&
-                                        dist != null) {
-                                      return '$city · $dist';
-                                    }
-                                    if (dist != null) return dist;
-                                    return city ?? '';
-                                  }(),
-                                  textAlign: TextAlign.center,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: SpyceColors.white.withValues(
-                                      alpha: 0.9,
-                                    ),
-                                    fontSize: 14,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                        if (hasBio) ...[
-                          const SizedBox(height: 10),
-                          _HeroBioBlock(
-                            key: ValueKey('hero-bio-${p.id}'),
-                            bio: p.bio!.trim(),
-                          ),
-                        ],
+                              )
+                            else
+                              _AvatarPlaceholder(name: p.shortName),
+                          ],
+                        ),
+                      ),
+                      SizedBox(height: hasBio ? 12 : 16),
+                      Text(
+                        joinVisibleProfileParts([
+                          p.displayName,
+                          formatAge(p.age, hideAge: p.hideAge),
+                        ], separator: ', '),
+                        textAlign: TextAlign.center,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.playfairDisplay(
+                          fontSize: hasBio ? 30 : 34,
+                          fontWeight: FontWeight.w600,
+                          color: SpyceColors.white,
+                          height: 1.1,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      if (p.moods.isNotEmpty) ...[
+                        _MoodChips(moods: p.moods),
+                        const SizedBox(height: 8),
                       ],
-                    ),
+                      _PresenceStatusChip(
+                        isOnline: p.isOnline,
+                        lastSeen: p.lastSeen,
+                        lastActiveAt: p.lastActiveAt,
+                      ),
+                      // Hero: city + privacy-bucketed distance (e.g. "Mumbai · ~15 km")
+                      if ((p.city != null && p.city!.trim().isNotEmpty) ||
+                          p.distanceKm != null) ...[
+                        const SizedBox(height: 6),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              Icons.location_on,
+                              size: 16,
+                              color: SpyceColors.white.withValues(alpha: 0.85),
+                            ),
+                            const SizedBox(width: 4),
+                            Flexible(
+                              child: Text(
+                                () {
+                                  final dist = generalizedDistanceLabel(
+                                    p.distanceKm,
+                                  );
+                                  final city = p.city?.trim();
+                                  if (city != null &&
+                                      city.isNotEmpty &&
+                                      dist != null) {
+                                    return '$city · $dist';
+                                  }
+                                  if (dist != null) return dist;
+                                  return city ?? '';
+                                }(),
+                                textAlign: TextAlign.center,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: SpyceColors.white.withValues(
+                                    alpha: 0.9,
+                                  ),
+                                  fontSize: 14,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                      if (hasBio) ...[
+                        const SizedBox(height: 10),
+                        _HeroBioBlock(
+                          key: ValueKey('hero-bio-${p.id}'),
+                          bio: p.bio!.trim(),
+                        ),
+                      ],
+                    ],
                   ),
-                );
-              },
-            ),
+                ),
+              );
+            },
           ),
+        ),
         // Centre-only vertical scroll zone: moves card content up/down as
         // needed while leaving left & right side lanes free to swipe profiles.
         Positioned(
@@ -547,9 +542,8 @@ class _HeroPageState extends State<_HeroPage> {
                   children: [
                     // Keep the available message action independent of liking.
                     if (p.canDirectMessage && widget.onMessage != null) ...[
-                      _RoundAction(
-                        icon: Icons.chat_bubble_outline_rounded,
-                        filled: false,
+                      _ChatButton(
+                        messaged: widget.messaged,
                         onTap: widget.onMessage!,
                       ),
                       if (widget.showLikeButton) const SizedBox(width: 20),
@@ -748,11 +742,11 @@ class _PresenceStatusChip extends StatelessWidget {
                   : SpyceColors.white.withValues(alpha: 0.45),
               boxShadow: online
                   ? [
-                BoxShadow(
-                  color: SpyceColors.online.withValues(alpha: 0.55),
-                  blurRadius: 6,
-                ),
-              ]
+                      BoxShadow(
+                        color: SpyceColors.online.withValues(alpha: 0.55),
+                        blurRadius: 6,
+                      ),
+                    ]
                   : null,
             ),
           ),
@@ -792,12 +786,17 @@ class _LikeButton extends StatelessWidget {
           width: 82,
           height: 82,
           child: Transform.scale(
-            scale: 1.52,
-            child: Image.asset(
-              'assets/icons/like_button.png',
-              width: 82,
-              height: 82,
-              filterQuality: FilterQuality.high,
+            scale: 1.38,
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 200),
+              child: SvgPicture.asset(
+                liked
+                    ? 'assets/icons/like_active.svg'
+                    : 'assets/icons/like_default.svg',
+                key: ValueKey(liked),
+                width: 82,
+                height: 82,
+              ),
             ),
           ),
         ),
@@ -806,10 +805,50 @@ class _LikeButton extends StatelessWidget {
   }
 }
 
+class _ChatButton extends StatelessWidget {
+  const _ChatButton({required this.messaged, required this.onTap});
+
+  final bool messaged;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onTap: onTap,
+      child: AnimatedScale(
+        scale: messaged ? 1.08 : 1.0,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutBack,
+        child: SizedBox(
+          width: 82,
+          height: 82,
+          child: Transform.scale(
+            scale: 1.38,
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 200),
+              child: SvgPicture.asset(
+                messaged
+                    ? 'assets/icons/chat_active.svg'
+                    : 'assets/icons/chat_default.svg',
+                key: ValueKey(messaged),
+                width: 82,
+                height: 82,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ignore: unused_element
 class _RoundAction extends StatelessWidget {
   const _RoundAction({
     required this.icon,
     required this.onTap,
+    // ignore: unused_element_parameter
     this.filled = false,
   });
 
@@ -910,14 +949,14 @@ class _PhotosPage extends StatelessWidget {
                 username: username,
                 child: CachedNetworkImage(
                   imageUrl:
-                  resolveMediaUrl(current.imageUrl) ?? current.imageUrl,
+                      resolveMediaUrl(current.imageUrl) ?? current.imageUrl,
                   fit: BoxFit.cover,
                   width: double.infinity,
                   height: double.infinity,
                   placeholder: (_, _) =>
-                  const ColoredBox(color: SpyceColors.dark700),
+                      const ColoredBox(color: SpyceColors.dark700),
                   errorWidget: (_, _, _) =>
-                  const ColoredBox(color: SpyceColors.dark600),
+                      const ColoredBox(color: SpyceColors.dark600),
                 ),
               ),
             ),
@@ -947,13 +986,13 @@ class _PhotosPage extends StatelessWidget {
                     // Thumbnails: no watermark (keep overlays only on main media)
                     child: CachedNetworkImage(
                       imageUrl:
-                      resolveMediaUrl(images[i].imageUrl) ??
+                          resolveMediaUrl(images[i].imageUrl) ??
                           images[i].imageUrl,
                       fit: BoxFit.cover,
                       width: 72,
                       height: 72,
                       errorWidget: (_, _, _) =>
-                      const ColoredBox(color: SpyceColors.dark600),
+                          const ColoredBox(color: SpyceColors.dark600),
                     ),
                   ),
                 );
@@ -1025,12 +1064,7 @@ class _DetailsPage extends StatelessWidget {
           _SeekingPill(intent: p.intent!.trim()),
           const SizedBox(height: 12),
         ],
-        if (p.moods
-            .where((m) =>
-        m
-            .trim()
-            .isNotEmpty)
-            .isNotEmpty) ...[
+        if (p.moods.where((m) => m.trim().isNotEmpty).isNotEmpty) ...[
           const SizedBox(height: 12),
           _CreamCard(
             child: Column(
@@ -1050,9 +1084,7 @@ class _DetailsPage extends StatelessWidget {
                   runSpacing: 8,
                   children: [
                     for (final mood in p.moods.take(3))
-                      if (mood
-                          .trim()
-                          .isNotEmpty)
+                      if (mood.trim().isNotEmpty)
                         Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 10,
@@ -1165,8 +1197,7 @@ class _DetailsPage extends StatelessWidget {
                   runSpacing: 8,
                   children: p.interests
                       .map(
-                        (i) =>
-                        Container(
+                        (i) => Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 12,
                             vertical: 7,
@@ -1184,7 +1215,7 @@ class _DetailsPage extends StatelessWidget {
                             ),
                           ),
                         ),
-                  )
+                      )
                       .toList(),
                 ),
               ],
@@ -1374,10 +1405,7 @@ class _SeekingPill extends StatelessWidget {
 
 /// Rounded white box shared by the new details-page layout.
 class _WhiteBox extends StatelessWidget {
-  const _WhiteBox({
-    required this.child,
-    this.radius = 24,
-  });
+  const _WhiteBox({required this.child, this.radius = 24});
 
   final Widget child;
   final double radius;

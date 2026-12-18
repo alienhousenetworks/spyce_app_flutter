@@ -29,6 +29,7 @@ import '../../core/storage/chat_local_store.dart';
 import '../../core/theme/spyce_colors.dart';
 import '../../core/utils/chat_display_name.dart';
 import '../../core/utils/chat_message_merge.dart';
+import '../../shared/widgets/match_animation_overlay.dart';
 import '../../core/utils/media_url.dart';
 import '../../core/utils/presence_labels.dart';
 import '../../data/models/user_models.dart';
@@ -45,6 +46,11 @@ import '../premium/subscription_paywall.dart';
 
 /// Increment to silently refresh the Chat tab (new matches + conversations).
 final chatListRefreshProvider = StateProvider<int>((ref) => 0);
+
+/// Emitted whenever the user leaves/unmatches a chat so Discover immediately
+/// clears local session match/like state for that peer and refreshes the feed.
+final unmatchedPeerEventProvider =
+    StateProvider<({String? userId, String? username, int seq})?>((ref) => null);
 
 /// Increment whenever a confession is deleted so open chat threads immediately
 /// collapse its confession reply banner to "Replied to a confession".
@@ -483,8 +489,8 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
               const SizedBox(height: 12),
               Text(
                 displayChatName(m.displayName),
-                style: GoogleFonts.syne(
-                  fontSize: 22,
+                style: GoogleFonts.cookie(
+                  fontSize: 28,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -550,6 +556,15 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
           res['is_match'] == true ||
           res['matched'] == true ||
           res['match'] != null;
+      if (isMatch) {
+        showMatchAnimation(
+          context,
+          username: l.username,
+          peerUserId: l.id,
+          peerImage: l.imageUrl,
+          matchResponse: res,
+        );
+      }
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -623,8 +638,8 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
                 const SizedBox(height: 12),
                 Text(
                   'Who liked you',
-                  style: GoogleFonts.syne(
-                    fontSize: 20,
+                  style: GoogleFonts.cookie(
+                    fontSize: 26,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -2948,6 +2963,13 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
         try {
           await chat.leaveConversation(widget.conversationId);
         } catch (_) {}
+        final prevSeq = ref.read(unmatchedPeerEventProvider)?.seq ?? 0;
+        ref.read(unmatchedPeerEventProvider.notifier).state = (
+          userId: peerId,
+          username: _peerTitle,
+          seq: prevSeq + 1,
+        );
+        ref.read(chatListRefreshProvider.notifier).state++;
         if (mounted) context.pop();
       case 'block':
         if (peerId == null) return;
@@ -3175,8 +3197,8 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
                             displayChatName(_peerTitle, fallback: 'Chat'),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: GoogleFonts.syne(
-                              fontSize: 16,
+                            style: GoogleFonts.cookie(
+                              fontSize: 22,
                               fontWeight: FontWeight.w700,
                             ),
                           ),
@@ -4659,9 +4681,9 @@ class _ConfessionReplyBanner extends StatelessWidget {
                 const SizedBox(width: 4),
                 Text(
                   'Confession',
-                  style: GoogleFonts.syne(
+                  style: GoogleFonts.cookie(
                     color: theme.accentColor,
-                    fontSize: 10,
+                    fontSize: 16,
                     fontWeight: FontWeight.w700,
                   ),
                 ),

@@ -65,8 +65,8 @@ class _GuidelinesContent extends StatelessWidget {
                 const SizedBox(width: 12),
                 Text(
                   'Community Photo Rules',
-                  style: GoogleFonts.syne(
-                    fontSize: 20,
+                  style: GoogleFonts.cookie(
+                    fontSize: 26,
                     fontWeight: FontWeight.w700,
                     color: Colors.white,
                   ),

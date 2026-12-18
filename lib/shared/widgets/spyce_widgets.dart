@@ -32,7 +32,7 @@ class SpyceLogo extends StatelessWidget {
           filterQuality: FilterQuality.high,
           errorBuilder: (_, __, ___) => Text.rich(
             TextSpan(
-              style: GoogleFonts.syne(
+              style: GoogleFonts.cookie(
                 fontSize: size,
                 fontWeight: FontWeight.w800,
                 color: SpyceColors.white,
@@ -454,8 +454,8 @@ class SectionHeader extends StatelessWidget {
         children: [
           Text(
             title,
-            style: GoogleFonts.syne(
-              fontSize: 22,
+            style: GoogleFonts.cookie(
+              fontSize: 28,
               fontWeight: FontWeight.w700,
               color: SpyceColors.white,
             ),
@@ -507,8 +507,8 @@ class EmptyState extends StatelessWidget {
             Text(
               title,
               textAlign: TextAlign.center,
-              style: GoogleFonts.syne(
-                fontSize: 20,
+              style: GoogleFonts.cookie(
+                fontSize: 26,
                 fontWeight: FontWeight.w700,
                 color: SpyceColors.white,
               ),
@@ -608,10 +608,10 @@ class MatchToast extends StatelessWidget {
         ),
         child: Text(
           message,
-          style: GoogleFonts.syne(
+          style: GoogleFonts.cookie(
             color: SpyceColors.white,
             fontWeight: FontWeight.w600,
-            fontSize: 14,
+            fontSize: 20,
           ),
         ),
       ),

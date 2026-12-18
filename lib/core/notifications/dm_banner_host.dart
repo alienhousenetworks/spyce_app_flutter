@@ -365,21 +365,6 @@ class _DmBannerHostState extends ConsumerState<DmBannerHost> {
                                       ],
                                     ),
                                   ),
-                                  const SizedBox(width: 8),
-                                  IconButton(
-                                    visualDensity: VisualDensity.compact,
-                                    padding: EdgeInsets.zero,
-                                    constraints: const BoxConstraints(
-                                      minWidth: 28,
-                                      minHeight: 28,
-                                    ),
-                                    onPressed: _dismiss,
-                                    icon: const Icon(
-                                      Icons.close_rounded,
-                                      size: 18,
-                                      color: Colors.white54,
-                                    ),
-                                  ),
                                 ],
                               ),
                             ),

@@ -164,8 +164,8 @@ class _NotificationSettingsPageState
                       _permissionGranted
                           ? 'Push Notifications Enabled'
                           : 'Notifications Disabled',
-                      style: GoogleFonts.syne(
-                        fontSize: 16,
+                      style: GoogleFonts.cookie(
+                        fontSize: 22,
                         fontWeight: FontWeight.w700,
                         color: Colors.white,
                       ),
@@ -273,9 +273,9 @@ class _NotificationSettingsPageState
       padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
       child: Text(
         title.toUpperCase(),
-        style: GoogleFonts.syne(
+        style: GoogleFonts.cookie(
           fontWeight: FontWeight.w700,
-          fontSize: 12,
+          fontSize: 18,
           letterSpacing: 1.1,
           color: SpyceColors.dark100,
         ),

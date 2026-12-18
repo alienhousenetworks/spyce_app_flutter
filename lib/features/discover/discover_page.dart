@@ -14,6 +14,7 @@ import '../../core/theme/spyce_colors.dart';
 import '../../core/utils/language_labels.dart';
 import '../../data/models/user_models.dart';
 import '../../data/repositories/api_repositories.dart';
+import '../../shared/widgets/match_animation_overlay.dart';
 import '../../shared/widgets/spyce_loaders.dart';
 import '../../shared/widgets/spyce_widgets.dart';
 import '../auth/auth_controller.dart';
@@ -32,11 +33,15 @@ class DiscoverPage extends ConsumerStatefulWidget {
 class _DiscoverPageState extends ConsumerState<DiscoverPage> {
   final _pageCtrl = PageController();
   final _liked = <String>{};
+  final _messaged = <String>{};
   final _likedAtMs = <String, int>{};
   final _matchedUserIds = <String>{};
   final _matchedUsernames = <String>{};
-  final _sessionMatchedUserIds = <String>{};
-  final _sessionMatchedUsernames = <String>{};
+  // Short-lived optimistic match cache (only prevents a brand-new match from
+  // flickering back before the server commits; expires so unmatches sync cleanly).
+  final _sessionMatchedIdsAtMs = <String, int>{};
+  final _sessionMatchedUsernamesAtMs = <String, int>{};
+  static const _sessionMatchGraceMs = 15000;
 
   List<FeedProfile> profiles = [];
   bool loading = true;
@@ -62,6 +67,10 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
 
   /// PageView index where the bridge sits (profiles after it are offset by 1).
   int _bridgePageIndex = 0;
+
+  /// Human-readable label of the active intent filter (e.g. "New friends")
+  /// used to strictly filter pre-bridge feed cards by dating intent.
+  String _selectedIntentName = '';
 
   /// distance 0 = Anywhere (worldwide). 1–1000 = radius km. Default Anywhere.
   Map<String, dynamic> filters = {
@@ -101,23 +110,33 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     return clean.isEmpty ? null : clean;
   }
 
+  bool _isRecentSessionMatch(Map<String, int> map, String key) {
+    final ts = map[key];
+    if (ts == null) return false;
+    if (DateTime.now().millisecondsSinceEpoch - ts > _sessionMatchGraceMs) {
+      map.remove(key);
+      return false;
+    }
+    return true;
+  }
+
   bool _isMatchedProfile(FeedProfile p) {
     if (p.id.isNotEmpty &&
         (_matchedUserIds.contains(p.id) ||
-            _sessionMatchedUserIds.contains(p.id))) {
+            _isRecentSessionMatch(_sessionMatchedIdsAtMs, p.id))) {
       return true;
     }
     final uid = p.userId;
     if (uid != null &&
         uid.isNotEmpty &&
         (_matchedUserIds.contains(uid) ||
-            _sessionMatchedUserIds.contains(uid))) {
+            _isRecentSessionMatch(_sessionMatchedIdsAtMs, uid))) {
       return true;
     }
     final uname = _normalizeUsername(p.username);
     if (uname != null &&
         (_matchedUsernames.contains(uname) ||
-            _sessionMatchedUsernames.contains(uname))) {
+            _isRecentSessionMatch(_sessionMatchedUsernamesAtMs, uname))) {
       return true;
     }
     return false;
@@ -133,21 +152,56 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
   }
 
   void _rememberMatchedProfile(FeedProfile p) {
+    final now = DateTime.now().millisecondsSinceEpoch;
     if (p.id.isNotEmpty) {
       _matchedUserIds.add(p.id);
-      _sessionMatchedUserIds.add(p.id);
+      _sessionMatchedIdsAtMs[p.id] = now;
     }
     final uid = p.userId;
     if (uid != null && uid.isNotEmpty) {
       _matchedUserIds.add(uid);
-      _sessionMatchedUserIds.add(uid);
+      _sessionMatchedIdsAtMs[uid] = now;
     }
     final uname = _normalizeUsername(p.username);
     if (uname != null) {
       _matchedUsernames.add(uname);
-      _sessionMatchedUsernames.add(uname);
+      _sessionMatchedUsernamesAtMs[uname] = now;
     }
     _pruneMatchedProfilesFromList();
+  }
+
+  void _clearUnmatchedPeer(String? userId, String? username) {
+    final uid = userId?.trim();
+    var messagedChanged = false;
+    if (uid != null && uid.isNotEmpty) {
+      _matchedUserIds.remove(uid);
+      _sessionMatchedIdsAtMs.remove(uid);
+      _liked.remove(uid);
+      _likedAtMs.remove(uid);
+      messagedChanged = _messaged.remove(uid) || messagedChanged;
+      for (final p in profiles) {
+        if (p.userId == uid || p.id == uid) {
+          messagedChanged = _messaged.remove(p.id) || messagedChanged;
+        }
+      }
+    }
+    final uname = _normalizeUsername(username);
+    if (uname != null) {
+      _matchedUsernames.remove(uname);
+      _sessionMatchedUsernamesAtMs.remove(uname);
+      for (final p in profiles) {
+        if (_normalizeUsername(p.username) == uname) {
+          messagedChanged = _messaged.remove(p.id) || messagedChanged;
+          if (p.userId != null) {
+            messagedChanged = _messaged.remove(p.userId!) || messagedChanged;
+          }
+        }
+      }
+    }
+    if (messagedChanged && mounted) {
+      setState(() {});
+    }
+    unawaited(_persistLiked());
   }
 
   Future<void> _refreshMatchedUsers({bool pruneCurrent = true}) async {
@@ -172,8 +226,16 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     if (!mounted) return;
     if (matchesRes == null && convosRes == null) return;
 
-    final nextIds = <String>{..._sessionMatchedUserIds};
-    final nextUsernames = <String>{..._sessionMatchedUsernames};
+    final now = DateTime.now().millisecondsSinceEpoch;
+    _sessionMatchedIdsAtMs.removeWhere(
+      (_, ts) => now - ts > _sessionMatchGraceMs,
+    );
+    _sessionMatchedUsernamesAtMs.removeWhere(
+      (_, ts) => now - ts > _sessionMatchGraceMs,
+    );
+
+    final nextIds = <String>{..._sessionMatchedIdsAtMs.keys};
+    final nextUsernames = <String>{..._sessionMatchedUsernamesAtMs.keys};
     for (final m in matchesRes ?? const <MatchItem>[]) {
       if (m.userId != null && m.userId!.isNotEmpty) {
         nextIds.add(m.userId!);
@@ -182,6 +244,9 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
       if (u != null) nextUsernames.add(u);
     }
     for (final c in convosRes ?? const <ConversationItem>[]) {
+      // Once the other user leaves/unmatches, the match has ended even if the
+      // remaining user hasn't left the closed chat yet — allow rediscovery.
+      if (c.hasOtherUserLeft) continue;
       if (c.peerUserId != null && c.peerUserId!.isNotEmpty) {
         nextIds.add(c.peerUserId!);
       }
@@ -189,12 +254,22 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
       if (u != null) nextUsernames.add(u);
     }
 
+    final droppedIds = _matchedUserIds.difference(nextIds);
+    var messagedCleared = false;
+    if (droppedIds.isNotEmpty) {
+      for (final uid in droppedIds) {
+        messagedCleared = _messaged.remove(uid) || messagedCleared;
+      }
+    }
     _matchedUserIds
       ..clear()
       ..addAll(nextIds);
     _matchedUsernames
       ..clear()
       ..addAll(nextUsernames);
+    if (messagedCleared && mounted) {
+      setState(() {});
+    }
 
     if (pruneCurrent) {
       final before = profiles.length;
@@ -378,6 +453,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     relaxed.remove('country');
     relaxed.remove('city_lat');
     relaxed.remove('city_lon');
+    relaxed.remove('intent');
     return relaxed;
   }
 
@@ -433,6 +509,12 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     final maxDistanceKm = (_varietyMode || filters['location_mode'] == 'region')
         ? 0.0
         : ((filters['distance'] as num?)?.toDouble() ?? 0.0);
+    final activeIntentId = _varietyMode
+        ? ''
+        : (filters['intent']?.toString().trim().toLowerCase() ?? '');
+    final activeIntentName = _varietyMode
+        ? ''
+        : _selectedIntentName.trim().toLowerCase();
     var resolved = _withResolvedLanguages(res.results)
         .where((p) => !_isMatchedProfile(p))
         .where(
@@ -441,6 +523,13 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
               p.distanceKm == null ||
               p.distanceKm! <= maxDistanceKm,
         )
+        .where((p) {
+          if (activeIntentId.isEmpty && activeIntentName.isEmpty) return true;
+          final pi = p.intent?.trim().toLowerCase() ?? '';
+          if (pi.isEmpty) return false;
+          return (activeIntentName.isNotEmpty && pi == activeIntentName) ||
+              (activeIntentId.isNotEmpty && pi == activeIntentId);
+        })
         .toList();
     showPaywall = false;
     _pruneLiked();
@@ -656,6 +745,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
         return;
       }
       ref.read(chatListRefreshProvider.notifier).state++;
+      setState(() => _messaged.add(p.userId ?? p.id));
       _showToast('Message sent to ${p.shortName}');
     } on ApiException catch (e) {
       if (mounted) _showToast(e.message);
@@ -703,7 +793,18 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
       if (status == 'match') {
         _safeSetState(() => _rememberMatchedProfile(p));
         if (mounted) {
+<<<<<<< HEAD
           ref.read(chatListRefreshProvider.notifier).state++;
+=======
+          setState(() => _rememberMatchedProfile(p));
+          showMatchAnimation(
+            context,
+            username: p.username ?? p.shortName,
+            peerUserId: uid,
+            peerImage: p.heroImageUrl,
+            matchResponse: res,
+          );
+>>>>>>> origin/main
         }
         _showToast("It's a match! 💖");
       } else if (status == 'cooldown' || status == 'already_liked') {
@@ -956,8 +1057,8 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                       children: [
                     Text(
                       'Discovery Filters',
-                      style: GoogleFonts.syne(
-                        fontSize: 22,
+                      style: GoogleFonts.cookie(
+                        fontSize: 28,
                         fontWeight: FontWeight.w700,
                         color: Colors.white,
                       ),
@@ -1431,6 +1532,16 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                         _varietyMode = false;
                         _showVarietyBridge = false;
                         _bridgePageIndex = 0;
+                        final pickedIntentOpt = intentOptions
+                            .where(
+                              (o) =>
+                                  o.id == selectedIntent ||
+                                  o.name == selectedIntent,
+                            )
+                            .firstOrNull;
+                        _selectedIntentName = selectedIntent.isEmpty
+                            ? ''
+                            : (pickedIntentOpt?.name ?? selectedIntent);
                         filters = {
                           ...filters,
                           'min_age': minAge.round(),
@@ -1493,6 +1604,15 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
         unawaited(_refreshMatchedUsers(pruneCurrent: true));
       }
     });
+    ref.listen<({String? userId, String? username, int seq})?>(
+      unmatchedPeerEventProvider,
+      (prev, next) {
+        if (next != null && next.seq != prev?.seq && mounted) {
+          _clearUnmatchedPeer(next.userId, next.username);
+          unawaited(_load(0, refresh: true));
+        }
+      },
+    );
 
     if (showPaywall) {
       return SubscriptionPaywall(
@@ -1704,6 +1824,10 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                                 child: FeedProfileCard(
                                   profile: p,
                                   liked: _isLiked(p),
+                                  messaged:
+                                      _messaged.contains(p.id) ||
+                                      (p.userId != null &&
+                                          _messaged.contains(p.userId)),
                                   onLike: () => _like(p),
                                   onMessage: p.canDirectMessage
                                       ? () => _message(p)
@@ -1863,8 +1987,8 @@ class _ProfileIncompleteView extends StatelessWidget {
             Text(
               'Profile Incomplete',
               textAlign: TextAlign.center,
-              style: GoogleFonts.syne(
-                fontSize: 22,
+              style: GoogleFonts.cookie(
+                fontSize: 28,
                 fontWeight: FontWeight.w700,
                 color: SpyceColors.white,
               ),
@@ -1973,8 +2097,8 @@ class _VarietyBridgePage extends StatelessWidget {
             Text(
               "We're out of the Spyce you want…",
               textAlign: TextAlign.center,
-              style: GoogleFonts.syne(
-                fontSize: 22,
+              style: GoogleFonts.cookie(
+                fontSize: 28,
                 fontWeight: FontWeight.w800,
                 color: Colors.white,
                 height: 1.25,
@@ -2061,8 +2185,8 @@ class _DirectMessageSheetState extends State<_DirectMessageSheet> {
         children: [
           Text(
             widget.title,
-            style: GoogleFonts.syne(
-              fontSize: 20,
+            style: GoogleFonts.cookie(
+              fontSize: 26,
               fontWeight: FontWeight.w700,
               color: Colors.white,
             ),

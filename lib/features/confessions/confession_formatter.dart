@@ -265,7 +265,7 @@ class ConfessionFormattedBody extends StatelessWidget {
       case ConfessionBlockType.salutation:
         return Text(
           block.content,
-          style: GoogleFonts.syne(
+          style: GoogleFonts.cookie(
             fontSize: isCompact ? 15 : 17,
             fontWeight: FontWeight.w700,
             fontStyle: FontStyle.italic,
@@ -413,7 +413,7 @@ class ConfessionNumberedItemWidget extends StatelessWidget {
           ),
           child: Text(
             numberLabel,
-            style: GoogleFonts.syne(
+            style: GoogleFonts.cookie(
               color: theme.accentColor,
               fontSize: isCompact ? 12 : 13,
               fontWeight: FontWeight.w800,

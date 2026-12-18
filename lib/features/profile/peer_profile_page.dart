@@ -15,6 +15,7 @@ import '../../core/utils/media_url.dart';
 import '../../core/utils/presence_labels.dart';
 import '../../data/models/user_models.dart';
 import '../../data/repositories/api_repositories.dart';
+import '../../shared/widgets/match_animation_overlay.dart';
 import '../../shared/widgets/media_user_id_watermark.dart';
 import '../../shared/widgets/spyce_widgets.dart';
 import '../../shared/widgets/turn_on_stickers.dart';
@@ -124,6 +125,13 @@ class _PeerProfilePageState extends ConsumerState<PeerProfilePage> {
           res['match'] != null;
       if (isMatch) {
         ref.read(chatListRefreshProvider.notifier).state++;
+        showMatchAnimation(
+          context,
+          username: profile?.username ?? widget.initialName,
+          peerUserId: widget.userId,
+          peerImage: profile?.displayImageUrl ?? widget.initialImage,
+          matchResponse: res,
+        );
       }
       setState(() {
         liked = true;
@@ -268,7 +276,7 @@ class _PeerProfilePageState extends ConsumerState<PeerProfilePage> {
         backgroundColor: SpyceColors.dark950,
         title: Text(
           title.startsWith('@') ? title : '@$title',
-          style: GoogleFonts.syne(fontWeight: FontWeight.w700),
+          style: GoogleFonts.cookie(fontWeight: FontWeight.w700),
         ),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios_new, size: 18),
@@ -291,7 +299,7 @@ class _PeerProfilePageState extends ConsumerState<PeerProfilePage> {
                         const SizedBox(height: 12),
                         Text(
                           'Could not load profile',
-                          style: GoogleFonts.syne(
+                          style: GoogleFonts.cookie(
                             fontSize: 18,
                             fontWeight: FontWeight.w700,
                           ),
@@ -419,8 +427,8 @@ class _PeerDetailExtras extends StatelessWidget {
       children: [
         Text(
           'Full profile',
-          style: GoogleFonts.syne(
-            fontSize: 18,
+          style: GoogleFonts.cookie(
+            fontSize: 24,
             fontWeight: FontWeight.w800,
             color: Colors.white,
           ),
@@ -561,8 +569,8 @@ class _PeerDetailExtras extends StatelessWidget {
           const SizedBox(height: 8),
           Text(
             'Photos (${photos.length})',
-            style: GoogleFonts.syne(
-              fontSize: 16,
+            style: GoogleFonts.cookie(
+              fontSize: 22,
               fontWeight: FontWeight.w700,
               color: Colors.white,
             ),
@@ -619,8 +627,8 @@ class _PeerDetailExtras extends StatelessWidget {
           children: [
             Text(
               title,
-              style: GoogleFonts.syne(
-                fontSize: 14,
+              style: GoogleFonts.cookie(
+                fontSize: 20,
                 fontWeight: FontWeight.w700,
                 color: SpyceColors.pinkSoft,
               ),
@@ -712,8 +720,8 @@ class _PeerMessageSheetState extends State<_PeerMessageSheet> {
         children: [
           Text(
             widget.title,
-            style: GoogleFonts.syne(
-              fontSize: 20,
+            style: GoogleFonts.cookie(
+              fontSize: 26,
               fontWeight: FontWeight.w700,
               color: Colors.white,
             ),

@@ -117,8 +117,8 @@ class _SafetyBlocksPageState extends ConsumerState<SafetyBlocksPage> {
             const SizedBox(height: 20),
             Text(
               'BLOCKED PEOPLE',
-              style: GoogleFonts.syne(
-                fontSize: 12,
+              style: GoogleFonts.cookie(
+                fontSize: 18,
                 fontWeight: FontWeight.w700,
                 letterSpacing: 1.1,
                 color: SpyceColors.dark100,

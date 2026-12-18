@@ -737,8 +737,8 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
                     const SizedBox(width: 10),
                     Text(
                       'Community Safety & Terms',
-                      style: GoogleFonts.syne(
-                        fontSize: 18,
+                      style: GoogleFonts.cookie(
+                        fontSize: 24,
                         fontWeight: FontWeight.w700,
                         color: SpyceColors.white,
                       ),
@@ -877,7 +877,7 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
                     ],
                   ),
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
                     child: _FeedMineToggle(
                       showMine: showMine,
                       onChanged: _setShowMine,
@@ -885,70 +885,6 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
                   ),
                 ],
               ),
-
-              // Entry card into "My confessions"
-              if (!showMine)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                  child: Material(
-                    color: SpyceColors.dark800,
-                    borderRadius: BorderRadius.circular(16),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(16),
-                      onTap: () => _setShowMine(true),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 12,
-                        ),
-                        child: Row(
-                          children: [
-                            Container(
-                              width: 40,
-                              height: 40,
-                              decoration: BoxDecoration(
-                                color: SpyceColors.pinkDim,
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: const Icon(
-                                Icons.insights_outlined,
-                                color: SpyceColors.pinkSoft,
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'My confessions',
-                                    style: GoogleFonts.syne(
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 15,
-                                    ),
-                                  ),
-                                  Text(
-                                    mine.isEmpty
-                                        ? 'Stats for posts you wrote'
-                                        : '${mine.length} post${mine.length == 1 ? '' : 's'} · likes & reposts',
-                                    style: const TextStyle(
-                                      color: SpyceColors.dark100,
-                                      fontSize: 12,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const Icon(
-                              Icons.chevron_right,
-                              color: SpyceColors.dark200,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
 
               Expanded(
                 child: loading
@@ -1062,14 +998,12 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
                       ),
                     ),
                   ),
-                  if (!showMine) ...[
-                    const SizedBox(height: 10),
-                    FloatingActionButton(
-                      onPressed: _compose,
-                      backgroundColor: SpyceColors.pink,
-                      child: const Icon(Icons.edit, color: SpyceColors.white),
-                    ),
-                  ],
+                  const SizedBox(height: 10),
+                  FloatingActionButton(
+                    onPressed: _compose,
+                    backgroundColor: SpyceColors.pink,
+                    child: const Icon(Icons.edit, color: SpyceColors.white),
+                  ),
                 ],
               ),
             ),
@@ -1089,17 +1023,17 @@ class _FeedMineToggle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(3),
+      width: double.infinity,
+      padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
         color: SpyceColors.dark800,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(28),
         border: Border.all(color: SpyceColors.dark600),
       ),
       child: Row(
-        mainAxisSize: MainAxisSize.min,
         children: [
-          _pill('Feed', !showMine, () => onChanged(false)),
-          _pill('Mine', showMine, () => onChanged(true)),
+          Expanded(child: _pill('Feed', !showMine, () => onChanged(false))),
+          Expanded(child: _pill('Mine', showMine, () => onChanged(true))),
         ],
       ),
     );
@@ -1107,20 +1041,23 @@ class _FeedMineToggle extends StatelessWidget {
 
   Widget _pill(String label, bool on, VoidCallback tap) {
     return GestureDetector(
+      behavior: HitTestBehavior.opaque,
       onTap: tap,
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOutCubic,
+        alignment: Alignment.center,
+        padding: const EdgeInsets.symmetric(vertical: 10),
         decoration: BoxDecoration(
           color: on ? SpyceColors.pink : Colors.transparent,
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(24),
         ),
         child: Text(
           label,
-          style: TextStyle(
+          style: GoogleFonts.dmSans(
             color: on ? SpyceColors.white : SpyceColors.dark100,
-            fontWeight: FontWeight.w700,
-            fontSize: 12,
+            fontWeight: on ? FontWeight.w700 : FontWeight.w500,
+            fontSize: 15,
           ),
         ),
       ),
@@ -1311,8 +1248,8 @@ class _FeedList extends StatelessWidget {
                                       const SizedBox(width: 3),
                                       Text(
                                         styleType.label,
-                                        style: GoogleFonts.syne(
-                                          fontSize: 9,
+                                        style: GoogleFonts.cookie(
+                                          fontSize: 15,
                                           fontWeight: FontWeight.w700,
                                           color: theme.accentColor,
                                         ),
@@ -1481,7 +1418,7 @@ class _MyConfessionsList extends ConsumerWidget {
       );
     }
     return ListView.builder(
-      padding: const EdgeInsets.fromLTRB(14, 8, 14, 32),
+      padding: const EdgeInsets.fromLTRB(14, 8, 14, 148),
       itemCount: posts.length + 1,
       itemBuilder: (context, i) {
         if (i == 0) {
@@ -1815,7 +1752,7 @@ class _ReportConfessionSheetState extends State<_ReportConfessionSheet> {
           ),
           Text(
             'Report confession',
-            style: GoogleFonts.syne(fontSize: 20, fontWeight: FontWeight.w700),
+            style: GoogleFonts.cookie(fontSize: 26, fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 6),
           const Text(
@@ -1825,7 +1762,7 @@ class _ReportConfessionSheetState extends State<_ReportConfessionSheet> {
           const SizedBox(height: 16),
           Text(
             'Reason *',
-            style: GoogleFonts.syne(fontWeight: FontWeight.w600, fontSize: 14),
+            style: GoogleFonts.cookie(fontWeight: FontWeight.w600, fontSize: 20),
           ),
           const SizedBox(height: 8),
           Wrap(
@@ -1944,7 +1881,7 @@ class _SendConfessionNoteSheetState extends State<_SendConfessionNoteSheet> {
         children: [
           Text(
             'Send a note',
-            style: GoogleFonts.syne(fontSize: 20, fontWeight: FontWeight.w700),
+            style: GoogleFonts.cookie(fontSize: 26, fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 8),
           const Text(

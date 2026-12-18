@@ -100,8 +100,8 @@ class _IdentityVerificationPageState
                 const SizedBox(height: 16),
                 Text(
                   verified ? 'You are verified' : 'Verify your face',
-                  style: GoogleFonts.syne(
-                    fontSize: 24,
+                  style: GoogleFonts.cookie(
+                    fontSize: 30,
                     fontWeight: FontWeight.w800,
                     color: SpyceColors.white,
                   ),

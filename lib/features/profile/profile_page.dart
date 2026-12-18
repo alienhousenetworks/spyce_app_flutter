@@ -494,8 +494,8 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                   children: [
                     Text(
                       title,
-                      style: GoogleFonts.syne(
-                        fontSize: 18,
+                      style: GoogleFonts.cookie(
+                        fontSize: 24,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -606,8 +606,8 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                   children: [
                     Text(
                       title,
-                      style: GoogleFonts.syne(
-                        fontSize: 18,
+                      style: GoogleFonts.cookie(
+                        fontSize: 24,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -711,8 +711,8 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                 children: [
                   Text(
                     'Discovery preferences',
-                    style: GoogleFonts.syne(
-                      fontSize: 18,
+                    style: GoogleFonts.cookie(
+                      fontSize: 24,
                       fontWeight: FontWeight.w700,
                       color: Colors.white,
                     ),
@@ -891,7 +891,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: Text(
           'Hot Takes (Up to 3)',
-          style: GoogleFonts.syne(
+          style: GoogleFonts.cookie(
             color: Colors.white,
             fontWeight: FontWeight.bold,
           ),
@@ -903,7 +903,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
             children: [
               const Text(
                 'Share up to 3 hot takes for your profile:',
-                style: TextStyle(color: Colors.white70, fontSize: 13),
+                style: TextStyle(color: Colors.white70, fontSize: 19),
               ),
               const SizedBox(height: 14),
               TextField(
@@ -1063,8 +1063,8 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                   children: [
                     Text(
                       'Languages',
-                      style: GoogleFonts.syne(
-                        fontSize: 18,
+                      style: GoogleFonts.cookie(
+                        fontSize: 24,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -1227,8 +1227,8 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
               const SizedBox(height: 16),
               Text(
                 replaceImageId != null ? 'Replace photo' : 'Add photo',
-                style: GoogleFonts.syne(
-                  fontSize: 18,
+                style: GoogleFonts.cookie(
+                  fontSize: 24,
                   fontWeight: FontWeight.bold,
                   color: Colors.white,
                 ),
@@ -1798,8 +1798,8 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
             children: [
               Text(
                 'Swap with…',
-                style: GoogleFonts.syne(
-                  fontSize: 17,
+                style: GoogleFonts.cookie(
+                  fontSize: 23,
                   fontWeight: FontWeight.w700,
                   color: Colors.white,
                 ),
@@ -2246,45 +2246,46 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
-                        Stack(
-                          children: [
-                            Container(
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: SpyceColors.pink,
-                                  width: 2.5,
-                                ),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: SpyceColors.pink.withValues(
-                                      alpha: 0.4,
-                                    ),
-                                    blurRadius: 16,
-                                    spreadRadius: 2,
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          // Adds a photo to slots; slot 1 is always the main profile image
+                          onTap: () {
+                            final photos = _sortedPhotos;
+                            if (photos.isNotEmpty) {
+                              // Open main photo options so user can replace/rearrange
+                              _onPhotoTap(photos.first);
+                            } else {
+                              _addOrChangeImage();
+                            }
+                          },
+                          child: Stack(
+                            children: [
+                              Container(
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: SpyceColors.pink,
+                                    width: 2.5,
                                   ),
-                                ],
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: SpyceColors.pink.withValues(
+                                        alpha: 0.4,
+                                      ),
+                                      blurRadius: 16,
+                                      spreadRadius: 2,
+                                    ),
+                                  ],
+                                ),
+                                child: NetworkAvatar(
+                                  url: p?.displayImageUrl,
+                                  name: p?.username ?? user?.email,
+                                  size: 84,
+                                ),
                               ),
-                              child: NetworkAvatar(
-                                url: p?.displayImageUrl,
-                                name: p?.username ?? user?.email,
-                                size: 84,
-                              ),
-                            ),
-                            Positioned(
-                              bottom: 0,
-                              right: 0,
-                              child: GestureDetector(
-                                // Adds a photo to slots; slot 1 is always the main profile image
-                                onTap: () {
-                                  final photos = _sortedPhotos;
-                                  if (photos.isNotEmpty) {
-                                    // Open main photo options so user can replace/rearrange
-                                    _onPhotoTap(photos.first);
-                                  } else {
-                                    _addOrChangeImage();
-                                  }
-                                },
+                              Positioned(
+                                bottom: 0,
+                                right: 0,
                                 child: Container(
                                   width: 28,
                                   height: 28,
@@ -2303,8 +2304,8 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                                   ),
                                 ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                         const SizedBox(width: 16),
                         Expanded(
@@ -2316,8 +2317,8 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                                 p?.username != null
                                     ? '@${p!.username}'
                                     : (user?.email ?? 'You'),
-                                style: GoogleFonts.syne(
-                                  fontSize: 22,
+                                style: GoogleFonts.cookie(
+                                  fontSize: 28,
                                   fontWeight: FontWeight.w800,
                                   color: Colors.white,
                                 ),
@@ -2400,8 +2401,8 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                     children: [
                       Text(
                         'Photos & Media',
-                        style: GoogleFonts.syne(
-                          fontSize: 17,
+                        style: GoogleFonts.cookie(
+                          fontSize: 23,
                           fontWeight: FontWeight.bold,
                           color: Colors.white,
                         ),
@@ -3225,9 +3226,9 @@ class _SectionCard extends StatelessWidget {
         children: [
           Text(
             title,
-            style: GoogleFonts.syne(
+            style: GoogleFonts.cookie(
               fontWeight: FontWeight.w700,
-              fontSize: 14,
+              fontSize: 20,
               color: SpyceColors.pinkSoft,
             ),
           ),
@@ -3588,8 +3589,8 @@ class _ThemePickerSheetState extends State<_ThemePickerSheet> {
       const SizedBox(height: 10),
       Text(
         '${bg.name.toUpperCase()} — COLOR',
-        style: GoogleFonts.syne(
-          fontSize: 11,
+        style: GoogleFonts.cookie(
+          fontSize: 17,
           fontWeight: FontWeight.w800,
           color: SpyceColors.pinkSoft,
           letterSpacing: 1.2,
@@ -3665,8 +3666,8 @@ class _ThemePickerSheetState extends State<_ThemePickerSheet> {
                       children: [
                         Text(
                           'Discovery Theme',
-                          style: GoogleFonts.syne(
-                            fontSize: 18,
+                          style: GoogleFonts.cookie(
+                            fontSize: 24,
                             fontWeight: FontWeight.bold,
                             color: Colors.white,
                           ),
@@ -3803,10 +3804,10 @@ class _ThemePickerSheetState extends State<_ThemePickerSheet> {
                                     if (theme?.bgVariantId != null)
                                       theme!.bgVariantId!,
                                   ].join(' · '),
-                                  style: GoogleFonts.syne(
+                                  style: GoogleFonts.cookie(
                                     color: Colors.white,
                                     fontWeight: FontWeight.w700,
-                                    fontSize: 13,
+                                    fontSize: 19,
                                   ),
                                 ),
                               ),
@@ -3820,8 +3821,8 @@ class _ThemePickerSheetState extends State<_ThemePickerSheet> {
                     if (layouts.isNotEmpty) ...[
                       Text(
                         'LAYOUT',
-                        style: GoogleFonts.syne(
-                          fontSize: 11,
+                        style: GoogleFonts.cookie(
+                          fontSize: 17,
                           fontWeight: FontWeight.w800,
                           color: SpyceColors.pinkSoft,
                           letterSpacing: 1.2,
@@ -3889,8 +3890,8 @@ class _ThemePickerSheetState extends State<_ThemePickerSheet> {
 
                     Text(
                       'BACKGROUND',
-                      style: GoogleFonts.syne(
-                        fontSize: 11,
+                      style: GoogleFonts.cookie(
+                        fontSize: 17,
                         fontWeight: FontWeight.w800,
                         color: SpyceColors.pinkSoft,
                         letterSpacing: 1.2,

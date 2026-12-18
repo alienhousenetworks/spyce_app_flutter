@@ -256,7 +256,7 @@ class _FaceLivenessScreenState extends ConsumerState<FaceLivenessScreen> {
         foregroundColor: Colors.white,
         title: Text(
           'Face verification',
-          style: GoogleFonts.syne(fontWeight: FontWeight.w700),
+          style: GoogleFonts.cookie(fontWeight: FontWeight.w700),
         ),
         leading: IconButton(
           icon: const Icon(Icons.close),

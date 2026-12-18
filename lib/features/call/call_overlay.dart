@@ -56,8 +56,8 @@ class CallOverlay extends ConsumerWidget {
                   const SizedBox(height: 16),
                   Text(
                     'Call failed',
-                    style: GoogleFonts.syne(
-                      fontSize: 22,
+                    style: GoogleFonts.cookie(
+                      fontSize: 28,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
@@ -95,7 +95,7 @@ class CallOverlay extends ConsumerWidget {
               const SizedBox(height: 16),
               Text(
                 isVideo ? 'Incoming video call' : 'Incoming voice call',
-                style: GoogleFonts.syne(fontSize: 22, fontWeight: FontWeight.w700),
+                style: GoogleFonts.cookie(fontSize: 28, fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 8),
               Text(
@@ -179,7 +179,7 @@ class CallOverlay extends ConsumerWidget {
                                 ? call.peerName![0]
                                 : '?')
                             .toUpperCase(),
-                        style: GoogleFonts.syne(
+                        style: GoogleFonts.cookie(
                           fontSize: 40,
                           color: SpyceColors.pinkSoft,
                         ),
@@ -188,8 +188,8 @@ class CallOverlay extends ConsumerWidget {
                     const SizedBox(height: 16),
                     Text(
                       call.peerName ?? 'Call',
-                      style: GoogleFonts.syne(
-                        fontSize: 24,
+                      style: GoogleFonts.cookie(
+                        fontSize: 30,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -249,9 +249,9 @@ class CallOverlay extends ConsumerWidget {
                     children: [
                       Text(
                         call.peerName ?? 'Video call',
-                        style: GoogleFonts.syne(
+                        style: GoogleFonts.cookie(
                           fontWeight: FontWeight.w700,
-                          fontSize: 18,
+                          fontSize: 24,
                           shadows: const [Shadow(blurRadius: 8)],
                         ),
                       ),

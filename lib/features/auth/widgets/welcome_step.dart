@@ -64,8 +64,8 @@ class WelcomeStep extends StatelessWidget {
                 Text(
                   'Intent-first dating.',
                   textAlign: TextAlign.center,
-                  style: GoogleFonts.syne(
-                    fontSize: 24,
+                  style: GoogleFonts.cookie(
+                    fontSize: 30,
                     fontWeight: FontWeight.w800,
                     color: Colors.white,
                     height: 1.2,

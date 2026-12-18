@@ -122,8 +122,8 @@ class _DpdpConsentPageState extends ConsumerState<DpdpConsentPage> {
               children: [
                 Text(
                   'DPDP Act, 2023',
-                  style: GoogleFonts.syne(
-                    fontSize: 22,
+                  style: GoogleFonts.cookie(
+                    fontSize: 28,
                     fontWeight: FontWeight.w800,
                     color: SpyceColors.white,
                   ),
