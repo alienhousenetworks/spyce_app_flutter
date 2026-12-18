@@ -785,15 +785,18 @@ class _LikeButton extends StatelessWidget {
         child: SizedBox(
           width: 82,
           height: 82,
-          child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 200),
-            child: SvgPicture.asset(
-              liked
-                  ? 'assets/icons/like_active.svg'
-                  : 'assets/icons/like_default.svg',
-              key: ValueKey(liked),
-              width: 82,
-              height: 82,
+          child: Transform.scale(
+            scale: 1.38,
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 200),
+              child: SvgPicture.asset(
+                liked
+                    ? 'assets/icons/like_active.svg'
+                    : 'assets/icons/like_default.svg',
+                key: ValueKey(liked),
+                width: 82,
+                height: 82,
+              ),
             ),
           ),
         ),
@@ -820,15 +823,18 @@ class _ChatButton extends StatelessWidget {
         child: SizedBox(
           width: 82,
           height: 82,
-          child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 200),
-            child: SvgPicture.asset(
-              messaged
-                  ? 'assets/icons/chat_active.svg'
-                  : 'assets/icons/chat_default.svg',
-              key: ValueKey(messaged),
-              width: 82,
-              height: 82,
+          child: Transform.scale(
+            scale: 1.38,
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 200),
+              child: SvgPicture.asset(
+                messaged
+                    ? 'assets/icons/chat_active.svg'
+                    : 'assets/icons/chat_default.svg',
+                key: ValueKey(messaged),
+                width: 82,
+                height: 82,
+              ),
             ),
           ),
         ),
