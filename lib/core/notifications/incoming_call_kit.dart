@@ -119,11 +119,16 @@ class IncomingCallKit {
   }
 
   Future<void> end(String? callId) async {
-    if (callId == null || callId.isEmpty) {
+    try {
+      if (callId != null && callId.isNotEmpty) {
+        await FlutterCallkitIncoming.endCall(_asUuid(callId));
+      }
+      // Always clear any orphaned native CallKit / ConnectionService session
+      // left behind after a force-close or mismatched UUID.
       await FlutterCallkitIncoming.endAllCalls();
-      return;
+    } catch (e) {
+      debugPrint('[CALLKIT] end error: $e');
     }
-    await FlutterCallkitIncoming.endCall(_asUuid(callId));
   }
 
   /// Resume a call the OS already accepted while Flutter was launching.
@@ -132,7 +137,16 @@ class IncomingCallKit {
       final calls = await FlutterCallkitIncoming.activeCalls();
       if (calls is! List || calls.isEmpty) return null;
       final first = calls.first;
-      if (first is! Map) return null;
+      if (first is! Map) {
+        await FlutterCallkitIncoming.endAllCalls();
+        return null;
+      }
+      // Ignore stale/unaccepted OS call entries left over from a previous
+      // force-closed session so reopening the app does not show stuck UI.
+      if (first['isAccepted'] != true) {
+        await FlutterCallkitIncoming.endAllCalls();
+        return null;
+      }
       final extra = first['extra'] is Map
           ? Map<dynamic, dynamic>.from(first['extra'] as Map)
           : first;

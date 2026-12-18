@@ -395,6 +395,9 @@ class CallController extends StateNotifier<CallUiState> {
       return;
     }
 
+    // Clear any orphaned native CallKit/telecom session from a prior crash
+    // before acquiring audio focus and camera/mic for the new call.
+    await IncomingCallKit.instance.end(null);
     _isInitiator = true;
     _acceptInFlight = false;
     _metricsSubmitted = false;
@@ -565,6 +568,7 @@ class CallController extends StateNotifier<CallUiState> {
 
   void rejectIncoming() {
     final callId = state.callId;
+    unawaited(IncomingCallKit.instance.end(callId));
     if (callId != null) {
       try {
         _wsSend({'action': 'end', 'call_id': callId, 'reason': 'rejected'});
@@ -615,16 +619,18 @@ class CallController extends StateNotifier<CallUiState> {
     _pendingOffer = null;
     _pendingLocalCandidates.clear();
 
-    if (state.callId != null && _ws != null) {
+    final endingCallId = state.callId;
+    if (endingCallId != null && _ws != null) {
       try {
-        _wsSend({'action': 'end', 'call_id': state.callId, 'reason': reason});
+        _wsSend({'action': 'end', 'call_id': endingCallId, 'reason': reason});
       } catch (_) {}
     }
-    unawaited(IncomingCallKit.instance.end(state.callId));
-    await _submitCallMetrics(reason);
+    unawaited(IncomingCallKit.instance.end(endingCallId));
+    // Reset UI immediately so hangup never feels stuck waiting on HTTP metrics.
+    state = const CallUiState().copyWith(renderersReady: _renderersReady);
+    unawaited(_submitCallMetrics(reason));
     await _teardownMedia();
     // Keep call WS alive so next inbound ring works
-    state = const CallUiState().copyWith(renderersReady: _renderersReady);
     if (!silent) {
       debugPrint('[CALL] hangup reason=$reason');
     }
@@ -1086,6 +1092,13 @@ class CallController extends StateNotifier<CallUiState> {
         case 'call.accepted':
           _cancelRingTimeout();
           _negotiationStartedAt = DateTime.now();
+          if (data['glare_merged'] == true) {
+            final serverCallerId = data['caller_id']?.toString();
+            final myId = _ref.read(authControllerProvider).user?.id;
+            if (serverCallerId != null && myId != null) {
+              _isInitiator = serverCallerId == myId;
+            }
+          }
           state = state.copyWith(
             callId: data['call_id']?.toString() ?? state.callId,
             phase: CallPhase.connecting,
