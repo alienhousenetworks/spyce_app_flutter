@@ -94,8 +94,8 @@ class _ForgotPasswordStepState extends State<ForgotPasswordStep> {
               children: [
                 Text(
                   'Reset your password',
-                  style: GoogleFonts.syne(
-                    fontSize: 28,
+                  style: GoogleFonts.cookie(
+                    fontSize: 34,
                     fontWeight: FontWeight.w800,
                     color: Colors.white,
                     height: 1.15,
@@ -276,8 +276,8 @@ class _ResetPasswordStepState extends State<ResetPasswordStep> {
               children: [
                 Text(
                   'Set a new password',
-                  style: GoogleFonts.syne(
-                    fontSize: 28,
+                  style: GoogleFonts.cookie(
+                    fontSize: 34,
                     fontWeight: FontWeight.w800,
                     color: Colors.white,
                     height: 1.15,

@@ -181,8 +181,8 @@ class _OtpStepState extends State<OtpStep> with WidgetsBindingObserver {
               children: [
                 Text(
                   'Enter your code',
-                  style: GoogleFonts.syne(
-                    fontSize: 28,
+                  style: GoogleFonts.cookie(
+                    fontSize: 34,
                     fontWeight: FontWeight.w800,
                     color: Colors.white,
                     height: 1.15,
@@ -238,8 +238,8 @@ class _OtpStepState extends State<OtpStep> with WidgetsBindingObserver {
                                     alignment: Alignment.center,
                                     child: Text(
                                       char,
-                                      style: GoogleFonts.syne(
-                                        fontSize: 20,
+                                      style: GoogleFonts.cookie(
+                                        fontSize: 26,
                                         fontWeight: FontWeight.w800,
                                         color: Colors.white,
                                       ),

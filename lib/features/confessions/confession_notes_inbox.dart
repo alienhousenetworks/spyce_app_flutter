@@ -151,7 +151,7 @@ class _ConfessionNotesInboxPageState
         elevation: 0,
         title: Text(
           'Incoming notes',
-          style: GoogleFonts.syne(fontWeight: FontWeight.w700),
+          style: GoogleFonts.cookie(fontWeight: FontWeight.w700),
         ),
       ),
       body: loading
@@ -222,8 +222,8 @@ class _NoteCard extends StatelessWidget {
         children: [
           Text(
             'On your confession',
-            style: GoogleFonts.syne(
-              fontSize: 12,
+            style: GoogleFonts.cookie(
+              fontSize: 18,
               fontWeight: FontWeight.w700,
               color: SpyceColors.pinkSoft,
             ),

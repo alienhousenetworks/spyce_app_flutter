@@ -717,8 +717,8 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
                     const SizedBox(width: 10),
                     Text(
                       'Community Safety & Terms',
-                      style: GoogleFonts.syne(
-                        fontSize: 18,
+                      style: GoogleFonts.cookie(
+                        fontSize: 24,
                         fontWeight: FontWeight.w700,
                         color: SpyceColors.white,
                       ),
@@ -1224,8 +1224,8 @@ class _FeedList extends StatelessWidget {
                                       const SizedBox(width: 3),
                                       Text(
                                         styleType.label,
-                                        style: GoogleFonts.syne(
-                                          fontSize: 9,
+                                        style: GoogleFonts.cookie(
+                                          fontSize: 15,
                                           fontWeight: FontWeight.w700,
                                           color: theme.accentColor,
                                         ),
@@ -1728,7 +1728,7 @@ class _ReportConfessionSheetState extends State<_ReportConfessionSheet> {
           ),
           Text(
             'Report confession',
-            style: GoogleFonts.syne(fontSize: 20, fontWeight: FontWeight.w700),
+            style: GoogleFonts.cookie(fontSize: 26, fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 6),
           const Text(
@@ -1738,7 +1738,7 @@ class _ReportConfessionSheetState extends State<_ReportConfessionSheet> {
           const SizedBox(height: 16),
           Text(
             'Reason *',
-            style: GoogleFonts.syne(fontWeight: FontWeight.w600, fontSize: 14),
+            style: GoogleFonts.cookie(fontWeight: FontWeight.w600, fontSize: 20),
           ),
           const SizedBox(height: 8),
           Wrap(
@@ -1857,7 +1857,7 @@ class _SendConfessionNoteSheetState extends State<_SendConfessionNoteSheet> {
         children: [
           Text(
             'Send a note',
-            style: GoogleFonts.syne(fontSize: 20, fontWeight: FontWeight.w700),
+            style: GoogleFonts.cookie(fontSize: 26, fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 8),
           const Text(

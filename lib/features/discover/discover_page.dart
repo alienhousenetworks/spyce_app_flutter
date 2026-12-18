@@ -1002,8 +1002,8 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                       children: [
                     Text(
                       'Discovery Filters',
-                      style: GoogleFonts.syne(
-                        fontSize: 22,
+                      style: GoogleFonts.cookie(
+                        fontSize: 28,
                         fontWeight: FontWeight.w700,
                         color: Colors.white,
                       ),
@@ -1913,8 +1913,8 @@ class _ProfileIncompleteView extends StatelessWidget {
             Text(
               'Profile Incomplete',
               textAlign: TextAlign.center,
-              style: GoogleFonts.syne(
-                fontSize: 22,
+              style: GoogleFonts.cookie(
+                fontSize: 28,
                 fontWeight: FontWeight.w700,
                 color: SpyceColors.white,
               ),
@@ -2023,8 +2023,8 @@ class _VarietyBridgePage extends StatelessWidget {
             Text(
               "We're out of the Spyce you want…",
               textAlign: TextAlign.center,
-              style: GoogleFonts.syne(
-                fontSize: 22,
+              style: GoogleFonts.cookie(
+                fontSize: 28,
                 fontWeight: FontWeight.w800,
                 color: Colors.white,
                 height: 1.25,
@@ -2111,8 +2111,8 @@ class _DirectMessageSheetState extends State<_DirectMessageSheet> {
         children: [
           Text(
             widget.title,
-            style: GoogleFonts.syne(
-              fontSize: 20,
+            style: GoogleFonts.cookie(
+              fontSize: 26,
               fontWeight: FontWeight.w700,
               color: Colors.white,
             ),

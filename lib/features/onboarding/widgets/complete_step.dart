@@ -46,8 +46,8 @@ class CompleteStep extends StatelessWidget {
           Text(
             'Verified',
             textAlign: TextAlign.center,
-            style: GoogleFonts.syne(
-              fontSize: 32,
+            style: GoogleFonts.cookie(
+              fontSize: 38,
               fontWeight: FontWeight.w800,
               color: Colors.white,
               letterSpacing: -0.4,

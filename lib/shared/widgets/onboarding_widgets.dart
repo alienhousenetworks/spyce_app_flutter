@@ -267,8 +267,8 @@ class OnboardingScaffold extends StatelessWidget {
                       if (title != null) ...[
                         Text(
                           title!,
-                          style: GoogleFonts.syne(
-                            fontSize: 28,
+                          style: GoogleFonts.cookie(
+                            fontSize: 34,
                             fontWeight: FontWeight.w800,
                             color: Colors.white,
                             height: 1.15,
@@ -440,8 +440,8 @@ class OnboardingSectionTitle extends StatelessWidget {
     return Center(
       child: Text(
         title.toUpperCase(),
-        style: GoogleFonts.syne(
-          fontSize: 13,
+        style: GoogleFonts.cookie(
+          fontSize: 19,
           fontWeight: FontWeight.w800,
           color: OnboardingColors.sectionRed,
           letterSpacing: 1.5,

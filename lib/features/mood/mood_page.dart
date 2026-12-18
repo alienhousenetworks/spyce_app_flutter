@@ -112,8 +112,8 @@ class _MoodPageState extends ConsumerState<MoodPage> {
                 children: [
                   Text(
                     'How are you showing up today?',
-                    style: GoogleFonts.syne(
-                      fontSize: 22,
+                    style: GoogleFonts.cookie(
+                      fontSize: 28,
                       fontWeight: FontWeight.w700,
                     ),
                   ),

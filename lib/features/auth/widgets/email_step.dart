@@ -223,7 +223,7 @@ class _EmailStepState extends State<EmailStep> {
             children: [
               Text(
                 isSignUp ? 'Create your account' : 'Welcome back',
-                style: GoogleFonts.syne(
+                style: GoogleFonts.cookie(
                   fontSize: keyboardVisible ? 22 : 28,
                   fontWeight: FontWeight.w800,
                   color: Colors.white,

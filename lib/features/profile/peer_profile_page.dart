@@ -268,7 +268,7 @@ class _PeerProfilePageState extends ConsumerState<PeerProfilePage> {
         backgroundColor: SpyceColors.dark950,
         title: Text(
           title.startsWith('@') ? title : '@$title',
-          style: GoogleFonts.syne(fontWeight: FontWeight.w700),
+          style: GoogleFonts.cookie(fontWeight: FontWeight.w700),
         ),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios_new, size: 18),
@@ -291,7 +291,7 @@ class _PeerProfilePageState extends ConsumerState<PeerProfilePage> {
                         const SizedBox(height: 12),
                         Text(
                           'Could not load profile',
-                          style: GoogleFonts.syne(
+                          style: GoogleFonts.cookie(
                             fontSize: 18,
                             fontWeight: FontWeight.w700,
                           ),
@@ -419,8 +419,8 @@ class _PeerDetailExtras extends StatelessWidget {
       children: [
         Text(
           'Full profile',
-          style: GoogleFonts.syne(
-            fontSize: 18,
+          style: GoogleFonts.cookie(
+            fontSize: 24,
             fontWeight: FontWeight.w800,
             color: Colors.white,
           ),
@@ -561,8 +561,8 @@ class _PeerDetailExtras extends StatelessWidget {
           const SizedBox(height: 8),
           Text(
             'Photos (${photos.length})',
-            style: GoogleFonts.syne(
-              fontSize: 16,
+            style: GoogleFonts.cookie(
+              fontSize: 22,
               fontWeight: FontWeight.w700,
               color: Colors.white,
             ),
@@ -619,8 +619,8 @@ class _PeerDetailExtras extends StatelessWidget {
           children: [
             Text(
               title,
-              style: GoogleFonts.syne(
-                fontSize: 14,
+              style: GoogleFonts.cookie(
+                fontSize: 20,
                 fontWeight: FontWeight.w700,
                 color: SpyceColors.pinkSoft,
               ),
@@ -712,8 +712,8 @@ class _PeerMessageSheetState extends State<_PeerMessageSheet> {
         children: [
           Text(
             widget.title,
-            style: GoogleFonts.syne(
-              fontSize: 20,
+            style: GoogleFonts.cookie(
+              fontSize: 26,
               fontWeight: FontWeight.w700,
               color: Colors.white,
             ),

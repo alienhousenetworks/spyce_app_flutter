@@ -52,7 +52,7 @@ class LegalPage extends StatelessWidget {
         children: [
           Text(
             'SPYCE · 18+',
-            style: GoogleFonts.syne(
+            style: GoogleFonts.cookie(
               color: SpyceColors.pinkSoft,
               fontWeight: FontWeight.w700,
             ),
@@ -60,7 +60,7 @@ class LegalPage extends StatelessWidget {
           const SizedBox(height: 6),
           Text(
             'Effective 1 September 2026 · Version 1.0',
-            style: TextStyle(color: SpyceColors.dark200, fontSize: 12),
+            style: TextStyle(color: SpyceColors.dark200, fontSize: 18),
           ),
           const SizedBox(height: 16),
           Text(

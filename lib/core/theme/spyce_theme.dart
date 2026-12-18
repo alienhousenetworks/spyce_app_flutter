@@ -23,7 +23,7 @@ abstract final class SpyceTheme {
       ),
     );
 
-    final display = GoogleFonts.syneTextTheme(base.textTheme);
+    final display = GoogleFonts.cookieTextTheme(base.textTheme);
     final body = GoogleFonts.dmSansTextTheme(base.textTheme);
 
     return base.copyWith(
@@ -71,9 +71,9 @@ abstract final class SpyceTheme {
         elevation: 0,
         centerTitle: true,
         systemOverlayStyle: SystemUiOverlayStyle.light,
-        titleTextStyle: GoogleFonts.syne(
+        titleTextStyle: GoogleFonts.cookie(
           color: SpyceColors.white,
-          fontSize: 18,
+          fontSize: 24,
           fontWeight: FontWeight.w700,
         ),
         iconTheme: const IconThemeData(color: SpyceColors.white),
@@ -182,9 +182,9 @@ abstract final class SpyceTheme {
       dialogTheme: DialogThemeData(
         backgroundColor: SpyceColors.dark800,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        titleTextStyle: GoogleFonts.syne(
+        titleTextStyle: GoogleFonts.cookie(
           color: SpyceColors.white,
-          fontSize: 20,
+          fontSize: 26,
           fontWeight: FontWeight.w700,
         ),
         contentTextStyle: GoogleFonts.dmSans(

@@ -482,8 +482,8 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
               const SizedBox(height: 12),
               Text(
                 displayChatName(m.displayName),
-                style: GoogleFonts.syne(
-                  fontSize: 22,
+                style: GoogleFonts.cookie(
+                  fontSize: 28,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -622,8 +622,8 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
                 const SizedBox(height: 12),
                 Text(
                   'Who liked you',
-                  style: GoogleFonts.syne(
-                    fontSize: 20,
+                  style: GoogleFonts.cookie(
+                    fontSize: 26,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -3177,8 +3177,8 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
                             displayChatName(_peerTitle, fallback: 'Chat'),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: GoogleFonts.syne(
-                              fontSize: 16,
+                            style: GoogleFonts.cookie(
+                              fontSize: 22,
                               fontWeight: FontWeight.w700,
                             ),
                           ),
@@ -4661,9 +4661,9 @@ class _ConfessionReplyBanner extends StatelessWidget {
                 const SizedBox(width: 4),
                 Text(
                   'Confession',
-                  style: GoogleFonts.syne(
+                  style: GoogleFonts.cookie(
                     color: theme.accentColor,
-                    fontSize: 10,
+                    fontSize: 16,
                     fontWeight: FontWeight.w700,
                   ),
                 ),

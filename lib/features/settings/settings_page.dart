@@ -107,8 +107,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               const SizedBox(height: 16),
               Text(
                 'Change Password',
-                style: GoogleFonts.syne(
-                  fontSize: 20,
+                style: GoogleFonts.cookie(
+                  fontSize: 26,
                   fontWeight: FontWeight.bold,
                   color: SpyceColors.white,
                 ),
@@ -390,9 +390,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
           child: Text(
             title.toUpperCase(),
-            style: GoogleFonts.syne(
+            style: GoogleFonts.cookie(
               fontWeight: FontWeight.w700,
-              fontSize: 12,
+              fontSize: 18,
               letterSpacing: 1.1,
               color: SpyceColors.dark100,
             ),

@@ -181,8 +181,8 @@ class _ConfessionComposePageState extends State<ConfessionComposePage> {
                     const SizedBox(width: 8),
                     Text(
                       'Insert Creative Divider',
-                      style: GoogleFonts.syne(
-                        fontSize: 17,
+                      style: GoogleFonts.cookie(
+                        fontSize: 23,
                         fontWeight: FontWeight.w700,
                         color: SpyceColors.white,
                       ),
@@ -327,8 +327,8 @@ class _ConfessionComposePageState extends State<ConfessionComposePage> {
         ),
         title: Text(
           'New confession',
-          style: GoogleFonts.syne(
-            fontSize: 17,
+          style: GoogleFonts.cookie(
+            fontSize: 23,
             fontWeight: FontWeight.w800,
             color: SpyceColors.white,
           ),
@@ -395,8 +395,8 @@ class _ConfessionComposePageState extends State<ConfessionComposePage> {
                             const SizedBox(width: 6),
                             Text(
                               s.label,
-                              style: GoogleFonts.syne(
-                                fontSize: 12,
+                              style: GoogleFonts.cookie(
+                                fontSize: 18,
                                 fontWeight: _selectedStyle == s
                                     ? FontWeight.w700
                                     : FontWeight.w500,
@@ -508,8 +508,8 @@ class _ConfessionComposePageState extends State<ConfessionComposePage> {
                             )
                           : Text(
                               'Post',
-                              style: GoogleFonts.syne(
-                                fontSize: 16,
+                              style: GoogleFonts.cookie(
+                                fontSize: 22,
                                 fontWeight: FontWeight.w800,
                               ),
                             ),
@@ -570,8 +570,8 @@ class _ConfessionComposePageState extends State<ConfessionComposePage> {
                     const SizedBox(width: 4),
                     Text(
                       _selectedStyle.label,
-                      style: GoogleFonts.syne(
-                        fontSize: 11,
+                      style: GoogleFonts.cookie(
+                        fontSize: 17,
                         fontWeight: FontWeight.w700,
                         color: _selectedTheme.accentColor,
                       ),
@@ -695,8 +695,8 @@ class _ConfessionComposePageState extends State<ConfessionComposePage> {
             padding: const EdgeInsets.only(bottom: 8, left: 2),
             child: Text(
               'LIVE CARD PREVIEW',
-              style: GoogleFonts.syne(
-                fontSize: 11,
+              style: GoogleFonts.cookie(
+                fontSize: 17,
                 fontWeight: FontWeight.w800,
                 letterSpacing: 1.1,
                 color: SpyceColors.pinkSoft,
@@ -741,8 +741,8 @@ class _ConfessionComposePageState extends State<ConfessionComposePage> {
                       children: [
                         Text(
                           'You · ${_selectedStyle.label}',
-                          style: GoogleFonts.syne(
-                            fontSize: 13,
+                          style: GoogleFonts.cookie(
+                            fontSize: 19,
                             fontWeight: FontWeight.w700,
                             color: SpyceColors.white,
                           ),
@@ -885,8 +885,8 @@ class _ToolButton extends StatelessWidget {
             const SizedBox(width: 5),
             Text(
               label,
-              style: GoogleFonts.syne(
-                fontSize: 11,
+              style: GoogleFonts.cookie(
+                fontSize: 17,
                 fontWeight: FontWeight.w700,
                 color: SpyceColors.white,
               ),
