@@ -85,8 +85,8 @@ class _MatchAnimationOverlay extends ConsumerStatefulWidget {
     'assets/animations/match/m6.png',
   ];
 
-  // Quick heart build-up (m1-m5), brief beat on "It's a Match" (m6), then stop on final screen.
-  static const List<int> frameDurationsMs = [120, 120, 120, 120, 140, 320];
+  // Smooth heart build-up (m1-m5), beat on "It's a Match" (m6), then stop on final screen.
+  static const List<int> frameDurationsMs = [320, 320, 340, 360, 420, 850];
 
   @override
   ConsumerState<_MatchAnimationOverlay> createState() =>
@@ -250,7 +250,7 @@ class _MatchAnimationOverlayState
               ? _MatchAnimationOverlay.matchOrange
               : Colors.black,
           child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 260),
+            duration: const Duration(milliseconds: 480),
             child: !_showFinalScreen
                 ? Image.asset(
                     _MatchAnimationOverlay.introFrames[_frameIndex],
