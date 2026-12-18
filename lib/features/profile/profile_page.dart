@@ -2246,45 +2246,46 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
-                        Stack(
-                          children: [
-                            Container(
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: SpyceColors.pink,
-                                  width: 2.5,
-                                ),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: SpyceColors.pink.withValues(
-                                      alpha: 0.4,
-                                    ),
-                                    blurRadius: 16,
-                                    spreadRadius: 2,
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          // Adds a photo to slots; slot 1 is always the main profile image
+                          onTap: () {
+                            final photos = _sortedPhotos;
+                            if (photos.isNotEmpty) {
+                              // Open main photo options so user can replace/rearrange
+                              _onPhotoTap(photos.first);
+                            } else {
+                              _addOrChangeImage();
+                            }
+                          },
+                          child: Stack(
+                            children: [
+                              Container(
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: SpyceColors.pink,
+                                    width: 2.5,
                                   ),
-                                ],
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: SpyceColors.pink.withValues(
+                                        alpha: 0.4,
+                                      ),
+                                      blurRadius: 16,
+                                      spreadRadius: 2,
+                                    ),
+                                  ],
+                                ),
+                                child: NetworkAvatar(
+                                  url: p?.displayImageUrl,
+                                  name: p?.username ?? user?.email,
+                                  size: 84,
+                                ),
                               ),
-                              child: NetworkAvatar(
-                                url: p?.displayImageUrl,
-                                name: p?.username ?? user?.email,
-                                size: 84,
-                              ),
-                            ),
-                            Positioned(
-                              bottom: 0,
-                              right: 0,
-                              child: GestureDetector(
-                                // Adds a photo to slots; slot 1 is always the main profile image
-                                onTap: () {
-                                  final photos = _sortedPhotos;
-                                  if (photos.isNotEmpty) {
-                                    // Open main photo options so user can replace/rearrange
-                                    _onPhotoTap(photos.first);
-                                  } else {
-                                    _addOrChangeImage();
-                                  }
-                                },
+                              Positioned(
+                                bottom: 0,
+                                right: 0,
                                 child: Container(
                                   width: 28,
                                   height: 28,
@@ -2303,8 +2304,8 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                                   ),
                                 ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                         const SizedBox(width: 16),
                         Expanded(
