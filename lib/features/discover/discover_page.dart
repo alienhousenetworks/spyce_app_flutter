@@ -1750,6 +1750,10 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                                 child: FeedProfileCard(
                                   profile: p,
                                   liked: _isLiked(p),
+                                  messaged:
+                                      _messaged.contains(p.id) ||
+                                      (p.userId != null &&
+                                          _messaged.contains(p.userId)),
                                   onLike: () => _like(p),
                                   onMessage: p.canDirectMessage
                                       ? () => _message(p)
