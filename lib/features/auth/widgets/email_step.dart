@@ -139,7 +139,7 @@ class _EmailStepState extends State<EmailStep> {
               Text(
                 isSignUp ? 'Create your account' : 'Welcome back',
                 style: GoogleFonts.cookie(
-                  fontSize: keyboardVisible ? 22 : 28,
+                  fontSize: keyboardVisible ? 32 : 44,
                   fontWeight: FontWeight.w800,
                   color: Colors.white,
                   height: keyboardVisible ? 1.05 : 1.15,
