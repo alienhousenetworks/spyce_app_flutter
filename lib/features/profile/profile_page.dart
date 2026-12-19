@@ -1246,33 +1246,6 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                   width: 44,
                   height: 44,
                   decoration: BoxDecoration(
-                    color: SpyceColors.pink.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: const Icon(
-                    Icons.photo_camera,
-                    color: SpyceColors.pink,
-                  ),
-                ),
-                title: const Text(
-                  'Take photo',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                subtitle: const Text(
-                  'Open camera',
-                  style: TextStyle(color: Colors.white54, fontSize: 12),
-                ),
-                onTap: () => Navigator.pop(ctx, ImageSource.camera),
-              ),
-              const SizedBox(height: 4),
-              ListTile(
-                leading: Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
                     color: SpyceColors.teal.withValues(alpha: 0.15),
                     borderRadius: BorderRadius.circular(12),
                   ),
@@ -1293,6 +1266,33 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                   style: TextStyle(color: Colors.white54, fontSize: 12),
                 ),
                 onTap: () => Navigator.pop(ctx, ImageSource.gallery),
+              ),
+              const SizedBox(height: 4),
+              ListTile(
+                leading: Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: SpyceColors.pink.withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Icon(
+                    Icons.photo_camera,
+                    color: SpyceColors.pink,
+                  ),
+                ),
+                title: const Text(
+                  'Take photo',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                subtitle: const Text(
+                  'Open camera',
+                  style: TextStyle(color: Colors.white54, fontSize: 12),
+                ),
+                onTap: () => Navigator.pop(ctx, ImageSource.camera),
               ),
               const SizedBox(height: 8),
               TextButton(
