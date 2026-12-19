@@ -2483,6 +2483,37 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
     }
     if (file == null || !mounted) return;
 
+    const maxVideoBytes = 15 * 1024 * 1024;
+    if (isVideo) {
+      final sizeBytes = await File(file.path).length();
+      if (sizeBytes > maxVideoBytes) {
+        final sizeMb = (sizeBytes / (1024 * 1024)).toStringAsFixed(1);
+        if (mounted) {
+          await showDialog<void>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              backgroundColor: SpyceColors.dark800,
+              title: const Text(
+                'Video too large',
+                style: TextStyle(color: Colors.white),
+              ),
+              content: Text(
+                'This video is $sizeMb MB. Videos must be 15 MB or smaller to send in chat.',
+                style: const TextStyle(color: SpyceColors.dark100),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('OK'),
+                ),
+              ],
+            ),
+          );
+        }
+        return;
+      }
+    }
+
     var uploadPath = file.path;
     if (!isVideo) {
       final cropped = await showImageCropper(
