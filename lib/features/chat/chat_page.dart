@@ -2495,7 +2495,10 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
       if (cropped == null || !mounted) return;
       uploadPath = await _compressForUpload(cropped.path);
     }
-    await _uploadMedia(uploadPath, isVideo ? 'video' : 'image');
+    await _uploadMedia(
+      uploadPath,
+      isVideo ? 'view_once_video' : 'view_once',
+    );
   }
 
   Future<String> _compressForUpload(String path) async {
@@ -2523,7 +2526,8 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
     }
   }
   Future<void> _uploadMedia(String path, String messageType) async {
-    final isVideo = messageType == 'video';
+    final isVideo =
+        messageType == 'video' || messageType == 'view_once_video';
     final myId = ref.read(authControllerProvider).user?.id ?? 'me';
     final localId = 'local-media-${DateTime.now().millisecondsSinceEpoch}';
     final preExistingIds = messages
@@ -2803,6 +2807,16 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
       'status=${m.localStatus} deleted=${m.isDeleted} rawUrl=${m.mediaUrl}',
     );
     if (m.isDeleted) return;
+    if (m.isMe) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('One-time media cannot be viewed after sending'),
+          ),
+        );
+      }
+      return;
+    }
     if (m.localStatus == ChatSendStatus.sending) {
       if (mounted) {
         ScaffoldMessenger.of(
@@ -2893,7 +2907,6 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
       });
       await ChatLocalStore.instance.save(widget.conversationId, messages);
     }
-    if (m.isSeen) return;
     try {
       await ref.read(chatRepositoryProvider).markSeen(m.id);
       _markedSeen.add(m.id);
@@ -4032,7 +4045,7 @@ class _MessageBubble extends StatelessWidget {
                     sending
                         ? 'Uploading…'
                         : (m.isMe
-                              ? 'Tap to preview · one-time'
+                              ? 'Sent · one-time'
                               : 'Tap once to view'),
                     style: GoogleFonts.dmSans(
                       color: SpyceColors.white.withValues(alpha: 0.8),
