@@ -243,7 +243,7 @@ class _AppShellState extends ConsumerState<AppShell>
                     child: Row(
                       children: [
                         _NavItem(
-                          icon: Icons.explore_outlined,
+                          icon: Icons.local_fire_department_outlined,
                           activeIcon: Icons.local_fire_department_rounded,
                           label: 'Discover',
                           selected: i == 0,
