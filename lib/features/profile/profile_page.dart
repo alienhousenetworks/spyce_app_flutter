@@ -29,6 +29,7 @@ import '../../shared/widgets/photo_guidelines_sheet.dart';
 import '../../shared/widgets/spyce_loaders.dart';
 import '../../shared/widgets/spyce_widgets.dart';
 import '../../shared/widgets/turn_on_stickers.dart';
+import '../discover/discover_page.dart';
 import '../premium/subscription_provider.dart';
 import '../auth/auth_controller.dart';
 
@@ -845,21 +846,31 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
       },
     );
     if (ok == true) {
+      final nextMin = minA.round();
+      final nextMax = maxA.round();
+      final nextDist = anywhere ? 0 : dist.round().clamp(1, 1000);
       if (anywhere) {
         await _patch({
-          'age_preference_min': minA.round(),
-          'age_preference_max': maxA.round(),
+          'age_preference_min': nextMin,
+          'age_preference_max': nextMax,
           'discovery_radius_type': 'GLOBAL',
           'distance_preference_km': 0,
         });
       } else {
         await _patch({
-          'age_preference_min': minA.round(),
-          'age_preference_max': maxA.round(),
+          'age_preference_min': nextMin,
+          'age_preference_max': nextMax,
           'discovery_radius_type': 'DISTANCE',
-          'distance_preference_km': dist.round().clamp(1, 1000),
+          'distance_preference_km': nextDist,
         });
       }
+      final prevSeq = ref.read(discoverySettingsSyncProvider)?.seq ?? 0;
+      ref.read(discoverySettingsSyncProvider.notifier).state = (
+        minAge: nextMin,
+        maxAge: nextMax,
+        distanceKm: nextDist,
+        seq: prevSeq + 1,
+      );
     }
   }
 

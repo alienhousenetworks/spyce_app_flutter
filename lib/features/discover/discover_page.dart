@@ -23,6 +23,11 @@ import '../premium/subscription_paywall.dart';
 import 'widgets/feed_profile_card.dart';
 import 'widgets/discovery_page_physics.dart';
 
+/// Emitted whenever Profile → Discovery Settings updates age/distance prefs
+/// so Discover updates its filter sheet and immediately reloads profiles.
+final discoverySettingsSyncProvider = StateProvider<
+    ({int minAge, int maxAge, int distanceKm, int seq})?>((ref) => null);
+
 class DiscoverPage extends ConsumerStatefulWidget {
   const DiscoverPage({super.key});
 
@@ -1607,6 +1612,30 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
           _clearUnmatchedPeer(next.userId, next.username);
           unawaited(_load(0, refresh: true));
         }
+      },
+    );
+    ref.listen<({int minAge, int maxAge, int distanceKm, int seq})?>(
+      discoverySettingsSyncProvider,
+      (prev, next) {
+        if (next == null || next.seq == prev?.seq || !mounted) return;
+        setState(() {
+          _varietyMode = false;
+          _showVarietyBridge = false;
+          _bridgePageIndex = 0;
+          filters = {
+            ...filters,
+            'min_age': next.minAge,
+            'max_age': next.maxAge,
+            'distance': next.distanceKm,
+            'location_mode': 'distance',
+          };
+          filters.remove('city');
+          filters.remove('state');
+          filters.remove('country');
+          filters.remove('city_lat');
+          filters.remove('city_lon');
+        });
+        unawaited(_load(0, refresh: true));
       },
     );
 
