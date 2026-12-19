@@ -28,6 +28,9 @@ class AppShell extends ConsumerStatefulWidget {
 
 class _AppShellState extends ConsumerState<AppShell>
     with WidgetsBindingObserver {
+  final List<int> _tabHistory = [];
+  DateTime? _lastBackPressAt;
+
   @override
   void initState() {
     super.initState();
@@ -148,13 +151,49 @@ class _AppShellState extends ConsumerState<AppShell>
 
   void _onTap(int index) {
     HapticFeedback.selectionClick();
+    final current = widget.navigationShell.currentIndex;
+    if (index != current) {
+      if (_tabHistory.isEmpty || _tabHistory.last != current) {
+        _tabHistory.add(current);
+        if (_tabHistory.length > 20) _tabHistory.removeAt(0);
+      }
+      _lastBackPressAt = null;
+    }
     if (index == 2) {
       ref.read(chatListRefreshProvider.notifier).state++;
     }
     widget.navigationShell.goBranch(
       index,
-      initialLocation: index == widget.navigationShell.currentIndex,
+      initialLocation: index == current,
     );
+  }
+
+  void _handleBackPressed() {
+    if (_tabHistory.isNotEmpty) {
+      final prev = _tabHistory.removeLast();
+      _lastBackPressAt = null;
+      if (prev == 2) {
+        ref.read(chatListRefreshProvider.notifier).state++;
+      }
+      widget.navigationShell.goBranch(prev);
+      return;
+    }
+
+    final now = DateTime.now();
+    if (_lastBackPressAt != null &&
+        now.difference(_lastBackPressAt!) < const Duration(seconds: 2)) {
+      SystemNavigator.pop();
+      return;
+    }
+    _lastBackPressAt = now;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text('Press back again to exit'),
+          duration: Duration(seconds: 2),
+        ),
+      );
   }
 
   @override
@@ -164,7 +203,13 @@ class _AppShellState extends ConsumerState<AppShell>
     final i = widget.navigationShell.currentIndex;
     final confessionNotesCount = ref.watch(incomingConfessionNotesCountProvider);
 
-    return Scaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        _handleBackPressed();
+      },
+      child: Scaffold(
       body: widget.navigationShell,
       bottomNavigationBar: DecoratedBox(
         decoration: BoxDecoration(
@@ -234,6 +279,7 @@ class _AppShellState extends ConsumerState<AppShell>
           ),
         ),
       ),
+    ),
     );
   }
 }
