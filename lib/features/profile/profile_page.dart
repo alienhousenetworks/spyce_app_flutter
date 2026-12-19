@@ -2364,6 +2364,16 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
             ),
             actions: [
               IconButton(
+                onPressed: _openPremium,
+                icon: Icon(
+                  isPremium
+                      ? Icons.workspace_premium
+                      : Icons.workspace_premium_outlined,
+                  color: SpyceColors.gold,
+                ),
+                tooltip: isPremium ? 'Premium Member' : 'Get Premium',
+              ),
+              IconButton(
                 onPressed: _chooseThemeBg,
                 icon: const Icon(
                   Icons.palette_outlined,
