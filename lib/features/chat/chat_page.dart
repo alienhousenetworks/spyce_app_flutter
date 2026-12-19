@@ -1437,7 +1437,7 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
                                             displayName,
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
-                                            style: GoogleFonts.dmSans(
+                                            style: GoogleFonts.outfit(
                                               fontWeight: FontWeight.w700,
                                               fontSize: 16,
                                               color: SpyceColors.white,
