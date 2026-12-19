@@ -991,12 +991,6 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
         SpycePageHeader(
           title: 'Chats',
           actions: [
-            SpyceHeaderButton(
-              icon: Icons.refresh_rounded,
-              tooltip: 'Refresh chats & matches',
-              onPressed: () => _load(silent: false),
-            ),
-            const SizedBox(width: 6),
             if (canSeeLikes)
               Padding(
                 padding: const EdgeInsets.only(right: 6),
@@ -1034,6 +1028,11 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
                   ),
                 ),
               ),
+            SpyceHeaderButton(
+              icon: Icons.refresh_rounded,
+              tooltip: 'Refresh chats & matches',
+              onPressed: () => _load(silent: false),
+            ),
           ],
         ),
 
