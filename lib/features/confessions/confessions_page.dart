@@ -68,9 +68,89 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
   final Map<String, int> _relatedAtMs = {};
   static const _relatedTtl = Duration(hours: 48);
 
+  /// Confession root ids the user reposted (id -> time reposted), kept on the
+  /// phone so a refresh never flips the repost button back to unreposted.
+  final Map<String, int> _repostedAtMs = {};
+  /// Maps confession/root id -> child repost confession id so tapping repost
+  /// again can delete the user's repost on the backend.
+  final Map<String, String> _repostChildIds = {};
+  /// Confession root ids the user explicitly unreposted, overriding stale
+  /// server `user:reposted_roots` cache across refreshes.
+  final Map<String, int> _unrepostedAtMs = {};
+
   String get _relatedPrefsKey {
     final uid = ref.read(authControllerProvider).user?.id;
     return 'confession_related_${uid ?? 'me'}_v1';
+  }
+
+  String get _repostedPrefsKey {
+    final uid = ref.read(authControllerProvider).user?.id;
+    return 'confession_reposted_${uid ?? 'me'}_v1';
+  }
+
+  String get _repostChildIdsPrefsKey {
+    final uid = ref.read(authControllerProvider).user?.id;
+    return 'confession_repost_ids_${uid ?? 'me'}_v1';
+  }
+
+  String get _unrepostedPrefsKey {
+    final uid = ref.read(authControllerProvider).user?.id;
+    return 'confession_unreposted_${uid ?? 'me'}_v1';
+  }
+
+  Future<void> _restoreReposted() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final cutoff =
+          DateTime.now().millisecondsSinceEpoch - _relatedTtl.inMilliseconds;
+      final raw = prefs.getString(_repostedPrefsKey);
+      if (raw != null && raw.isNotEmpty) {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) {
+          _repostedAtMs.clear();
+          decoded.forEach((k, v) {
+            final ts = v is num ? v.toInt() : int.tryParse('$v') ?? 0;
+            if (ts >= cutoff) _repostedAtMs[k.toString()] = ts;
+          });
+        }
+      }
+      final rawUn = prefs.getString(_unrepostedPrefsKey);
+      if (rawUn != null && rawUn.isNotEmpty) {
+        final decodedUn = jsonDecode(rawUn);
+        if (decodedUn is Map) {
+          _unrepostedAtMs.clear();
+          decodedUn.forEach((k, v) {
+            final ts = v is num ? v.toInt() : int.tryParse('$v') ?? 0;
+            if (ts >= cutoff) _unrepostedAtMs[k.toString()] = ts;
+          });
+        }
+      }
+      final rawIds = prefs.getString(_repostChildIdsPrefsKey);
+      if (rawIds != null && rawIds.isNotEmpty) {
+        final decodedIds = jsonDecode(rawIds);
+        if (decodedIds is Map) {
+          _repostChildIds.clear();
+          decodedIds.forEach((k, v) {
+            final id = v?.toString() ?? '';
+            if (id.isNotEmpty && _repostedAtMs.containsKey(k.toString())) {
+              _repostChildIds[k.toString()] = id;
+            }
+          });
+        }
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _persistReposted() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_repostedPrefsKey, jsonEncode(_repostedAtMs));
+      await prefs.setString(_unrepostedPrefsKey, jsonEncode(_unrepostedAtMs));
+      await prefs.setString(
+        _repostChildIdsPrefsKey,
+        jsonEncode(_repostChildIds),
+      );
+    } catch (_) {}
   }
 
   Future<void> _restoreRelated() async {
@@ -158,6 +238,8 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
     if (!mounted) return;
     await _restoreRelated();
     if (!mounted) return;
+    await _restoreReposted();
+    if (!mounted) return;
     await _resolveCoords();
     if (!mounted) return;
     await Future.wait([
@@ -194,12 +276,49 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
           relateCount: post.relateCount > 0 ? post.relateCount : 1,
         );
       }
+      ConfessionPost reconcileReposted(ConfessionPost post) {
+        final isUnreposted =
+            _unrepostedAtMs.containsKey(post.id) ||
+            (post.parentId != null &&
+                post.parentId!.isNotEmpty &&
+                _unrepostedAtMs.containsKey(post.parentId!)) ||
+            (post.original != null &&
+                post.original!.id.isNotEmpty &&
+                _unrepostedAtMs.containsKey(post.original!.id));
+        if (isUnreposted) {
+          // If the server still reports has_reposted=true (stale cache / counter
+          // not decremented on delete), subtract 1 so the count stays accurate
+          // without double-decrementing once the backend updates.
+          final adjustedCount = post.hasReposted && post.repostCount > 0
+              ? post.repostCount - 1
+              : post.repostCount;
+          return post.copyWith(
+            hasReposted: false,
+            repostCount: adjustedCount,
+          );
+        }
+        final isReposted =
+            post.hasReposted ||
+            _repostedAtMs.containsKey(post.id) ||
+            (post.parentId != null &&
+                post.parentId!.isNotEmpty &&
+                _repostedAtMs.containsKey(post.parentId!)) ||
+            (post.original != null &&
+                post.original!.id.isNotEmpty &&
+                _repostedAtMs.containsKey(post.original!.id));
+        if (!isReposted) return post;
+        return post.copyWith(
+          hasReposted: true,
+          repostCount: post.repostCount > 0 ? post.repostCount : 1,
+        );
+      }
       setState(() {
         mine = unique.where((p) => p.isAuthor).toList();
         // Never show own posts in the interactive public feed
         feed = unique
             .where((p) => !p.isAuthor)
             .map(reconcileRelatedCount)
+            .map(reconcileReposted)
             .toList();
         loading = false;
       });
@@ -330,10 +449,51 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
   Future<void> _repost(ConfessionPost p) async {
     if (p.isAuthor) return;
     if (p.hasReposted) {
+      final keys = <String>[
+        p.id,
+        if (p.parentId != null && p.parentId!.isNotEmpty) p.parentId!,
+        if (p.original != null && p.original!.id.isNotEmpty) p.original!.id,
+      ];
+      String? childRepostId;
+      for (final k in keys) {
+        final found = _repostChildIds[k];
+        if (found != null && found.isNotEmpty) {
+          childRepostId = found;
+          break;
+        }
+      }
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      for (final k in keys) {
+        _repostedAtMs.remove(k);
+        _repostChildIds.remove(k);
+        _unrepostedAtMs[k] = nowMs;
+      }
+      unawaited(_persistReposted());
+      if (mounted) {
+        setState(() {
+          feed = feed.map((e) {
+            final sameRoot =
+                e.id == p.id ||
+                e.parentId == p.id ||
+                (p.parentId != null &&
+                    (e.id == p.parentId || e.parentId == p.parentId));
+            if (!sameRoot && e.id != p.id) return e;
+            final nextCount = e.repostCount > 0 ? e.repostCount - 1 : 0;
+            return e.copyWith(repostCount: nextCount, hasReposted: false);
+          }).toList();
+        });
+      }
+      if (childRepostId != null && childRepostId.isNotEmpty) {
+        try {
+          await ref
+              .read(socialRepositoryProvider)
+              .deleteConfession(childRepostId);
+        } catch (_) {}
+      }
       if (mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(const SnackBar(content: Text('Already reposted')));
+        ).showSnackBar(const SnackBar(content: Text('Repost removed')));
       }
       return;
     }
@@ -341,6 +501,28 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
       final res = await ref.read(socialRepositoryProvider).repost(p.id);
       final serverCount = (res['parent_repost_count'] as num?)?.toInt();
       final already = res['status'] == 'already_reposted';
+      final repostChildId = res['id']?.toString() ?? '';
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      _unrepostedAtMs.remove(p.id);
+      _repostedAtMs[p.id] = nowMs;
+      if (repostChildId.isNotEmpty) {
+        _repostChildIds[p.id] = repostChildId;
+      }
+      if (p.parentId != null && p.parentId!.isNotEmpty) {
+        _unrepostedAtMs.remove(p.parentId!);
+        _repostedAtMs[p.parentId!] = nowMs;
+        if (repostChildId.isNotEmpty) {
+          _repostChildIds[p.parentId!] = repostChildId;
+        }
+      }
+      if (p.original != null && p.original!.id.isNotEmpty) {
+        _unrepostedAtMs.remove(p.original!.id);
+        _repostedAtMs[p.original!.id] = nowMs;
+        if (repostChildId.isNotEmpty) {
+          _repostChildIds[p.original!.id] = repostChildId;
+        }
+      }
+      unawaited(_persistReposted());
       if (!mounted) return;
       setState(() {
         feed = feed.map((e) {
