@@ -673,7 +673,23 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
         );
       },
     );
-    if (ok == true) await _patch({field: selected.toList()});
+    if (ok == true) {
+      await _patch({field: selected.toList()});
+      if (field == 'preferred_genders') {
+        final prevSeq = ref.read(discoverySettingsSyncProvider)?.seq ?? 0;
+        final currentMin = profile?.agePreferenceMin ?? 18;
+        final currentMax = profile?.agePreferenceMax ?? 100;
+        final currentDist = (profile?.isDiscoveryAnywhere ?? true)
+            ? 0
+            : (profile?.effectiveDistanceKm ?? 0);
+        ref.read(discoverySettingsSyncProvider.notifier).state = (
+          minAge: currentMin,
+          maxAge: currentMax,
+          distanceKm: currentDist,
+          seq: prevSeq + 1,
+        );
+      }
+    }
   }
 
   Future<void> _editAgePrefs() async {
