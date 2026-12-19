@@ -3197,7 +3197,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
                             displayChatName(_peerTitle, fallback: 'Chat'),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: GoogleFonts.dmSans(
+                            style: GoogleFonts.outfit(
                               fontSize: 16,
                               fontWeight: FontWeight.w700,
                             ),
