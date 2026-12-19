@@ -57,9 +57,10 @@ class _MatchesPageState extends ConsumerState<MatchesPage> {
       children: [
         SectionHeader(
           'Matches',
-          action: IconButton(
+          action: SpyceHeaderButton(
+            icon: Icons.refresh_rounded,
+            tooltip: 'Refresh',
             onPressed: _load,
-            icon: const Icon(Icons.refresh),
           ),
         ),
         Expanded(
