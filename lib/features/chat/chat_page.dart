@@ -24,6 +24,7 @@ import '../../core/location/current_coords.dart';
 import '../../core/network/api_exception.dart';
 import '../../core/notifications/confession_notes_notifier.dart';
 import '../../core/notifications/dm_banner_host.dart';
+import '../../core/notifications/local_push.dart';
 import '../../core/presence/presence_service.dart';
 import '../../core/storage/chat_local_store.dart';
 import '../../core/theme/spyce_colors.dart';
@@ -180,6 +181,7 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _load();
+    unawaited(LocalPush.clearAllMessages());
     _pollTimer = Timer.periodic(const Duration(seconds: 15), (_) {
       if (mounted) _load(silent: true);
     });
@@ -297,6 +299,7 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
       // Permission: profile gender+sexuality flag AND /received/ API flag.
       // Button is hidden for combos that cannot see incoming likes.
       var seeLikes = me.canSeeIncomingLikes;
+      unawaited(LocalPush.setCanSeeIncomingLikes(seeLikes));
       List<IncomingLike> incoming = [];
       var count = 0;
       var premium = false;
@@ -615,6 +618,7 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
   }
 
   void _showIncomingLikes() {
+    unawaited(LocalPush.clearLikes());
     showModalBottomSheet(
       context: context,
       backgroundColor: SpyceColors.dark800,
@@ -1607,6 +1611,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
         if (banner?.conversationId == widget.conversationId) {
           ref.read(inAppDmBannerProvider.notifier).state = null;
         }
+        unawaited(LocalPush.clearMessagesForConversation(widget.conversationId));
       }
     });
     _isOnline = widget.isOnline;
