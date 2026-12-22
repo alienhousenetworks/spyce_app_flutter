@@ -217,9 +217,24 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           decoration: BoxDecoration(
             color: SpyceColors.dark800,
             borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.05)),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: 0.18),
+              width: 1.0,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: SpyceColors.flame.withValues(alpha: 0.26),
+                blurRadius: 16,
+                spreadRadius: 1,
+              ),
+            ],
           ),
-          child: Column(children: children),
+          child: Material(
+            color: Colors.transparent,
+            borderRadius: BorderRadius.circular(20),
+            clipBehavior: Clip.antiAlias,
+            child: Column(children: children),
+          ),
         ),
       ],
     );
