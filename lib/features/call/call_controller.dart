@@ -234,6 +234,8 @@ class CallController extends StateNotifier<CallUiState> {
   int _reconnectAttempts = 0;
   final _pendingRemoteCandidates = <RTCIceCandidate>[];
   final _pendingLocalCandidates = <Map<String, dynamic>>[];
+  final _pendingEnds = <String, String>{};
+  Timer? _connectionTimeout;
   Map<String, dynamic>? _pendingOffer;
   DateTime? _connectedAt;
   DateTime? _callStartedAt;
@@ -260,6 +262,7 @@ class CallController extends StateNotifier<CallUiState> {
       return;
     }
     final userChanged = _listeningUserId != null && _listeningUserId != uid;
+    if (userChanged) _pendingEnds.clear();
     _listening = true;
     _listeningUserId = uid;
     final mustReconnect = forceReconnect || userChanged || _ws == null;
@@ -297,6 +300,7 @@ class CallController extends StateNotifier<CallUiState> {
     }
     _wsConnectGen++;
     _listening = false;
+    _pendingEnds.clear();
     _listeningUserId = null;
     _reconnectAttempts = 0;
     _reconnectTimer?.cancel();
@@ -532,8 +536,8 @@ class CallController extends StateNotifier<CallUiState> {
     _isInitiator = false;
     _metricsSubmitted = false;
     _callStartedAt = DateTime.now();
-    _negotiationStartedAt = DateTime.now();
     await _configureNativeAudio();
+    if (state.callId != callId || !_acceptInFlight) return;
     state = state.copyWith(
       phase: CallPhase.connecting,
       statusText: 'Connecting…',
@@ -542,6 +546,9 @@ class CallController extends StateNotifier<CallUiState> {
 
     try {
       await _connectSignaling();
+      if (state.callId != callId || !_acceptInFlight) return;
+      _negotiationStartedAt = DateTime.now();
+      _armConnectionTimeout(callId);
       // Accept first so the server adds this socket to call_<id> before ICE.
       _wsSend({'action': 'accept', 'call_id': callId});
       await _setupPeer(isInitiator: false, kind: kind);
@@ -567,20 +574,28 @@ class CallController extends StateNotifier<CallUiState> {
   }
 
   void rejectIncoming() {
-    final callId = state.callId;
-    unawaited(IncomingCallKit.instance.end(callId));
-    if (callId != null) {
-      try {
-        _wsSend({'action': 'end', 'call_id': callId, 'reason': 'rejected'});
-      } catch (_) {}
-    }
     unawaited(hangup(reason: 'rejected', silent: true));
+  }
+
+  void _armConnectionTimeout(String id) {
+    _connectionTimeout?.cancel();
+    _connectionTimeout = Timer(const Duration(seconds: 35), () async {
+      if (state.callId != id || state.phase != CallPhase.connecting ||
+          _hasInboundMedia) {
+        return;
+      }
+      await hangup(reason: 'connection_timeout', silent: true);
+      if (mounted && state.phase == CallPhase.idle) {
+        _showFailed('Call could not connect. Please try again.');
+      }
+    });
   }
 
   /// End call. Keeps signaling socket open for future incoming calls.
   Future<void> hangup({
     String reason = 'ended_by_user',
     bool silent = false,
+    bool notifyPeer = true,
   }) async {
     final prevPhase = state.phase;
     final wasLiveCall =
@@ -620,10 +635,11 @@ class CallController extends StateNotifier<CallUiState> {
     _pendingLocalCandidates.clear();
 
     final endingCallId = state.callId;
-    if (endingCallId != null && _ws != null) {
-      try {
-        _wsSend({'action': 'end', 'call_id': endingCallId, 'reason': reason});
-      } catch (_) {}
+    _connectionTimeout?.cancel();
+    if (notifyPeer && endingCallId != null) {
+      if (!_wsSend({'action': 'end', 'call_id': endingCallId, 'reason': reason})) {
+        _pendingEnds[endingCallId] = reason;
+      }
     }
     unawaited(IncomingCallKit.instance.end(endingCallId));
     // Reset UI immediately so hangup never feels stuck waiting on HTTP metrics.
@@ -837,12 +853,11 @@ class CallController extends StateNotifier<CallUiState> {
 
     final future = _doConnectSignaling(forceReconnect: forceReconnect);
     _connectingFuture = future;
-    future.whenComplete(() {
+    return future.whenComplete(() {
       if (identical(_connectingFuture, future)) {
         _connectingFuture = null;
       }
     });
-    return future;
   }
 
   Future<void> _doConnectSignaling({required bool forceReconnect}) async {
@@ -908,7 +923,7 @@ class CallController extends StateNotifier<CallUiState> {
     debugPrint('[CALL][WS] connected (uid=$_listeningUserId)');
 
     _wsSub = channel.stream.listen(
-      _onWsMessage,
+      handleSignalingMessage,
       onError: (e) {
         debugPrint('[CALL][WS] error $e');
         if (identical(_ws, channel)) {
@@ -937,6 +952,20 @@ class CallController extends StateNotifier<CallUiState> {
       cancelOnError: false,
     );
 
+    for (final entry in _pendingEnds.entries.toList()) {
+      if (_wsSend({'action': 'end', 'call_id': entry.key, 'reason': entry.value})) {
+        _pendingEnds.remove(entry.key);
+      }
+    }
+    final id = state.callId;
+    if (id != null && state.isLive &&
+        (_isInitiator || _negotiationStartedAt != null)) {
+      // If the socket dropped during acceptance the server may never have
+      // received it. The callee can safely repeat accept on the new socket.
+      final retryAccept = !_isInitiator && state.phase == CallPhase.connecting;
+      _wsSend({'action': retryAccept ? 'accept' : 'reconnect_sync', 'call_id': id});
+    }
+
     _heartbeat?.cancel();
     _heartbeat = Timer.periodic(const Duration(seconds: 5), (_) {
       if (_ws == null) return;
@@ -949,24 +978,27 @@ class CallController extends StateNotifier<CallUiState> {
     });
   }
 
-  void _wsSend(Map<String, dynamic> msg) {
+  bool _wsSend(Map<String, dynamic> msg) {
     final ws = _ws;
     if (ws == null) {
       debugPrint('[CALL][WS] send dropped (socket not connected): ${msg['action']}');
       _scheduleReconnect();
-      return;
+      return false;
     }
     try {
       ws.sink.add(jsonEncode(msg));
+      return true;
     } catch (e) {
       debugPrint('[CALL][WS] send failed: $e');
       if (identical(_ws, ws)) {
         unawaited(_closeSignalingSocket().then((_) => _scheduleReconnect()));
       }
+      return false;
     }
   }
 
-  void _onWsMessage(dynamic raw) {
+  @visibleForTesting
+  void handleSignalingMessage(dynamic raw) {
     _lastWsReceivedAt = DateTime.now();
     try {
       final data = jsonDecode(raw as String) as Map<String, dynamic>;
@@ -1001,6 +1033,7 @@ class CallController extends StateNotifier<CallUiState> {
 
       switch (type) {
         case 'call.ringing':
+          if (!state.isLive || !_isInitiator) return;
           final ringCallId = pickStr(['call_id', 'call_session_id', 'session_id']);
           if (_negotiationStartedAt == null) {
             state = state.copyWith(
@@ -1090,8 +1123,17 @@ class CallController extends StateNotifier<CallUiState> {
             debugPrint('[CALL] ensure socket on incoming: $e');
           }));
         case 'call.accepted':
+          final acceptedId = data['call_id']?.toString() ?? state.callId;
+          if (!state.isLive || acceptedId == null ||
+              (state.callId != null && acceptedId != state.callId) ||
+              state.phase == CallPhase.active) {
+            return;
+          }
           _cancelRingTimeout();
-          _negotiationStartedAt = DateTime.now();
+          _negotiationStartedAt ??= DateTime.now();
+          if (_connectionTimeout?.isActive != true) {
+            _armConnectionTimeout(acceptedId);
+          }
           if (data['glare_merged'] == true) {
             final serverCallerId = data['caller_id']?.toString();
             final myId = _ref.read(authControllerProvider).user?.id;
@@ -1108,8 +1150,8 @@ class CallController extends StateNotifier<CallUiState> {
           if (_peerReady) {
             _startTurnTimer();
           }
-          if (_isInitiator && _peerReady && !_offerSent) {
-            unawaited(_createOffer());
+          if (_isInitiator && _peerReady && (!_offerSent || data['resumed'] == true)) {
+            unawaited(_createOffer(iceRestart: _offerSent));
           }
         case 'call.connected':
           if (_hasInboundMedia) {
@@ -1122,14 +1164,12 @@ class CallController extends StateNotifier<CallUiState> {
         case 'call.ended':
           // Only end if this is our current call
           final endedId = data['call_id']?.toString();
-          if (endedId == null ||
-              state.callId == null ||
-              endedId == state.callId) {
+          if (state.isLive && (endedId == null || endedId == state.callId)) {
             final reason = data['reason']?.toString() ?? 'remote_end';
             final wasIncoming = state.phase == CallPhase.incoming;
             final wasRinging = state.phase == CallPhase.ringing;
             unawaited(() async {
-              await hangup(reason: reason, silent: true);
+              await hangup(reason: reason, silent: true, notifyPeer: false);
               if (reason == 'no_answer' && (wasIncoming || wasRinging)) {
                 _showFailed(
                   wasIncoming
@@ -1205,6 +1245,10 @@ class CallController extends StateNotifier<CallUiState> {
   }
 
   Future<void> _handleSignal(Map<String, dynamic> data) async {
+    if (!state.isLive ||
+        (data['call_id'] != null && data['call_id'].toString() != state.callId)) {
+      return;
+    }
     try {
       final action =
           data['action']?.toString() ?? data['signal_type']?.toString();
@@ -1689,7 +1733,6 @@ class CallController extends StateNotifier<CallUiState> {
   }
 
   Future<void> _createOffer({bool iceRestart = false}) async {
-    _offerSent = true;
     final pc = _pc;
     if (pc == null || _creatingOffer) return;
     _creatingOffer = true;
@@ -1705,6 +1748,10 @@ class CallController extends StateNotifier<CallUiState> {
         iceRestart ? {'iceRestart': true} : <String, dynamic>{},
       );
       await pc.setLocalDescription(offer);
+      if (!identical(pc, _pc) || !state.isLive) return;
+      // A local offer exists even if the socket drops during this send.
+      // The resumed caller must restart ICE from have-local-offer.
+      _offerSent = true;
       _wsSend({
         'action': 'offer',
         'call_id': state.callId,
@@ -1743,6 +1790,7 @@ class CallController extends StateNotifier<CallUiState> {
 
   void _onMediaActive() {
     if (!_hasInboundMedia) return;
+    _connectionTimeout?.cancel();
     _connectedAt ??= DateTime.now();
     _sendMediaConnected();
     if (state.phase == CallPhase.active) {
@@ -1773,9 +1821,9 @@ class CallController extends StateNotifier<CallUiState> {
         'sdpMLineIndex': c.sdpMLineIndex,
       },
     };
-    if (state.callId == null || state.callId!.isEmpty) {
+    if (!_canSendCandidates) {
       _pendingLocalCandidates.add(payload);
-      debugPrint('[CALL][ICE] buffer local candidate until call_id');
+      debugPrint('[CALL][ICE] buffer local candidate until peer joins');
       return;
     }
     final cand = c.candidate ?? '';
@@ -1786,8 +1834,12 @@ class CallController extends StateNotifier<CallUiState> {
     _wsSend(payload);
   }
 
+  bool get _canSendCandidates =>
+      state.callId?.isNotEmpty == true &&
+      (!_isInitiator || _negotiationStartedAt != null);
+
   void _flushLocalCandidates() {
-    if (state.callId == null || state.callId!.isEmpty) return;
+    if (!_canSendCandidates) return;
     if (_pendingLocalCandidates.isEmpty) return;
     debugPrint(
       '[CALL][ICE] flush ${_pendingLocalCandidates.length} buffered local candidates',
@@ -1831,7 +1883,9 @@ class CallController extends StateNotifier<CallUiState> {
         state.phase != CallPhase.ringing) {
       return;
     }
+    final generation = _setupGeneration;
     final snap = await _readRtcStats();
+    if (generation != _setupGeneration || !state.isLive) return;
     final hadMedia = _hasInboundMedia;
     if (snap.audioBytes > 0 || snap.videoBytes > 0) {
       _hasInboundMedia = true;
@@ -2141,6 +2195,7 @@ class CallController extends StateNotifier<CallUiState> {
 
   @override
   void dispose() {
+    _connectionTimeout?.cancel();
     _listening = false;
     _failedDismissTimer?.cancel();
     _reconnectTimer?.cancel();
