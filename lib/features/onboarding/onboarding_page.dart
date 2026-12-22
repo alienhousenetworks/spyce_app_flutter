@@ -45,6 +45,7 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
   bool loadingOpts = true;
   bool submitting = false;
   bool _nextInFlight = false;
+  DateTime _stepChangedAt = DateTime.fromMillisecondsSinceEpoch(0);
   bool verifying = false;
   bool isUploadingPhoto = false;
   bool faceVerified = false;
@@ -375,12 +376,16 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
 
   bool get _hasValidIntent {
     final intent = selectedIntent?.trim() ?? '';
-    if (intent.isEmpty) return false;
-    return intentOpts.isEmpty || intentOpts.any((o) => o.id == intent);
+    if (intent.isEmpty || intentOpts.isEmpty) return false;
+    return intentOpts.any((o) => o.id == intent);
   }
 
   Future<void> _next() async {
-    if (_nextInFlight || submitting || verifying) return;
+    final msSinceStepChange =
+        DateTime.now().difference(_stepChangedAt).inMilliseconds;
+    if (_nextInFlight || submitting || verifying || msSinceStepChange < 600) {
+      return;
+    }
     _nextInFlight = true;
     final startedAtStep = step;
     try {
@@ -616,6 +621,7 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
     }
 
     if (!mounted || step != startedAtStep) return;
+    _stepChangedAt = DateTime.now();
     setState(() => step++);
     if (step == 3) {
       _ensureLocation();
@@ -970,10 +976,13 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
       step: step,
       totalSteps: _totalSteps,
       onBack: (step > 1 && !submitting && !verifying)
-          ? () => setState(() {
-              error = null;
-              step--;
-            })
+          ? () {
+              _stepChangedAt = DateTime.now();
+              setState(() {
+                error = null;
+                step--;
+              });
+            }
           : null,
       title: _title,
       subtitle: _subtitle,
