@@ -233,7 +233,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             color: Colors.transparent,
             borderRadius: BorderRadius.circular(20),
             clipBehavior: Clip.antiAlias,
-            child: Column(children: children),
+            child: Theme(
+              data: Theme.of(context).copyWith(
+                splashFactory: NoSplash.splashFactory,
+                highlightColor: Colors.transparent,
+                splashColor: Colors.transparent,
+              ),
+              child: Column(children: children),
+            ),
           ),
         ),
       ],
