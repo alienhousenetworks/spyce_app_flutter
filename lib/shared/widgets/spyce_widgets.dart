@@ -200,7 +200,7 @@ class NetworkAvatar extends StatelessWidget {
       );
     }
 
-    if (online == null) return child;
+    if (online != true) return child;
     return Stack(
       clipBehavior: Clip.none,
       children: [
