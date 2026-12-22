@@ -328,7 +328,7 @@ class _ConfessionComposePageState extends State<ConfessionComposePage> {
         title: Text(
           'New confession',
           style: GoogleFonts.cookie(
-            fontSize: 23,
+            fontSize: 36,
             fontWeight: FontWeight.w800,
             color: SpyceColors.white,
           ),
