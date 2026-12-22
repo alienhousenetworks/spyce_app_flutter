@@ -501,28 +501,6 @@ class _HeroPageState extends State<_HeroPage> {
             onVerticalDragEnd: _onCenterVerticalDragEnd,
           ),
         ),
-        // Subtle bottom vignette so long bios fade smoothly under the medallion.
-        Positioned(
-          left: 0,
-          right: 0,
-          bottom: 0,
-          child: IgnorePointer(
-            child: Container(
-              height: 92,
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Colors.transparent,
-                    Colors.black.withValues(alpha: 0.38),
-                    Colors.black.withValues(alpha: 0.72),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
         // Pinned action footer: sits below short bios, overlaps cleanly over long bios.
         if (widget.showLikeButton ||
             (p.canDirectMessage && widget.onMessage != null))
