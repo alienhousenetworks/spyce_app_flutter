@@ -4,7 +4,8 @@ import 'package:flutter/material.dart';
 import '../../core/theme/spyce_colors.dart';
 import 'confession_constants.dart';
 
-int confessionCharacterCount(String text) => text.characters.length;
+int confessionCharacterCount(String text) =>
+    text.replaceAll(RegExp(r'\s+'), '').characters.length;
 
 bool hasMinimumConfessionText(String text) =>
     confessionCharacterCount(text) >= kMinConfessionLength &&
