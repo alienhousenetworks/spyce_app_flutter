@@ -44,6 +44,7 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
   int step = 1;
   bool loadingOpts = true;
   bool submitting = false;
+  bool _nextInFlight = false;
   bool verifying = false;
   bool isUploadingPhoto = false;
   bool faceVerified = false;
@@ -372,11 +373,21 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
     });
   }
 
-  Future<void> _next() async {
-    setState(() => error = null);
+  bool get _hasValidIntent {
+    final intent = selectedIntent?.trim() ?? '';
+    if (intent.isEmpty) return false;
+    return intentOpts.isEmpty || intentOpts.any((o) => o.id == intent);
+  }
 
-    if (step == 1) {
-      final username = usernameCtrl.text.trim().toLowerCase();
+  Future<void> _next() async {
+    if (_nextInFlight || submitting || verifying) return;
+    _nextInFlight = true;
+    final startedAtStep = step;
+    try {
+      setState(() => error = null);
+
+      if (startedAtStep == 1) {
+        final username = usernameCtrl.text.trim().toLowerCase();
       final dob = dobCtrl.text.trim();
       if (!_validUsername(username)) {
         setState(() {
@@ -494,7 +505,7 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
         if (mounted) setState(() => submitting = false);
       }
     } else if (step == 2) {
-      if (selectedIntent == null || selectedIntent!.isEmpty) {
+      if (!_hasValidIntent) {
         setState(() => error = 'Choose your dating intent to continue.');
         return;
       }
@@ -604,9 +615,13 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
       return;
     }
 
+    if (!mounted || step != startedAtStep) return;
     setState(() => step++);
     if (step == 3) {
       _ensureLocation();
+    }
+    } finally {
+      _nextInFlight = false;
     }
   }
 
@@ -783,6 +798,13 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
   }
 
   Future<void> _submit() async {
+    if (!_hasValidIntent) {
+      setState(() {
+        step = 2;
+        error = 'Choose your dating intent to continue.';
+      });
+      return;
+    }
     if (!faceVerified) {
       setState(() {
         error = 'Face verification is required before entering SPYCE.';
