@@ -2511,6 +2511,46 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
 
                   const SizedBox(height: 24),
 
+                  // About Me Section
+                  _SectionCard(
+                    title: 'About Me',
+                    children: [
+                      _EditTile(
+                        label: 'Bio',
+                        value: p?.bio?.isNotEmpty == true
+                            ? p!.bio!
+                            : 'Add bio…',
+                        onTap: () => _editText(
+                          title: 'Bio',
+                          field: 'bio',
+                          initial: p?.bio,
+                          maxLines: 4,
+                          maxLength: 300,
+                        ),
+                      ),
+                      _EditTile(
+                        label: 'Hot Takes',
+                        value: _formatHotTakesValue(p),
+                        onTap: _editHottakes,
+                      ),
+                      _EditTile(
+                        label: 'Turn-Ons',
+                        value: _formatTurnOnsValue(p),
+                        onTap: () => _editMultiOption(
+                          title: 'Turn-Ons',
+                          field: 'turn_ons',
+                          options: turnOnOpts,
+                          currentIds: p?.turnOnIds ?? const [],
+                        ),
+                      ),
+                      _EditTile(
+                        label: 'Languages Spoken',
+                        value: _formatLanguageValue(p),
+                        onTap: _editLanguages,
+                      ),
+                    ],
+                  ),
+
                   // Identity Section
                   _SectionCard(
                     title: 'Identity & Preferences',
@@ -2594,46 +2634,6 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                           options: intentOpts,
                           currentId: p?.intentId,
                         ),
-                      ),
-                    ],
-                  ),
-
-                  // About Me Section
-                  _SectionCard(
-                    title: 'About Me',
-                    children: [
-                      _EditTile(
-                        label: 'Bio',
-                        value: p?.bio?.isNotEmpty == true
-                            ? p!.bio!
-                            : 'Add bio…',
-                        onTap: () => _editText(
-                          title: 'Bio',
-                          field: 'bio',
-                          initial: p?.bio,
-                          maxLines: 4,
-                          maxLength: 300,
-                        ),
-                      ),
-                      _EditTile(
-                        label: 'Hot Takes',
-                        value: _formatHotTakesValue(p),
-                        onTap: _editHottakes,
-                      ),
-                      _EditTile(
-                        label: 'Turn-Ons',
-                        value: _formatTurnOnsValue(p),
-                        onTap: () => _editMultiOption(
-                          title: 'Turn-Ons',
-                          field: 'turn_ons',
-                          options: turnOnOpts,
-                          currentIds: p?.turnOnIds ?? const [],
-                        ),
-                      ),
-                      _EditTile(
-                        label: 'Languages Spoken',
-                        value: _formatLanguageValue(p),
-                        onTap: _editLanguages,
                       ),
                     ],
                   ),
