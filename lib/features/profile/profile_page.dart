@@ -3098,9 +3098,17 @@ class _ProfilePhotoSlot extends StatelessWidget {
       final img = image!;
       return GestureDetector(
         onTap: () => onTapImage(img),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(14),
-          child: Stack(
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: SpyceColors.flame.withValues(alpha: 0.55),
+              width: 1.2,
+            ),
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(13),
+            child: Stack(
             fit: StackFit.expand,
             children: [
               CachedNetworkImage(
@@ -3180,6 +3188,7 @@ class _ProfilePhotoSlot extends StatelessWidget {
             ],
           ),
         ),
+        ),
       );
     }
 
@@ -3191,7 +3200,7 @@ class _ProfilePhotoSlot extends StatelessWidget {
           color: Colors.white.withValues(alpha: 0.04),
           borderRadius: BorderRadius.circular(14),
           border: Border.all(
-            color: SpyceColors.pink.withValues(alpha: 0.35),
+            color: SpyceColors.flame.withValues(alpha: 0.55),
             width: 1.2,
             strokeAlign: BorderSide.strokeAlignInside,
           ),
@@ -3247,7 +3256,7 @@ class _SectionCard extends StatelessWidget {
         ),
         borderRadius: BorderRadius.circular(18),
         border: Border.all(
-          color: SpyceColors.flame.withValues(alpha: 0.28),
+          color: Colors.white.withValues(alpha: 0.18),
           width: 1.0,
         ),
         boxShadow: [
