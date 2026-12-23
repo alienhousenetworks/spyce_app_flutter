@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
@@ -413,14 +414,15 @@ class CallController extends StateNotifier<CallUiState> {
     _callLogRecorded = false;
     _callStartedAt = DateTime.now();
     _negotiationStartedAt = null;
-    await _configureNativeAudio(kind: kind);
+    final defaultSpeaker = await _defaultSpeakerFor(kind);
+    await _configureNativeAudio(preferSpeaker: defaultSpeaker);
     state = state.copyWith(
       phase: CallPhase.connecting,
       kind: kind,
       conversationId: conversationId,
       peerId: peerUserId,
       peerName: peerName,
-      speakerOn: kind == CallKind.video,
+      speakerOn: defaultSpeaker,
       statusText: 'Connecting…',
       clearError: true,
     );
@@ -542,11 +544,12 @@ class CallController extends StateNotifier<CallUiState> {
     _isInitiator = false;
     _metricsSubmitted = false;
     _callStartedAt = DateTime.now();
-    await _configureNativeAudio(kind: kind);
+    final defaultSpeaker = await _defaultSpeakerFor(kind);
+    await _configureNativeAudio(preferSpeaker: defaultSpeaker);
     if (state.callId != callId || !_acceptInFlight) return;
     state = state.copyWith(
       phase: CallPhase.connecting,
-      speakerOn: kind == CallKind.video,
+      speakerOn: defaultSpeaker,
       statusText: 'Connecting…',
       clearError: true,
     );
@@ -1858,7 +1861,25 @@ class CallController extends StateNotifier<CallUiState> {
     _pendingLocalCandidates.clear();
   }
 
-  Future<void> _configureNativeAudio({CallKind kind = CallKind.voice}) async {
+  static const _audioChannel = MethodChannel('com.spycenow.spyce/audio');
+
+  Future<bool> _hasExternalAudioOutput() async {
+    if (!_isAndroid) return false;
+    try {
+      return await _audioChannel.invokeMethod<bool>('hasExternalAudioOutput') ??
+          false;
+    } catch (e) {
+      debugPrint('[CALL] hasExternalAudioOutput failed: $e');
+      return false;
+    }
+  }
+
+  Future<bool> _defaultSpeakerFor(CallKind kind) async {
+    if (kind != CallKind.video) return false;
+    return !(await _hasExternalAudioOutput());
+  }
+
+  Future<void> _configureNativeAudio({bool preferSpeaker = false}) async {
     try {
       if (_isAndroid) {
         await Helper.setAndroidAudioConfiguration(
@@ -1867,7 +1888,7 @@ class CallController extends StateNotifier<CallUiState> {
       } else if (_isIOS) {
         await Helper.setAppleAudioIOMode(
           AppleAudioIOMode.localAndRemote,
-          preferSpeakerOutput: kind == CallKind.video,
+          preferSpeakerOutput: preferSpeaker,
         );
         await Helper.ensureAudioSession();
       }
