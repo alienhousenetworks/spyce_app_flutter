@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/repositories/api_repositories.dart';
+import '../../features/call/call_controller.dart';
 import '../../features/chat/chat_page.dart';
 import '../config/firebase_options.dart';
 import 'confession_notes_notifier.dart';
@@ -163,6 +164,15 @@ class PushNotificationService {
     debugPrint('[FCM] foreground type=${payload.type} callId=${payload.callId}');
     if (payload.isCallEnded) {
       await IncomingCallKit.instance.end(payload.callId);
+      final callState = _ref.read(callControllerProvider);
+      if (callState.isLive &&
+          (payload.callId == null ||
+              payload.callId!.isEmpty ||
+              payload.callId == callState.callId)) {
+        await _ref
+            .read(callControllerProvider.notifier)
+            .hangup(reason: 'remote_end', silent: true, notifyPeer: false);
+      }
       return;
     }
     if (payload.isIncomingCall) {
