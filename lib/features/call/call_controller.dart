@@ -112,7 +112,7 @@ class CallUiState {
     this.peerName,
     this.muted = false,
     this.cameraOn = true,
-    this.speakerOn = true,
+    this.speakerOn = false,
     this.durationSec = 0,
     this.isP2p,
     this.statusText,
@@ -413,13 +413,14 @@ class CallController extends StateNotifier<CallUiState> {
     _callLogRecorded = false;
     _callStartedAt = DateTime.now();
     _negotiationStartedAt = null;
-    await _configureNativeAudio();
+    await _configureNativeAudio(kind: kind);
     state = state.copyWith(
       phase: CallPhase.connecting,
       kind: kind,
       conversationId: conversationId,
       peerId: peerUserId,
       peerName: peerName,
+      speakerOn: kind == CallKind.video,
       statusText: 'Connecting…',
       clearError: true,
     );
@@ -541,10 +542,11 @@ class CallController extends StateNotifier<CallUiState> {
     _isInitiator = false;
     _metricsSubmitted = false;
     _callStartedAt = DateTime.now();
-    await _configureNativeAudio();
+    await _configureNativeAudio(kind: kind);
     if (state.callId != callId || !_acceptInFlight) return;
     state = state.copyWith(
       phase: CallPhase.connecting,
+      speakerOn: kind == CallKind.video,
       statusText: 'Connecting…',
       clearError: true,
     );
@@ -1575,7 +1577,7 @@ class CallController extends StateNotifier<CallUiState> {
       await _pc!.addTrack(track, _localStream!);
     }
     try {
-      await Helper.setSpeakerphoneOn(true);
+      await Helper.setSpeakerphoneOn(state.speakerOn);
     } catch (e) {
       debugPrint('[CALL] setSpeakerphoneOn failed: $e');
     }
@@ -1856,7 +1858,7 @@ class CallController extends StateNotifier<CallUiState> {
     _pendingLocalCandidates.clear();
   }
 
-  Future<void> _configureNativeAudio() async {
+  Future<void> _configureNativeAudio({CallKind kind = CallKind.voice}) async {
     try {
       if (_isAndroid) {
         await Helper.setAndroidAudioConfiguration(
@@ -1865,7 +1867,7 @@ class CallController extends StateNotifier<CallUiState> {
       } else if (_isIOS) {
         await Helper.setAppleAudioIOMode(
           AppleAudioIOMode.localAndRemote,
-          preferSpeakerOutput: true,
+          preferSpeakerOutput: kind == CallKind.video,
         );
         await Helper.ensureAudioSession();
       }
