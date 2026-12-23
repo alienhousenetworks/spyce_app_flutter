@@ -52,12 +52,17 @@ class IncomingCallKit {
         case Event.actionCallTimeout:
         case Event.actionCallEnded:
           if (ref != null) {
-            unawaited(
-              ref.read(callControllerProvider.notifier).hangup(
-                    reason: 'rejected',
-                    silent: true,
-                  ),
-            );
+            final callState = ref.read(callControllerProvider);
+            if (callState.isLive || callState.phase == CallPhase.failed) {
+              unawaited(
+                ref.read(callControllerProvider.notifier).hangup(
+                      reason: event.event == Event.actionCallTimeout
+                          ? 'no_answer'
+                          : 'rejected',
+                      silent: true,
+                    ),
+              );
+            }
           }
           unawaited(FlutterCallkitIncoming.endAllCalls());
         case Event.actionCallIncoming:

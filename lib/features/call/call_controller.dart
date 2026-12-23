@@ -228,6 +228,7 @@ class CallController extends StateNotifier<CallUiState> {
   Timer? _ringTimer;
   Timer? _mediaWatchdog;
   Future<void>? _connectingFuture;
+  Future<void>? _teardownFuture;
   int _wsConnectGen = 0;
   String? _listeningUserId;
   DateTime? _lastWsReceivedAt;
@@ -384,6 +385,10 @@ class CallController extends StateNotifier<CallUiState> {
     String? conversationId,
   }) async {
     if (state.isLive) return;
+    final pendingTeardown = _teardownFuture;
+    if (pendingTeardown != null) {
+      await pendingTeardown;
+    }
     final ok = await _permissions(kind);
     if (!ok) {
       _showFailed(
@@ -2146,7 +2151,20 @@ class CallController extends StateNotifier<CallUiState> {
     return out;
   }
 
-  Future<void> _teardownMedia({bool keepRenderers = false}) async {
+  Future<void> _teardownMedia({bool keepRenderers = false}) {
+    final existing = _teardownFuture;
+    if (existing != null) return existing;
+    final future = _doTeardownMedia(keepRenderers: keepRenderers);
+    _teardownFuture = future;
+    future.whenComplete(() {
+      if (identical(_teardownFuture, future)) {
+        _teardownFuture = null;
+      }
+    });
+    return future;
+  }
+
+  Future<void> _doTeardownMedia({bool keepRenderers = false}) async {
     // Invalidate any in-flight _setupPeer() so it cannot attach a PC / start
     // camera+mic / timers after this teardown (e.g. hangup mid-setup).
     _setupGeneration++;
@@ -2155,35 +2173,55 @@ class CallController extends StateNotifier<CallUiState> {
     _peerReady = false;
     _offerSent = false;
     _hasInboundMedia = false;
-    try {
-      final tracks = _localStream?.getTracks() ?? [];
-      for (final t in tracks) {
-        try {
-          await t.stop();
-        } catch (_) {}
-      }
-    } catch (_) {}
-    try {
-      await _localStream?.dispose();
-    } catch (_) {}
-    try {
-      await _remoteStream?.dispose();
-    } catch (_) {}
-    try {
-      await _pc?.close();
-    } catch (_) {}
-    try {
-      await _pc?.dispose();
-    } catch (_) {}
+
+    final local = _localStream;
+    final remote = _remoteStream;
+    final pc = _pc;
     _localStream = null;
     _remoteStream = null;
     _pc = null;
+
+    if (pc != null) {
+      pc.onIceCandidate = null;
+      pc.onIceGatheringState = null;
+      pc.onIceConnectionState = null;
+      pc.onConnectionState = null;
+      pc.onTrack = null;
+    }
+
     if (_renderersReady) {
       try {
         localRenderer.srcObject = null;
       } catch (_) {}
       try {
         remoteRenderer.srcObject = null;
+      } catch (_) {}
+    }
+
+    if (local != null) {
+      try {
+        final tracks = local.getTracks();
+        for (final t in tracks) {
+          try {
+            await t.stop().timeout(const Duration(seconds: 2));
+          } catch (_) {}
+        }
+      } catch (_) {}
+      try {
+        await local.dispose().timeout(const Duration(seconds: 2));
+      } catch (_) {}
+    }
+    if (remote != null) {
+      try {
+        await remote.dispose().timeout(const Duration(seconds: 2));
+      } catch (_) {}
+    }
+    if (pc != null) {
+      try {
+        await pc.close().timeout(const Duration(seconds: 2));
+      } catch (_) {}
+      try {
+        await pc.dispose().timeout(const Duration(seconds: 2));
       } catch (_) {}
     }
     _pendingRemoteCandidates.clear();
