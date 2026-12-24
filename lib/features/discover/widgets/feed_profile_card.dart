@@ -739,25 +739,25 @@ class _GlassBox extends StatelessWidget {
       child: ClipRRect(
         borderRadius: borderRadius,
         child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+          filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
           child: Container(
             padding: padding,
             decoration: BoxDecoration(
               borderRadius: borderRadius,
-              color: const Color(0xFF0B0F17).withValues(alpha: 0.72),
               gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
                 colors: [
+                  Colors.white.withValues(alpha: 0.14),
+                  const Color(0xFF0B0F17).withValues(alpha: 0.22),
+                  const Color(0xFF0B0F17).withValues(alpha: 0.16),
                   Colors.white.withValues(alpha: 0.08),
-                  const Color(0xFF0B0F17).withValues(alpha: 0.74),
-                  const Color(0xFF0B0F17).withValues(alpha: 0.82),
                 ],
-                stops: const [0.0, 0.25, 1.0],
+                stops: const [0.0, 0.35, 0.72, 1.0],
               ),
               border: Border.all(
                 color: const Color(0xFF615A56),
-                width: 1.0,
+                width: 1.2,
               ),
             ),
             child: child,
@@ -1587,10 +1587,12 @@ class _IntentBox extends StatelessWidget {
       radius: 22,
       padding: const EdgeInsets.all(16),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.center,
+        mainAxisAlignment: MainAxisAlignment.center,
+        mainAxisSize: MainAxisSize.max,
         children: [
           Row(
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Image.asset(
                 'assets/icons/intent_icon.png',
@@ -1612,6 +1614,7 @@ class _IntentBox extends StatelessWidget {
           const SizedBox(height: 14),
           Text(
             intent,
+            textAlign: TextAlign.center,
             style: GoogleFonts.dmSans(
               fontSize: 15,
               fontWeight: FontWeight.w700,
