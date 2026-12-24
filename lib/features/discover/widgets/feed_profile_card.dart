@@ -1592,21 +1592,11 @@ class _IntentBox extends StatelessWidget {
         children: [
           Row(
             children: [
-              Container(
+              Image.asset(
+                'assets/icons/intent_icon.png',
                 width: 24,
                 height: 24,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: SpyceColors.feedFlame.withValues(alpha: 0.25),
-                  border: Border.all(
-                    color: SpyceColors.feedFlameSoft.withValues(alpha: 0.7),
-                  ),
-                ),
-                child: const Icon(
-                  Icons.favorite_rounded,
-                  size: 13,
-                  color: SpyceColors.feedFlameSoft,
-                ),
+                fit: BoxFit.contain,
               ),
               const SizedBox(width: 8),
               Text(
