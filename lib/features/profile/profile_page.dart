@@ -4,6 +4,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:geolocator/geolocator.dart';
@@ -2526,7 +2527,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                           field: 'bio',
                           initial: p?.bio,
                           maxLines: 4,
-                          maxLength: 300,
+                          maxLength: 200,
                         ),
                       ),
                       _EditTile(
@@ -3011,6 +3012,10 @@ class _EditTextDialogState extends State<_EditTextDialog> {
                       controller: _titleController,
                       maxLines: 1,
                       maxLength: BioTitle.maxChars,
+                      maxLengthEnforcement: MaxLengthEnforcement.enforced,
+                      inputFormatters: [
+                        LengthLimitingTextInputFormatter(BioTitle.maxChars),
+                      ],
                       onChanged: (_) => setState(() {}),
                       style: GoogleFonts.gamjaFlower(
                         color: Colors.white,
@@ -3041,6 +3046,11 @@ class _EditTextDialogState extends State<_EditTextDialog> {
                       controller: _controller,
                       maxLines: widget.maxLines,
                       maxLength: widget.maxLength,
+                      maxLengthEnforcement: MaxLengthEnforcement.enforced,
+                      inputFormatters: [
+                        if (widget.maxLength != null)
+                          LengthLimitingTextInputFormatter(widget.maxLength!),
+                      ],
                       autofocus: true,
                       onChanged: (_) => setState(() {}),
                       style: GoogleFonts.gamjaFlower(
@@ -3078,7 +3088,7 @@ class _EditTextDialogState extends State<_EditTextDialog> {
                         ),
                         const Spacer(),
                         Text(
-                          '$bioLength / ${widget.maxLength ?? 300}',
+                          '$bioLength / ${widget.maxLength ?? 200}',
                           style: GoogleFonts.dmSans(
                             color: bioLength >= 20
                                 ? Colors.white60

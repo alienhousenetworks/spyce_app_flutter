@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../../core/theme/onboarding_theme.dart';
@@ -85,6 +86,10 @@ class BioPhotoStep extends StatelessWidget {
                 controller: bioTitleCtrl,
                 maxLines: 1,
                 maxLength: BioTitle.maxChars,
+                maxLengthEnforcement: MaxLengthEnforcement.enforced,
+                inputFormatters: [
+                  LengthLimitingTextInputFormatter(BioTitle.maxChars),
+                ],
                 onChanged: (_) => onBioChanged(),
                 style: GoogleFonts.gamjaFlower(
                   color: Colors.white,
@@ -115,6 +120,8 @@ class BioPhotoStep extends StatelessWidget {
                 controller: bioCtrl,
                 maxLines: 5,
                 maxLength: 200,
+                maxLengthEnforcement: MaxLengthEnforcement.enforced,
+                inputFormatters: [LengthLimitingTextInputFormatter(200)],
                 onChanged: (_) => onBioChanged(),
                 style: GoogleFonts.gamjaFlower(
                   color: Colors.white,
