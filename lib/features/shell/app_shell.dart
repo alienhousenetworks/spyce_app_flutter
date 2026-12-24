@@ -15,6 +15,7 @@ import '../../core/presence/presence_service.dart';
 import '../../core/theme/spyce_colors.dart';
 import '../call/call_controller.dart';
 import '../chat/chat_page.dart';
+import '../profile/widgets/profile_requirements_dialog.dart';
 
 /// Bottom nav: Discover · Confessions · Chat · Profile
 class AppShell extends ConsumerStatefulWidget {
@@ -53,6 +54,8 @@ class _AppShellState extends ConsumerState<AppShell>
           .ensureOnFirstOpen();
       if (!locOk && mounted) {
         _showLocationBlockingDialog();
+      } else if (mounted) {
+        await showMissingProfileFieldsDialogIfNeeded(context, ref);
       }
     });
   }
