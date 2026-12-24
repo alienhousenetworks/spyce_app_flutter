@@ -129,9 +129,20 @@ class TurnOnStickerCard extends StatelessWidget {
 
     Widget artwork;
     if (localSvg != null) {
-      artwork = SvgPicture.asset(
-        localSvg,
-        fit: BoxFit.contain,
+      artwork = Center(
+        child: SizedBox.expand(
+          child: FittedBox(
+            fit: BoxFit.contain,
+            child: SizedBox(
+              width: 112,
+              height: 112,
+              child: SvgPicture.asset(
+                localSvg,
+                fit: BoxFit.contain,
+              ),
+            ),
+          ),
+        ),
       );
     } else if (resolved != null && resolved.isNotEmpty) {
       artwork = CachedNetworkImage(
@@ -184,10 +195,10 @@ class TurnOnStickerCard extends StatelessWidget {
             Positioned.fill(
               child: Padding(
                 padding: EdgeInsets.fromLTRB(
-                  compact ? 10 : 14,
-                  compact ? 10 : 14,
-                  compact ? 10 : 14,
-                  compact ? 32 : 38,
+                  compact ? 6 : 8,
+                  compact ? 6 : 8,
+                  compact ? 6 : 8,
+                  compact ? 34 : 42,
                 ),
                 child: artwork,
               ),
@@ -266,16 +277,16 @@ class _FallbackIcon extends StatelessWidget {
 
     return Center(
       child: Container(
-        width: 58,
-        height: 58,
+        width: 82,
+        height: 82,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
           color: badgeBg,
-          border: Border.all(color: borderColor, width: 1.2),
+          border: Border.all(color: borderColor, width: 1.4),
         ),
         child: Icon(
           _iconFor(name),
-          size: 28,
+          size: 40,
           color: iconColor,
         ),
       ),

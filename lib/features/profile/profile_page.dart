@@ -617,7 +617,9 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                     if (field == 'turn_ons') ...[
                       const SizedBox(height: 4),
                       Text(
-                        'Pick as many as you like · stickers from catalog',
+                        'Pick your vibe — as many as you like, every category ✨',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: Colors.white.withValues(alpha: 0.5),
                           fontSize: 12,
