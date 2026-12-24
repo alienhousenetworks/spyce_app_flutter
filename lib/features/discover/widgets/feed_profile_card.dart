@@ -107,49 +107,49 @@ class _FeedProfileCardState extends ConsumerState<FeedProfileCard> {
               const Positioned.fill(
                 child: RepaintBoundary(child: FeedVignette(height: 130)),
               ),
-              Column(
-                children: [
-                  Expanded(
-                    child: PageView.builder(
-                      controller: _pageCtrl,
-                      physics: const DiscoveryPageScrollPhysics(
-                        stiffness: 360,
-                        dampingRatio: 1,
-                      ),
-                      dragStartBehavior: DragStartBehavior.down,
-                      itemCount: pages.length,
-                      onPageChanged: (i) => setState(() => _page = i),
-                      itemBuilder: (context, index) {
-                        return RepaintBoundary(
-                          child: switch (pages[index]) {
-                            _FeedPage.hero => _HeroPage(
-                              profile: p,
-                              liked: widget.liked,
-                              messaged: widget.messaged,
-                              showLikeButton: widget.showLikeButton,
-                              onLike: widget.onLike,
-                              onMessage: widget.onMessage,
-                              viewerUsername: viewerUsername,
-                            ),
-                            _FeedPage.photos => _PhotosPage(
-                              images: p.galleryImages,
-                              selected: _photoIdx,
-                              onSelect: (i) => setState(() => _photoIdx = i),
-                              username: viewerUsername,
-                              intent: p.intent,
-                            ),
-                            _FeedPage.details => _DetailsPage(profile: p),
-                            _FeedPage.turnOns => _TurnOnsPage(profile: p),
-                          },
-                        );
+              Positioned.fill(
+                child: PageView.builder(
+                  controller: _pageCtrl,
+                  physics: const DiscoveryPageScrollPhysics(
+                    stiffness: 360,
+                    dampingRatio: 1,
+                  ),
+                  dragStartBehavior: DragStartBehavior.down,
+                  itemCount: pages.length,
+                  onPageChanged: (i) => setState(() => _page = i),
+                  itemBuilder: (context, index) {
+                    return RepaintBoundary(
+                      child: switch (pages[index]) {
+                        _FeedPage.hero => _HeroPage(
+                          profile: p,
+                          liked: widget.liked,
+                          messaged: widget.messaged,
+                          showLikeButton: widget.showLikeButton,
+                          onLike: widget.onLike,
+                          onMessage: widget.onMessage,
+                          viewerUsername: viewerUsername,
+                        ),
+                        _FeedPage.photos => _PhotosPage(
+                          images: p.galleryImages,
+                          selected: _photoIdx,
+                          onSelect: (i) => setState(() => _photoIdx = i),
+                          username: viewerUsername,
+                          intent: p.intent,
+                        ),
+                        _FeedPage.details => _DetailsPage(profile: p),
+                        _FeedPage.turnOns => _TurnOnsPage(profile: p),
                       },
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 14, top: 4),
-                    child: _PageDots(count: pages.length, index: _page),
-                  ),
-                ],
+                    );
+                  },
+                ),
+              ),
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 14,
+                child: IgnorePointer(
+                  child: _PageDots(count: pages.length, index: _page),
+                ),
               ),
             ],
           ),
@@ -644,7 +644,7 @@ class _HeroPageState extends State<_HeroPage> {
           Positioned(
             left: 20,
             right: 20,
-            bottom: 10,
+            bottom: 26,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -1245,7 +1245,7 @@ class _DetailsPage extends StatelessWidget {
     final hotTakes = p.hotTakes.take(3).toList();
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 28, 20, 16),
+      padding: const EdgeInsets.fromLTRB(20, 28, 20, 44),
       children: [
         // Top row: Gender (pronouns) + Sexuality
         _GenderOrientationBox(
@@ -1467,7 +1467,7 @@ class _TurnOnsPage extends StatelessWidget {
         : p.turnOns.map((n) => TurnOnItem(id: n, name: n)).toList();
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 28, 20, 16),
+      padding: const EdgeInsets.fromLTRB(20, 28, 20, 44),
       children: [
         _WhiteBox(
           radius: 28,
