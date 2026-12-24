@@ -530,7 +530,7 @@ class _HeroPageState extends State<_HeroPage> {
                                 child: const Padding(
                                   padding: EdgeInsets.all(6),
                                   child: Icon(
-                                    Icons.keyboard_arrow_down_rounded,
+                                    Icons.keyboard_arrow_up_rounded,
                                     color: SpyceColors.white,
                                     size: 34,
                                   ),
@@ -603,7 +603,7 @@ class _HeroPageState extends State<_HeroPage> {
                                       child: const Padding(
                                         padding: EdgeInsets.all(6),
                                         child: Icon(
-                                          Icons.keyboard_arrow_up_rounded,
+                                          Icons.keyboard_arrow_down_rounded,
                                           color: SpyceColors.white,
                                           size: 36,
                                         ),
