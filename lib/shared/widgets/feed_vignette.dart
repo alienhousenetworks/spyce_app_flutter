@@ -29,6 +29,21 @@ class FeedVignette extends StatelessWidget {
               ),
             ),
           ),
+          Positioned(
+            bottom: 0,
+            left: 0,
+            right: 0,
+            height: height,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.bottomCenter,
+                  end: Alignment.topCenter,
+                  colors: [solid, clear],
+                ),
+              ),
+            ),
+          ),
         ],
       ),
     );
