@@ -71,6 +71,7 @@ flutter:
     - assets/animations/flame/
     - assets/animations/match/
     - assets/icons/
+    - assets/icons/turn_ons/
 
 # App icon + adaptive icons from neon Spyce wordmark (square master)
 flutter_launcher_icons:

@@ -1,12 +1,107 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../core/theme/spyce_colors.dart';
 import '../../core/utils/media_url.dart';
 import '../../data/models/user_models.dart';
 
-/// Cream sticker tile: R2 illustration + black name pill (feed / profile style).
+/// Category definition for grouping turn-ons in onboarding and profile edit.
+class _TurnOnCategory {
+  const _TurnOnCategory({
+    required this.name,
+    required this.icon,
+    required this.accent,
+    required this.members,
+  });
+
+  final String name;
+  final IconData icon;
+  final Color accent;
+  final List<String> members;
+}
+
+const _turnOnCategories = <_TurnOnCategory>[
+  _TurnOnCategory(
+    name: 'Intimate',
+    icon: Icons.whatshot_rounded,
+    accent: Color(0xFFFF5A36),
+    members: [
+      'Boss Energy',
+      'Mystery Mode',
+      'Teasing',
+      'Whispering',
+      'Chemistry First',
+    ],
+  ),
+  _TurnOnCategory(
+    name: 'Romantic',
+    icon: Icons.favorite_rounded,
+    accent: Color(0xFFFF6B9D),
+    members: [
+      'Eye contact',
+      'Kissing',
+      'Cuddles',
+      'Love notes',
+      'Date night',
+    ],
+  ),
+  _TurnOnCategory(
+    name: 'Lifestyle',
+    icon: Icons.explore_rounded,
+    accent: Color(0xFF4ECDC4),
+    members: [
+      'Confidence',
+      'Intelligence',
+      'Adventure Buddy',
+      'Foodie',
+      'Sense of Humor',
+      'Animal Lover',
+      'Coffee',
+    ],
+  ),
+  _TurnOnCategory(
+    name: 'Aesthetic',
+    icon: Icons.camera_alt_rounded,
+    accent: Color(0xFFB388FF),
+    members: [
+      'Film Camera Energy',
+      'Vintage Soul',
+      'Artistic Mind',
+    ],
+  ),
+];
+
+String _norm(String label) => label
+    .trim()
+    .toLowerCase()
+    .replaceAll(RegExp(r'[_-]+'), ' ')
+    .replaceAll(RegExp(r'\s+'), ' ');
+
+/// Local bundled SVG assets for turn-ons designed so far.
+String? _localSvgForTurnOn(String name) {
+  final n = _norm(name);
+  if (n.contains('eye contact')) return 'assets/icons/turn_ons/eye_contact.svg';
+  if (n.contains('cuddle')) return 'assets/icons/turn_ons/cuddles.svg';
+  if (n.contains('kiss')) return 'assets/icons/turn_ons/kissing.svg';
+  if (n.contains('love note')) return 'assets/icons/turn_ons/love_notes.svg';
+  return null;
+}
+
+bool _matchesMember(String optionName, String memberName) {
+  final a = _norm(optionName);
+  final b = _norm(memberName);
+  if (a == b) return true;
+  if (b == 'cuddles' && a.contains('cuddle')) return true;
+  if (b == 'kissing' && a.contains('kiss')) return true;
+  if (b == 'artistic mind' && (a == 'artistic min' || a.contains('artistic'))) {
+    return true;
+  }
+  return false;
+}
+
+/// Sticker tile: bundled SVG (when available) → R2 illustration → rough icon badge.
 class TurnOnStickerCard extends StatelessWidget {
   const TurnOnStickerCard({
     super.key,
@@ -15,6 +110,7 @@ class TurnOnStickerCard extends StatelessWidget {
     this.onTap,
     this.compact = false,
     this.cardColor,
+    this.unavailable = false,
   });
 
   final TurnOnItem item;
@@ -22,105 +118,147 @@ class TurnOnStickerCard extends StatelessWidget {
   final VoidCallback? onTap;
   final bool compact;
   final Color? cardColor;
+  final bool unavailable;
 
   @override
   Widget build(BuildContext context) {
+    final localSvg = _localSvgForTurnOn(item.name);
     final resolved = resolveMediaUrl(item.imageUrl);
     final radius = compact ? 14.0 : 18.0;
+    final darkCard = cardColor != null && cardColor!.computeLuminance() < 0.35;
 
-    final card = AnimatedContainer(
-      duration: const Duration(milliseconds: 160),
-      decoration: BoxDecoration(
-        color: cardColor ?? SpyceColors.paper,
-        borderRadius: BorderRadius.circular(radius),
-        border: Border.all(
-          color: selected
-              ? SpyceColors.feedFlame
-              : Colors.black.withValues(alpha: 0.06),
-          width: selected ? 2.5 : 1,
+    Widget artwork;
+    if (localSvg != null) {
+      artwork = SvgPicture.asset(
+        localSvg,
+        fit: BoxFit.contain,
+      );
+    } else if (resolved != null && resolved.isNotEmpty) {
+      artwork = CachedNetworkImage(
+        imageUrl: resolved,
+        fit: BoxFit.contain,
+        fadeInDuration: const Duration(milliseconds: 180),
+        placeholder: (_, _) => const Center(
+          child: SizedBox(
+            width: 22,
+            height: 22,
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              color: SpyceColors.dark500,
+            ),
+          ),
         ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: selected ? 0.28 : 0.18),
-            blurRadius: selected ? 14 : 10,
-            offset: const Offset(0, 4),
+        errorWidget: (_, _, _) => _FallbackIcon(
+          name: item.name,
+          onDark: darkCard,
+        ),
+      );
+    } else {
+      artwork = _FallbackIcon(name: item.name, onDark: darkCard);
+    }
+
+    final card = Opacity(
+      opacity: unavailable ? 0.55 : 1.0,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        decoration: BoxDecoration(
+          color: cardColor ?? SpyceColors.paper,
+          borderRadius: BorderRadius.circular(radius),
+          border: Border.all(
+            color: selected
+                ? SpyceColors.feedFlame
+                : (darkCard
+                    ? const Color(0xFF615A56)
+                    : Colors.black.withValues(alpha: 0.08)),
+            width: selected ? 2.5 : 1,
           ),
-        ],
-      ),
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          // Illustration
-          Positioned.fill(
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(
-                compact ? 10 : 14,
-                compact ? 10 : 14,
-                compact ? 10 : 14,
-                compact ? 28 : 36,
-              ),
-              child: resolved != null && resolved.isNotEmpty
-                  ? CachedNetworkImage(
-                      imageUrl: resolved,
-                      fit: BoxFit.contain,
-                      fadeInDuration: const Duration(milliseconds: 180),
-                      placeholder: (_, _) => const Center(
-                        child: SizedBox(
-                          width: 22,
-                          height: 22,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: SpyceColors.dark500,
-                          ),
-                        ),
-                      ),
-                      errorWidget: (_, _, _) => _FallbackIcon(name: item.name),
-                    )
-                  : _FallbackIcon(name: item.name),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: selected ? 0.28 : 0.18),
+              blurRadius: selected ? 14 : 10,
+              offset: const Offset(0, 4),
             ),
-          ),
-          // Name pill (bottom, overlapping)
-          Positioned(
-            left: compact ? 8 : 12,
-            right: compact ? 8 : 12,
-            bottom: compact ? 8 : 10,
-            child: Container(
-              padding: EdgeInsets.symmetric(
-                horizontal: compact ? 8 : 12,
-                vertical: compact ? 5 : 7,
-              ),
-              decoration: BoxDecoration(
-                color: selected ? SpyceColors.feedFlame : Colors.black87,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Text(
-                item.name,
-                textAlign: TextAlign.center,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: GoogleFonts.dmSans(
-                  color: Colors.white,
-                  fontSize: compact ? 11 : 13,
-                  fontWeight: FontWeight.w700,
+          ],
+        ),
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Positioned.fill(
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  compact ? 10 : 14,
+                  compact ? 10 : 14,
+                  compact ? 10 : 14,
+                  compact ? 32 : 38,
                 ),
+                child: artwork,
               ),
             ),
-          ),
-          if (selected)
             Positioned(
-              top: 8,
-              right: 8,
+              left: compact ? 8 : 12,
+              right: compact ? 8 : 12,
+              bottom: compact ? 8 : 10,
               child: Container(
-                width: 22,
-                height: 22,
-                decoration: const BoxDecoration(
-                  color: SpyceColors.feedFlame,
-                  shape: BoxShape.circle,
+                padding: EdgeInsets.symmetric(
+                  horizontal: compact ? 8 : 12,
+                  vertical: compact ? 5 : 7,
                 ),
-                child: const Icon(Icons.check, size: 14, color: Colors.white),
+                decoration: BoxDecoration(
+                  color: selected ? SpyceColors.feedFlame : Colors.black87,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  item.name,
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.dmSans(
+                    color: Colors.white,
+                    fontSize: compact ? 11 : 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
               ),
             ),
-        ],
+            if (selected)
+              Positioned(
+                top: 8,
+                right: 8,
+                child: Container(
+                  width: 22,
+                  height: 22,
+                  decoration: const BoxDecoration(
+                    color: SpyceColors.feedFlame,
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(Icons.check, size: 14, color: Colors.white),
+                ),
+              )
+            else if (unavailable)
+              Positioned(
+                top: 6,
+                right: 6,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.black54,
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    'Soon',
+                    style: GoogleFonts.dmSans(
+                      color: Colors.white70,
+                      fontSize: 9,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     );
 
@@ -136,40 +274,78 @@ class TurnOnStickerCard extends StatelessWidget {
   }
 }
 
+/// Rough placeholder badge for turn-ons that don't have a custom SVG yet.
 class _FallbackIcon extends StatelessWidget {
-  const _FallbackIcon({required this.name});
+  const _FallbackIcon({required this.name, this.onDark = false});
   final String name;
+  final bool onDark;
 
   @override
   Widget build(BuildContext context) {
+    final badgeBg = onDark
+        ? SpyceColors.feedFlame.withValues(alpha: 0.18)
+        : SpyceColors.feedFlame.withValues(alpha: 0.12);
+    final iconColor = onDark ? Colors.white : SpyceColors.feedFlame;
+    final borderColor = onDark
+        ? const Color(0xFF615A56)
+        : SpyceColors.feedFlame.withValues(alpha: 0.28);
+
     return Center(
-      child: Icon(
-        _iconFor(name),
-        size: 48,
-        color: SpyceColors.dark700.withValues(alpha: 0.75),
+      child: Container(
+        width: 58,
+        height: 58,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: badgeBg,
+          border: Border.all(color: borderColor, width: 1.2),
+        ),
+        child: Icon(
+          _iconFor(name),
+          size: 28,
+          color: iconColor,
+        ),
       ),
     );
   }
 
   static IconData _iconFor(String label) {
-    final l = label.toLowerCase();
-    if (l.contains('kiss')) return Icons.favorite;
-    if (l.contains('cuddle')) return Icons.hotel;
-    if (l.contains('cosplay') || l.contains('costume'))
-      return Icons.theater_comedy;
-    if (l.contains('spank')) return Icons.back_hand_outlined;
-    if (l.contains('music')) return Icons.music_note;
-    if (l.contains('food') || l.contains('cook')) return Icons.restaurant;
-    if (l.contains('travel')) return Icons.flight;
-    if (l.contains('read') || l.contains('book') || l.contains('talk')) {
-      return Icons.menu_book;
+    final l = _norm(label);
+    if (l.contains('boss')) return Icons.workspace_premium_rounded;
+    if (l.contains('mystery')) return Icons.visibility_off_rounded;
+    if (l.contains('teas')) return Icons.mood_rounded;
+    if (l.contains('whisper')) return Icons.hearing_rounded;
+    if (l.contains('chemistry')) return Icons.bolt_rounded;
+    if (l.contains('eye contact')) return Icons.remove_red_eye_rounded;
+    if (l.contains('kiss')) return Icons.favorite_rounded;
+    if (l.contains('cuddle')) return Icons.nightlight_round;
+    if (l.contains('love note')) return Icons.mark_email_read_rounded;
+    if (l.contains('date night')) return Icons.wine_bar_rounded;
+    if (l.contains('confiden')) return Icons.auto_awesome_rounded;
+    if (l.contains('intel')) return Icons.psychology_rounded;
+    if (l.contains('adventure')) return Icons.terrain_rounded;
+    if (l.contains('food') || l.contains('cook')) return Icons.restaurant_rounded;
+    if (l.contains('humor') || l.contains('wit')) {
+      return Icons.sentiment_very_satisfied_rounded;
     }
-    if (l.contains('gym') || l.contains('fit')) return Icons.fitness_center;
-    if (l.contains('humor') || l.contains('wit')) return Icons.emoji_emotions;
-    if (l.contains('night')) return Icons.nights_stay;
-    if (l.contains('confiden')) return Icons.auto_awesome;
-    if (l.contains('empath')) return Icons.volunteer_activism;
-    if (l.contains('intel')) return Icons.psychology;
+    if (l.contains('animal') || l.contains('pet')) return Icons.pets_rounded;
+    if (l.contains('coffee')) return Icons.coffee_rounded;
+    if (l.contains('film') || l.contains('camera')) {
+      return Icons.photo_camera_rounded;
+    }
+    if (l.contains('vintage')) return Icons.album_rounded;
+    if (l.contains('artistic')) return Icons.palette_rounded;
+    if (l.contains('music')) return Icons.music_note_rounded;
+    if (l.contains('travel')) return Icons.flight_rounded;
+    if (l.contains('read') || l.contains('book') || l.contains('talk')) {
+      return Icons.menu_book_rounded;
+    }
+    if (l.contains('gym') || l.contains('fit')) return Icons.fitness_center_rounded;
+    if (l.contains('empath')) return Icons.volunteer_activism_rounded;
+    if (l.contains('cosplay') || l.contains('costume')) {
+      return Icons.theater_comedy_rounded;
+    }
+    if (l.contains('spank')) return Icons.back_hand_outlined;
+    if (l.contains('night')) return Icons.nights_stay_rounded;
     return Icons.local_fire_department_outlined;
   }
 }
@@ -213,7 +389,7 @@ class TurnOnStickerGrid extends StatelessWidget {
   }
 }
 
-/// Multi-select sticker picker (profile edit).
+/// Categorized multi-select sticker picker used in BOTH onboarding and profile edit.
 class TurnOnStickerPicker extends StatelessWidget {
   const TurnOnStickerPicker({
     super.key,
@@ -228,34 +404,149 @@ class TurnOnStickerPicker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GridView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      itemCount: options.length,
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
-        mainAxisSpacing: 12,
-        crossAxisSpacing: 12,
-        childAspectRatio: 1.0,
-      ),
-      itemBuilder: (context, i) {
-        final o = options[i];
-        final on = selectedIds.contains(o.id);
-        return TurnOnStickerCard(
-          item: o.toTurnOnItem(),
-          selected: on,
-          compact: true,
-          onTap: () {
-            final next = {...selectedIds};
-            if (on) {
-              next.remove(o.id);
-            } else {
-              next.add(o.id);
-            }
-            onChanged(next);
-          },
+    final usedOptionIds = <String>{};
+    final sections = <Widget>[];
+
+    for (final cat in _turnOnCategories) {
+      final entries = <({TurnOnItem item, String? optionId})>[];
+      for (final member in cat.members) {
+        final match = options.where(
+          (o) => !usedOptionIds.contains(o.id) && _matchesMember(o.name, member),
         );
-      },
+        if (match.isNotEmpty) {
+          final opt = match.first;
+          usedOptionIds.add(opt.id);
+          entries.add((item: opt.toTurnOnItem(), optionId: opt.id));
+        } else {
+          entries.add((
+            item: TurnOnItem(id: 'preview_$member', name: member),
+            optionId: null,
+          ));
+        }
+      }
+      sections.add(_buildCategorySection(cat.name, cat.icon, cat.accent, entries));
+    }
+
+    // Any remaining backend options go into the "Other" category.
+    final otherEntries = options
+        .where((o) => !usedOptionIds.contains(o.id))
+        .map((o) => (item: o.toTurnOnItem(), optionId: o.id as String?))
+        .toList();
+    if (otherEntries.isNotEmpty) {
+      sections.add(
+        _buildCategorySection(
+          'Other',
+          Icons.auto_awesome_rounded,
+          SpyceColors.feedFlameSoft,
+          otherEntries,
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (var i = 0; i < sections.length; i++) ...[
+          if (i > 0) const SizedBox(height: 22),
+          sections[i],
+        ],
+      ],
+    );
+  }
+
+  Widget _buildCategorySection(
+    String title,
+    IconData icon,
+    Color accent,
+    List<({TurnOnItem item, String? optionId})> entries,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Premium category header badge
+        Container(
+          margin: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          decoration: BoxDecoration(
+            color: const Color(0xFF0B0F17),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: accent.withValues(alpha: 0.45),
+              width: 1.0,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: accent.withValues(alpha: 0.18),
+                blurRadius: 10,
+                spreadRadius: 0.5,
+              ),
+            ],
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 24,
+                height: 24,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      accent.withValues(alpha: 0.9),
+                      accent.withValues(alpha: 0.45),
+                    ],
+                  ),
+                ),
+                child: Icon(icon, size: 14, color: Colors.white),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                title,
+                style: GoogleFonts.grandstander(
+                  color: Colors.white,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+        ),
+        GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          itemCount: entries.length,
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 2,
+            mainAxisSpacing: 12,
+            crossAxisSpacing: 12,
+            childAspectRatio: 1.0,
+          ),
+          itemBuilder: (context, i) {
+            final e = entries[i];
+            final optId = e.optionId;
+            final on = optId != null && selectedIds.contains(optId);
+            return TurnOnStickerCard(
+              item: e.item,
+              selected: on,
+              compact: true,
+              unavailable: optId == null,
+              onTap: optId == null
+                  ? null
+                  : () {
+                      final next = {...selectedIds};
+                      if (on) {
+                        next.remove(optId);
+                      } else {
+                        next.add(optId);
+                      }
+                      onChanged(next);
+                    },
+            );
+          },
+        ),
+      ],
     );
   }
 }
