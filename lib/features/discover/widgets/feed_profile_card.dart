@@ -503,8 +503,8 @@ class _HeroPageState extends State<_HeroPage> {
                                 child: _GlassBox(
                                   radius: 26,
                                   padding: const EdgeInsets.symmetric(
-                                    horizontal: 24,
-                                    vertical: 11,
+                                    horizontal: 20,
+                                    vertical: 9,
                                   ),
                                   child: Text(
                                     bioTitleText,
@@ -513,7 +513,7 @@ class _HeroPageState extends State<_HeroPage> {
                                     overflow: TextOverflow.ellipsis,
                                     style: GoogleFonts.gamjaFlower(
                                       color: SpyceColors.white,
-                                      fontSize: 24,
+                                      fontSize: 18,
                                       fontWeight: FontWeight.w700,
                                       letterSpacing: 0.2,
                                     ),
