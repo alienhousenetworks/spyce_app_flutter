@@ -157,9 +157,7 @@ class TurnOnStickerCard extends StatelessWidget {
       artwork = _FallbackIcon(name: item.name, onDark: darkCard);
     }
 
-    final card = Opacity(
-      opacity: unavailable ? 0.55 : 1.0,
-      child: AnimatedContainer(
+    final card = AnimatedContainer(
         duration: const Duration(milliseconds: 160),
         decoration: BoxDecoration(
           color: cardColor ?? SpyceColors.paper,
@@ -233,34 +231,10 @@ class TurnOnStickerCard extends StatelessWidget {
                   ),
                   child: const Icon(Icons.check, size: 14, color: Colors.white),
                 ),
-              )
-            else if (unavailable)
-              Positioned(
-                top: 6,
-                right: 6,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.black54,
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text(
-                    'Soon',
-                    style: GoogleFonts.dmSans(
-                      color: Colors.white70,
-                      fontSize: 9,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
               ),
           ],
         ),
-      ),
-    );
+      );
 
     if (onTap == null) return card;
     return Material(
@@ -531,18 +505,28 @@ class TurnOnStickerPicker extends StatelessWidget {
               item: e.item,
               selected: on,
               compact: true,
-              unavailable: optId == null,
-              onTap: optId == null
-                  ? null
-                  : () {
-                      final next = {...selectedIds};
-                      if (on) {
-                        next.remove(optId);
-                      } else {
-                        next.add(optId);
-                      }
-                      onChanged(next);
-                    },
+              unavailable: false,
+              onTap: () {
+                if (optId == null) {
+                  ScaffoldMessenger.of(context)
+                    ..hideCurrentSnackBar()
+                    ..showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          '"${e.item.name}" is waiting to be added to the backend catalog so it can save.',
+                        ),
+                      ),
+                    );
+                  return;
+                }
+                final next = {...selectedIds};
+                if (on) {
+                  next.remove(optId);
+                } else {
+                  next.add(optId);
+                }
+                onChanged(next);
+              },
             );
           },
         ),

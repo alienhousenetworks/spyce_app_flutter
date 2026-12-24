@@ -282,11 +282,32 @@ class _HeroPage extends StatefulWidget {
   State<_HeroPage> createState() => _HeroPageState();
 }
 
-class _HeroPageState extends State<_HeroPage> {
+class _HeroPageState extends State<_HeroPage>
+    with SingleTickerProviderStateMixin {
   final ScrollController _scrollCtrl = ScrollController();
+  late final AnimationController _bioCtrl = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 460),
+    reverseDuration: const Duration(milliseconds: 420),
+  );
+  late final Animation<double> _bioAnim = CurvedAnimation(
+    parent: _bioCtrl,
+    curve: Curves.easeOutCubic,
+    reverseCurve: Curves.easeInOutCubic,
+  );
   bool _bioExpanded = false;
   bool _showAlreadyLiked = false;
   Timer? _alreadyLikedTimer;
+
+  void _setBioExpanded(bool expanded) {
+    if (_bioExpanded == expanded) return;
+    setState(() => _bioExpanded = expanded);
+    if (expanded) {
+      _bioCtrl.forward();
+    } else {
+      _bioCtrl.reverse();
+    }
+  }
 
   @override
   void didUpdateWidget(covariant _HeroPage oldWidget) {
@@ -295,6 +316,7 @@ class _HeroPageState extends State<_HeroPage> {
       _alreadyLikedTimer?.cancel();
       _showAlreadyLiked = false;
       _bioExpanded = false;
+      _bioCtrl.value = 0;
       if (_scrollCtrl.hasClients) _scrollCtrl.jumpTo(0);
     } else if (!oldWidget.liked && widget.liked) {
       _flashAlreadyLiked();
@@ -313,6 +335,7 @@ class _HeroPageState extends State<_HeroPage> {
   @override
   void dispose() {
     _alreadyLikedTimer?.cancel();
+    _bioCtrl.dispose();
     _scrollCtrl.dispose();
     super.dispose();
   }
@@ -337,6 +360,220 @@ class _HeroPageState extends State<_HeroPage> {
       target,
       duration: const Duration(milliseconds: 260),
       curve: Curves.decelerate,
+    );
+  }
+
+  Widget _buildUpperDetails({
+    required BuildContext context,
+    required FeedProfile p,
+    required String? hero,
+    required bool hasBio,
+    required String? bioTitleText,
+    required String? genderLabel,
+    required String? distanceLabel,
+    required String? sexualityLabel,
+    required double photoW,
+    required double h,
+  }) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SizedBox(height: hasBio ? 16 : 28),
+        Container(
+          width: photoW,
+          height: h,
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Stack(
+            fit: StackFit.expand,
+            alignment: Alignment.center,
+            children: [
+              if (hero != null && hero.isNotEmpty)
+                MediaUserIdWatermark(
+                  username: widget.viewerUsername,
+                  child: CachedNetworkImage(
+                    imageUrl: hero,
+                    fit: BoxFit.cover,
+                    alignment: Alignment.topCenter,
+                    width: photoW,
+                    height: h,
+                    memCacheWidth:
+                        (photoW * MediaQuery.devicePixelRatioOf(context))
+                            .round()
+                            .clamp(200, 1600),
+                    fadeInDuration: const Duration(milliseconds: 150),
+                    placeholder: (_, _) => const Center(
+                      child: SizedBox(
+                        width: 28,
+                        height: 28,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: SpyceColors.feedFlameSoft,
+                        ),
+                      ),
+                    ),
+                    errorWidget: (_, _, _) =>
+                        _AvatarPlaceholder(name: p.shortName),
+                  ),
+                )
+              else
+                _AvatarPlaceholder(name: p.shortName),
+            ],
+          ),
+        ),
+        SizedBox(height: hasBio ? 12 : 16),
+        Text(
+          joinVisibleProfileParts([
+            p.displayName,
+            formatAge(p.age, hideAge: p.hideAge),
+          ], separator: ' , '),
+          textAlign: TextAlign.center,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: GoogleFonts.grandstander(
+            fontSize: hasBio ? 28 : 32,
+            fontWeight: FontWeight.w700,
+            color: SpyceColors.white,
+            height: 1.1,
+          ),
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            if (genderLabel != null && genderLabel.isNotEmpty)
+              _HeroMetaPill(text: genderLabel),
+            if (distanceLabel != null && distanceLabel.isNotEmpty)
+              _HeroMetaPill(text: distanceLabel.replaceFirst('~', '').trim()),
+            if (sexualityLabel != null && sexualityLabel.isNotEmpty)
+              _HeroMetaPill(text: sexualityLabel),
+          ],
+        ),
+        const SizedBox(height: 8),
+        _PresenceStatusChip(
+          isOnline: p.isOnline,
+          lastSeen: p.lastSeen,
+          lastActiveAt: p.lastActiveAt,
+        ),
+        if (bioTitleText != null) ...[
+          const SizedBox(height: 12),
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: hasBio ? () => _setBioExpanded(true) : null,
+            child: _GlassBox(
+              radius: 26,
+              padding: const EdgeInsets.symmetric(
+                horizontal: 20,
+                vertical: 9,
+              ),
+              child: Text(
+                bioTitleText,
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.gamjaFlower(
+                  color: SpyceColors.white,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.2,
+                ),
+              ),
+            ),
+          ),
+        ],
+        if (hasBio) ...[
+          const SizedBox(height: 4),
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => _setBioExpanded(true),
+            child: const Padding(
+              padding: EdgeInsets.all(6),
+              child: Icon(
+                Icons.keyboard_arrow_up_rounded,
+                color: SpyceColors.white,
+                size: 34,
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildExpandedBio({
+    required FeedProfile p,
+    required String? bioTitleText,
+    required String bioBody,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 52),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => _setBioExpanded(false),
+            child: _GlassBox(
+              radius: 26,
+              padding: const EdgeInsets.fromLTRB(22, 22, 22, 24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (bioTitleText != null) ...[
+                    Text(
+                      bioTitleText,
+                      textAlign: TextAlign.center,
+                      style: GoogleFonts.gamjaFlower(
+                        color: SpyceColors.white,
+                        fontSize: 30,
+                        fontWeight: FontWeight.w700,
+                        height: 1.15,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                  ],
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 280),
+                    child: SingleChildScrollView(
+                      physics: const BouncingScrollPhysics(),
+                      child: Text(
+                        bioBody,
+                        textAlign: TextAlign.center,
+                        style: GoogleFonts.gamjaFlower(
+                          color: SpyceColors.white,
+                          fontSize: 22,
+                          height: 1.38,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => _setBioExpanded(false),
+            child: const Padding(
+              padding: EdgeInsets.all(6),
+              child: Icon(
+                Icons.keyboard_arrow_down_rounded,
+                color: SpyceColors.white,
+                size: 36,
+              ),
+            ),
+          ),
+          if (p.moods.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            _MoodChips(moods: p.moods),
+          ],
+        ],
+      ),
     );
   }
 
@@ -385,238 +622,74 @@ class _HeroPageState extends State<_HeroPage> {
                     mainAxisAlignment: MainAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      AnimatedCrossFade(
-                        duration: const Duration(milliseconds: 360),
-                        firstCurve: Curves.easeOutCubic,
-                        secondCurve: Curves.easeOutCubic,
-                        sizeCurve: Curves.easeOutCubic,
-                        crossFadeState: _bioExpanded && hasBio
-                            ? CrossFadeState.showSecond
-                            : CrossFadeState.showFirst,
-                        firstChild: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            SizedBox(height: hasBio ? 16 : 28),
-                            // Frameless hero — fills box, transparent areas show feed bg
-                            Container(
-                              width: photoW,
-                              height: h,
-                              clipBehavior: Clip.antiAlias,
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(20),
-                              ),
-                              child: Stack(
-                                fit: StackFit.expand,
-                                alignment: Alignment.center,
-                                children: [
-                                  if (hero != null && hero.isNotEmpty)
-                                    MediaUserIdWatermark(
-                                      username: widget.viewerUsername,
-                                      child: CachedNetworkImage(
-                                        imageUrl: hero,
-                                        fit: BoxFit.cover,
-                                        alignment: Alignment.topCenter,
-                                        width: photoW,
-                                        height: h,
-                                        memCacheWidth:
-                                            (photoW *
-                                                    MediaQuery.devicePixelRatioOf(
-                                                      context,
-                                                    ))
-                                                .round()
-                                                .clamp(200, 1600),
-                                        fadeInDuration: const Duration(
-                                          milliseconds: 150,
-                                        ),
-                                        placeholder: (_, _) => const Center(
-                                          child: SizedBox(
-                                            width: 28,
-                                            height: 28,
-                                            child: CircularProgressIndicator(
-                                              strokeWidth: 2,
-                                              color: SpyceColors.feedFlameSoft,
-                                            ),
-                                          ),
-                                        ),
-                                        errorWidget: (_, _, _) =>
-                                            _AvatarPlaceholder(
-                                              name: p.shortName,
-                                            ),
-                                      ),
-                                    )
-                                  else
-                                    _AvatarPlaceholder(name: p.shortName),
-                                ],
-                              ),
-                            ),
-                            SizedBox(height: hasBio ? 12 : 16),
-                            Text(
-                              joinVisibleProfileParts([
-                                p.displayName,
-                                formatAge(p.age, hideAge: p.hideAge),
-                              ], separator: ' , '),
-                              textAlign: TextAlign.center,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: GoogleFonts.grandstander(
-                                fontSize: hasBio ? 28 : 32,
-                                fontWeight: FontWeight.w700,
-                                color: SpyceColors.white,
-                                height: 1.1,
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            // Gender · Distance · Sexuality glass pills
-                            Wrap(
-                              alignment: WrapAlignment.center,
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: [
-                                if (genderLabel != null &&
-                                    genderLabel.isNotEmpty)
-                                  _HeroMetaPill(text: genderLabel),
-                                if (distanceLabel != null &&
-                                    distanceLabel.isNotEmpty)
-                                  _HeroMetaPill(
-                                    text: distanceLabel
-                                        .replaceFirst('~', '')
-                                        .trim(),
-                                  ),
-                                if (sexualityLabel != null &&
-                                    sexualityLabel.isNotEmpty)
-                                  _HeroMetaPill(text: sexualityLabel),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                            _PresenceStatusChip(
-                              isOnline: p.isOnline,
-                              lastSeen: p.lastSeen,
-                              lastActiveAt: p.lastActiveAt,
-                            ),
-                            if (bioTitleText != null) ...[
-                              const SizedBox(height: 12),
-                              GestureDetector(
-                                behavior: HitTestBehavior.opaque,
-                                onTap: hasBio
-                                    ? () => setState(() => _bioExpanded = true)
-                                    : null,
-                                child: _GlassBox(
-                                  radius: 26,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 20,
-                                    vertical: 9,
-                                  ),
-                                  child: Text(
-                                    bioTitleText,
-                                    textAlign: TextAlign.center,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: GoogleFonts.gamjaFlower(
-                                      color: SpyceColors.white,
-                                      fontSize: 18,
-                                      fontWeight: FontWeight.w700,
-                                      letterSpacing: 0.2,
+                      AnimatedBuilder(
+                        animation: _bioAnim,
+                        builder: (context, _) {
+                          final t = _bioAnim.value;
+                          final upperScale = 1.0 - (0.14 * t);
+                          final upperOffsetY = -28.0 * t;
+                          final upperOpacity = (1.0 - (t * 1.15)).clamp(0.0, 1.0);
+                          final upperMatrix = Matrix4.identity()
+                            ..setEntry(3, 2, 0.0012)
+                            ..translateByDouble(0.0, upperOffsetY, 0.0, 1.0)
+                            ..scaleByDouble(upperScale, upperScale, 1.0, 1.0)
+                            ..rotateX(0.09 * t);
+
+                          final bioScale = 0.78 + (0.22 * t);
+                          final bioOffsetY = 46.0 * (1.0 - t);
+                          final bioOpacity = ((t - 0.05) / 0.95).clamp(0.0, 1.0);
+                          final bioMatrix = Matrix4.identity()
+                            ..setEntry(3, 2, 0.0012)
+                            ..translateByDouble(0.0, bioOffsetY, 0.0, 1.0)
+                            ..scaleByDouble(bioScale, bioScale, 1.0, 1.0)
+                            ..rotateX(-0.08 * (1.0 - t));
+
+                          return Stack(
+                            alignment: Alignment.topCenter,
+                            children: [
+                              IgnorePointer(
+                                ignoring: _bioExpanded && hasBio,
+                                child: Opacity(
+                                  opacity: hasBio ? upperOpacity : 1.0,
+                                  child: Transform(
+                                    alignment: Alignment.center,
+                                    transform: hasBio
+                                        ? upperMatrix
+                                        : Matrix4.identity(),
+                                    child: _buildUpperDetails(
+                                      context: context,
+                                      p: p,
+                                      hero: hero,
+                                      hasBio: hasBio,
+                                      bioTitleText: bioTitleText,
+                                      genderLabel: genderLabel,
+                                      distanceLabel: distanceLabel,
+                                      sexualityLabel: sexualityLabel,
+                                      photoW: photoW,
+                                      h: h,
                                     ),
                                   ),
                                 ),
                               ),
+                              if (hasBio && t > 0.001)
+                                IgnorePointer(
+                                  ignoring: !_bioExpanded,
+                                  child: Opacity(
+                                    opacity: bioOpacity,
+                                    child: Transform(
+                                      alignment: Alignment.center,
+                                      transform: bioMatrix,
+                                      child: _buildExpandedBio(
+                                        p: p,
+                                        bioTitleText: bioTitleText,
+                                        bioBody: bioParts.body,
+                                      ),
+                                    ),
+                                  ),
+                                ),
                             ],
-                            if (hasBio) ...[
-                              const SizedBox(height: 4),
-                              GestureDetector(
-                                behavior: HitTestBehavior.opaque,
-                                onTap: () =>
-                                    setState(() => _bioExpanded = true),
-                                child: const Padding(
-                                  padding: EdgeInsets.all(6),
-                                  child: Icon(
-                                    Icons.keyboard_arrow_up_rounded,
-                                    color: SpyceColors.white,
-                                    size: 34,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                        secondChild: hasBio
-                            ? Padding(
-                                padding: const EdgeInsets.only(top: 52),
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    GestureDetector(
-                                      behavior: HitTestBehavior.opaque,
-                                      onTap: () =>
-                                          setState(() => _bioExpanded = false),
-                                      child: _GlassBox(
-                                        radius: 26,
-                                        padding: const EdgeInsets.fromLTRB(
-                                          22,
-                                          22,
-                                          22,
-                                          24,
-                                        ),
-                                        child: Column(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            if (bioTitleText != null) ...[
-                                              Text(
-                                                bioTitleText,
-                                                textAlign: TextAlign.center,
-                                                style: GoogleFonts.gamjaFlower(
-                                                  color: SpyceColors.white,
-                                                  fontSize: 30,
-                                                  fontWeight: FontWeight.w700,
-                                                  height: 1.15,
-                                                ),
-                                              ),
-                                              const SizedBox(height: 16),
-                                            ],
-                                            ConstrainedBox(
-                                              constraints: const BoxConstraints(
-                                                maxHeight: 280,
-                                              ),
-                                              child: SingleChildScrollView(
-                                                physics:
-                                                    const BouncingScrollPhysics(),
-                                                child: Text(
-                                                  bioParts.body,
-                                                  textAlign: TextAlign.center,
-                                                  style: GoogleFonts.gamjaFlower(
-                                                    color: SpyceColors.white,
-                                                    fontSize: 22,
-                                                    height: 1.38,
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 10),
-                                    GestureDetector(
-                                      behavior: HitTestBehavior.opaque,
-                                      onTap: () =>
-                                          setState(() => _bioExpanded = false),
-                                      child: const Padding(
-                                        padding: EdgeInsets.all(6),
-                                        child: Icon(
-                                          Icons.keyboard_arrow_down_rounded,
-                                          color: SpyceColors.white,
-                                          size: 36,
-                                        ),
-                                      ),
-                                    ),
-                                    if (p.moods.isNotEmpty) ...[
-                                      const SizedBox(height: 8),
-                                      _MoodChips(moods: p.moods),
-                                    ],
-                                  ],
-                                ),
-                              )
-                            : const SizedBox.shrink(),
+                          );
+                        },
                       ),
                     ],
                   ),
