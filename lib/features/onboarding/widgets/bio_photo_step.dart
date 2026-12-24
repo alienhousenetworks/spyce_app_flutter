@@ -6,6 +6,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../../core/theme/onboarding_theme.dart';
 import '../../../core/theme/spyce_colors.dart';
+import '../../../core/utils/bio_title.dart';
 import '../../../data/models/user_models.dart';
 import '../../../shared/widgets/onboarding_widgets.dart';
 import '../../../shared/widgets/spyce_loaders.dart';
@@ -14,6 +15,7 @@ import '../../../shared/widgets/turn_on_stickers.dart';
 class BioPhotoStep extends StatelessWidget {
   const BioPhotoStep({
     super.key,
+    required this.bioTitleCtrl,
     required this.bioCtrl,
     required this.minBioLen,
     required this.photos,
@@ -34,6 +36,7 @@ class BioPhotoStep extends StatelessWidget {
     required this.onHotTakesChanged,
   });
 
+  final TextEditingController bioTitleCtrl;
   final TextEditingController bioCtrl;
   final int minBioLen;
   final List<ProfileImage> photos;
@@ -56,41 +59,118 @@ class BioPhotoStep extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bioLen = bioCtrl.text.trim().length;
+    final titleText = bioTitleCtrl.text.trim();
+    final titleErr = BioTitle.validate(titleText);
+    final titleWords = BioTitle.wordCount(titleText);
+    final hasHotTake = hotTakeCtrls.any((c) => c.text.trim().isNotEmpty);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const OnboardingFieldLabel('Your bio'),
-        Stack(
-          children: [
-            OnboardingTextField(
-              controller: bioCtrl,
-              hintText: "I'm the kind of person who...",
-              maxLines: 5,
-              maxLength: 200,
-              onChanged: (_) => onBioChanged(),
+        Container(
+          decoration: BoxDecoration(
+            color: const Color(0xFF0B0F17),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: const Color(0xFF615A56),
+              width: 1.0,
             ),
-            Positioned(
-              bottom: 10,
-              right: 14,
-              child: Text(
-                '$bioLen / 200',
-                style: GoogleFonts.dmSans(
-                  color: bioLen >= minBioLen
-                      ? OnboardingColors.textSecondary
-                      : OnboardingColors.sectionRed,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
+          ),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                controller: bioTitleCtrl,
+                maxLines: 1,
+                maxLength: BioTitle.maxChars,
+                onChanged: (_) => onBioChanged(),
+                style: GoogleFonts.gamjaFlower(
+                  color: Colors.white,
+                  fontSize: 22,
+                  fontWeight: FontWeight.w700,
+                ),
+                decoration: InputDecoration(
+                  isDense: true,
+                  counterText: '',
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  filled: false,
+                  contentPadding: EdgeInsets.zero,
+                  hintText: BioTitle.placeholder,
+                  hintStyle: GoogleFonts.gamjaFlower(
+                    color: Colors.white.withValues(alpha: 0.45),
+                    fontSize: 19,
+                  ),
                 ),
               ),
-            ),
-          ],
+              Divider(
+                height: 16,
+                thickness: 0.8,
+                color: const Color(0xFF615A56).withValues(alpha: 0.65),
+              ),
+              TextField(
+                controller: bioCtrl,
+                maxLines: 5,
+                maxLength: 200,
+                onChanged: (_) => onBioChanged(),
+                style: GoogleFonts.gamjaFlower(
+                  color: Colors.white,
+                  fontSize: 20,
+                  height: 1.32,
+                ),
+                decoration: InputDecoration(
+                  isDense: true,
+                  counterText: '',
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  filled: false,
+                  contentPadding: EdgeInsets.zero,
+                  hintText: "I'm the kind of person who...",
+                  hintStyle: GoogleFonts.gamjaFlower(
+                    color: Colors.white.withValues(alpha: 0.42),
+                    fontSize: 19,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Text(
+                    '$titleWords/${BioTitle.maxWords} words',
+                    style: GoogleFonts.dmSans(
+                      color: titleErr == null
+                          ? OnboardingColors.textSecondary
+                          : OnboardingColors.sectionRed,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const Spacer(),
+                  Text(
+                    '$bioLen / 200',
+                    style: GoogleFonts.dmSans(
+                      color: bioLen >= minBioLen
+                          ? OnboardingColors.textSecondary
+                          : OnboardingColors.sectionRed,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
         const SizedBox(height: 6),
         OnboardingHelperText(
-          bioLen < minBioLen
-              ? 'At least $minBioLen characters ($bioLen/$minBioLen)'
-              : 'Looks good',
+          titleErr ??
+              (bioLen < minBioLen
+                  ? 'At least $minBioLen characters ($bioLen/$minBioLen)'
+                  : 'Looks good'),
         ),
 
         const SizedBox(height: 28),
@@ -143,7 +223,11 @@ class BioPhotoStep extends StatelessWidget {
 
         const SizedBox(height: 28),
         const OnboardingFieldLabel('Hot takes'),
-        const OnboardingHelperText('Optional — up to 3 spicy opinions'),
+        OnboardingHelperText(
+          hasHotTake
+              ? 'Looks good — up to 3 spicy opinions'
+              : 'Required — add at least 1 hot take (up to 3)',
+        ),
         const SizedBox(height: 12),
         for (var i = 0; i < hotTakeCtrls.length; i++) ...[
           if (i > 0) const SizedBox(height: 10),

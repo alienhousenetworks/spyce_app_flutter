@@ -15,6 +15,7 @@ import 'package:permission_handler/permission_handler.dart';
 import '../../core/network/api_exception.dart';
 import '../../core/theme/feed_backgrounds.dart';
 import '../../core/theme/spyce_colors.dart';
+import '../../core/utils/bio_title.dart';
 import '../../core/utils/image_compressor.dart';
 import '../../core/utils/image_pick.dart';
 import '../../core/utils/language_labels.dart';
@@ -2949,16 +2950,25 @@ class _EditTextDialog extends StatefulWidget {
 }
 
 class _EditTextDialogState extends State<_EditTextDialog> {
+  late final TextEditingController _titleController;
   late final TextEditingController _controller;
 
   @override
   void initState() {
     super.initState();
-    _controller = TextEditingController(text: widget.initial ?? '');
+    if (widget.requireBioMinimum) {
+      final parts = BioTitle.split(widget.initial);
+      _titleController = TextEditingController(text: parts.title ?? '');
+      _controller = TextEditingController(text: parts.body);
+    } else {
+      _titleController = TextEditingController();
+      _controller = TextEditingController(text: widget.initial ?? '');
+    }
   }
 
   @override
   void dispose() {
+    _titleController.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -2966,7 +2976,13 @@ class _EditTextDialogState extends State<_EditTextDialog> {
   @override
   Widget build(BuildContext context) {
     final bioLength = _controller.text.trim().length;
-    final canLeave = !widget.requireBioMinimum || bioLength >= 20;
+    final titleText = _titleController.text.trim();
+    final titleErr = widget.requireBioMinimum
+        ? BioTitle.validate(titleText)
+        : null;
+    final titleWords = BioTitle.wordCount(titleText);
+    final canLeave =
+        !widget.requireBioMinimum || (titleErr == null && bioLength >= 20);
     final remaining = 20 - bioLength;
 
     return PopScope(
@@ -2977,20 +2993,121 @@ class _EditTextDialogState extends State<_EditTextDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            TextField(
-              controller: _controller,
-              maxLines: widget.maxLines,
-              maxLength: widget.maxLength,
-              autofocus: true,
-              onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(hintText: widget.hintText),
-            ),
+            if (widget.requireBioMinimum)
+              Container(
+                decoration: BoxDecoration(
+                  color: const Color(0xFF0B0F17),
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(
+                    color: const Color(0xFF615A56),
+                    width: 1.0,
+                  ),
+                ),
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    TextField(
+                      controller: _titleController,
+                      maxLines: 1,
+                      maxLength: BioTitle.maxChars,
+                      onChanged: (_) => setState(() {}),
+                      style: GoogleFonts.gamjaFlower(
+                        color: Colors.white,
+                        fontSize: 22,
+                        fontWeight: FontWeight.w700,
+                      ),
+                      decoration: InputDecoration(
+                        isDense: true,
+                        counterText: '',
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        filled: false,
+                        contentPadding: EdgeInsets.zero,
+                        hintText: BioTitle.placeholder,
+                        hintStyle: GoogleFonts.gamjaFlower(
+                          color: Colors.white.withValues(alpha: 0.45),
+                          fontSize: 18,
+                        ),
+                      ),
+                    ),
+                    Divider(
+                      height: 16,
+                      thickness: 0.8,
+                      color: const Color(0xFF615A56).withValues(alpha: 0.65),
+                    ),
+                    TextField(
+                      controller: _controller,
+                      maxLines: widget.maxLines,
+                      maxLength: widget.maxLength,
+                      autofocus: true,
+                      onChanged: (_) => setState(() {}),
+                      style: GoogleFonts.gamjaFlower(
+                        color: Colors.white,
+                        fontSize: 20,
+                        height: 1.32,
+                      ),
+                      decoration: InputDecoration(
+                        isDense: true,
+                        counterText: '',
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        filled: false,
+                        contentPadding: EdgeInsets.zero,
+                        hintText: widget.hintText,
+                        hintStyle: GoogleFonts.gamjaFlower(
+                          color: Colors.white.withValues(alpha: 0.42),
+                          fontSize: 18,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        Text(
+                          '$titleWords/${BioTitle.maxWords} words',
+                          style: GoogleFonts.dmSans(
+                            color: titleErr == null
+                                ? Colors.white60
+                                : SpyceColors.feedFlameSoft,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const Spacer(),
+                        Text(
+                          '$bioLength / ${widget.maxLength ?? 300}',
+                          style: GoogleFonts.dmSans(
+                            color: bioLength >= 20
+                                ? Colors.white60
+                                : SpyceColors.feedFlameSoft,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              )
+            else
+              TextField(
+                controller: _controller,
+                maxLines: widget.maxLines,
+                maxLength: widget.maxLength,
+                autofocus: true,
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(hintText: widget.hintText),
+              ),
             if (widget.requireBioMinimum) ...[
               const SizedBox(height: 8),
               Text(
-                canLeave
-                    ? 'Looks good — your bio meets the 20-character minimum.'
-                    : '$remaining more ${remaining == 1 ? 'character' : 'characters'} needed before you can continue.',
+                titleErr ??
+                    (bioLength >= 20
+                        ? 'Looks good — your bio meets the 20-character minimum.'
+                        : '$remaining more ${remaining == 1 ? 'character' : 'characters'} needed before you can continue.'),
                 style: TextStyle(
                   color: canLeave ? SpyceColors.feedFlameSoft : Colors.white70,
                   fontSize: 13,
@@ -3006,7 +3123,15 @@ class _EditTextDialogState extends State<_EditTextDialog> {
           ),
           TextButton(
             onPressed: canLeave
-                ? () => Navigator.pop(context, _controller.text.trim())
+                ? () => Navigator.pop(
+                      context,
+                      widget.requireBioMinimum
+                          ? BioTitle.combine(
+                              _titleController.text,
+                              _controller.text,
+                            )
+                          : _controller.text.trim(),
+                    )
                 : null,
             child: const Text('Save'),
           ),

@@ -21,6 +21,7 @@ import '../../shared/widgets/spyce_loaders.dart';
 import '../auth/auth_controller.dart';
 import '../settings/dpdp_consent_page.dart';
 import 'face_liveness_screen.dart';
+import '../../core/utils/bio_title.dart';
 import 'widgets/bio_photo_step.dart';
 import 'widgets/complete_step.dart';
 import 'widgets/face_verify_step.dart';
@@ -56,6 +57,7 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
 
   final usernameCtrl = TextEditingController();
   final dobCtrl = TextEditingController();
+  final bioTitleCtrl = TextEditingController();
   final bioCtrl = TextEditingController();
   final hotTakeCtrls = List.generate(3, (_) => TextEditingController());
 
@@ -155,7 +157,13 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
           }
 
           final b = profile.bio?.trim();
-          if (b != null && b.isNotEmpty) bioCtrl.text = b;
+          if (b != null && b.isNotEmpty) {
+            final parts = BioTitle.split(b);
+            if (parts.title != null && parts.title!.isNotEmpty) {
+              bioTitleCtrl.text = parts.title!;
+            }
+            bioCtrl.text = parts.body;
+          }
 
           if (profile.genderId != null && profile.genderId!.isNotEmpty) {
             final valid = genderOpts.where(
@@ -248,6 +256,7 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
   void dispose() {
     usernameCtrl.dispose();
     dobCtrl.dispose();
+    bioTitleCtrl.dispose();
     bioCtrl.dispose();
     for (final c in hotTakeCtrls) {
       c.dispose();
@@ -551,6 +560,12 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
         if (mounted) setState(() => submitting = false);
       }
     } else if (step == 3) {
+      final bioTitle = bioTitleCtrl.text.trim();
+      final titleErr = BioTitle.validate(bioTitle);
+      if (titleErr != null) {
+        setState(() => error = titleErr);
+        return;
+      }
       final bio = bioCtrl.text.trim();
       if (bio.isEmpty) {
         setState(() => error = 'Bio is required.');
@@ -560,6 +575,13 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
         setState(() {
           error =
               'Bio must be at least $_minBioLen characters (${bio.length}/$_minBioLen).';
+        });
+        return;
+      }
+      final takes = _hotTakesPayload();
+      if (takes.isEmpty) {
+        setState(() {
+          error = 'Add at least 1 hot take to continue.';
         });
         return;
       }
@@ -586,9 +608,8 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
           }
           return;
         }
-        final takes = _hotTakesPayload();
         await ref.read(profileRepositoryProvider).updateMyProfile({
-          'bio': bio,
+          'bio': BioTitle.combine(bioTitle, bio),
           'turn_ons': selectedTurnOns.toList(),
           'hottakes': takes,
           ..._locationPayload(),
@@ -832,7 +853,7 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
       if (_isoDob() != null) 'date_of_birth': _isoDob(),
       'preferred_genders': validPref,
       'languages': langNames,
-      'bio': bioCtrl.text.trim(),
+      'bio': BioTitle.combine(bioTitleCtrl.text, bioCtrl.text),
       if (selectedTurnOns.isNotEmpty) 'turn_ons': selectedTurnOns.toList(),
       'hottakes': _hotTakesPayload(),
       if (selectedIntent != null &&
@@ -949,7 +970,7 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
   String get _subtitle => switch (step) {
     1 => "This is how you'll appear on SPYCE.",
     2 => "We'll use this to find better matches.",
-    3 => 'Bio, at least 3 turn-ons, and location. Photos and hot takes can wait.',
+    3 => 'Bio title, bio, at least 3 turn-ons, 1 hot take, and location.',
     4 => 'A quick live check keeps SPYCE genuine.',
     _ => 'Thanks for helping keep this a real space.',
   };
@@ -1058,6 +1079,7 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
               }),
             ),
             3 => BioPhotoStep(
+              bioTitleCtrl: bioTitleCtrl,
               bioCtrl: bioCtrl,
               minBioLen: _minBioLen,
               photos: uploadedPhotos,
