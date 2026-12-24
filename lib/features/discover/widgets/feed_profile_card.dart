@@ -95,58 +95,64 @@ class _FeedProfileCardState extends ConsumerState<FeedProfileCard> {
     );
     final pages = _pages;
 
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(28),
-      child: FeedSvgBackground(
-        assetPath: bgAsset,
-        accent: accent,
-        child: Stack(
-          children: [
-            // Vignette sits behind the card content (details, like button, dots)
-            Positioned.fill(child: FeedVignette(height: 130)),
-            Column(
-              children: [
-                Expanded(
-                  child: PageView.builder(
-                    controller: _pageCtrl,
-                    physics: const DiscoveryPageScrollPhysics(
-                      stiffness: 360,
-                      dampingRatio: 1,
+    return RepaintBoundary(
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(28),
+        child: FeedSvgBackground(
+          assetPath: bgAsset,
+          accent: accent,
+          child: Stack(
+            children: [
+              // Vignette sits behind the card content (details, like button, dots)
+              const Positioned.fill(
+                child: RepaintBoundary(child: FeedVignette(height: 130)),
+              ),
+              Column(
+                children: [
+                  Expanded(
+                    child: PageView.builder(
+                      controller: _pageCtrl,
+                      physics: const DiscoveryPageScrollPhysics(
+                        stiffness: 360,
+                        dampingRatio: 1,
+                      ),
+                      dragStartBehavior: DragStartBehavior.down,
+                      itemCount: pages.length,
+                      onPageChanged: (i) => setState(() => _page = i),
+                      itemBuilder: (context, index) {
+                        return RepaintBoundary(
+                          child: switch (pages[index]) {
+                            _FeedPage.hero => _HeroPage(
+                              profile: p,
+                              liked: widget.liked,
+                              messaged: widget.messaged,
+                              showLikeButton: widget.showLikeButton,
+                              onLike: widget.onLike,
+                              onMessage: widget.onMessage,
+                              viewerUsername: viewerUsername,
+                            ),
+                            _FeedPage.photos => _PhotosPage(
+                              images: p.galleryImages,
+                              selected: _photoIdx,
+                              onSelect: (i) => setState(() => _photoIdx = i),
+                              username: viewerUsername,
+                              intent: p.intent,
+                            ),
+                            _FeedPage.details => _DetailsPage(profile: p),
+                            _FeedPage.turnOns => _TurnOnsPage(profile: p),
+                          },
+                        );
+                      },
                     ),
-                    dragStartBehavior: DragStartBehavior.down,
-                    itemCount: pages.length,
-                    onPageChanged: (i) => setState(() => _page = i),
-                    itemBuilder: (context, index) {
-                      return switch (pages[index]) {
-                        _FeedPage.hero => _HeroPage(
-                          profile: p,
-                          liked: widget.liked,
-                          messaged: widget.messaged,
-                          showLikeButton: widget.showLikeButton,
-                          onLike: widget.onLike,
-                          onMessage: widget.onMessage,
-                          viewerUsername: viewerUsername,
-                        ),
-                        _FeedPage.photos => _PhotosPage(
-                          images: p.galleryImages,
-                          selected: _photoIdx,
-                          onSelect: (i) => setState(() => _photoIdx = i),
-                          username: viewerUsername,
-                          intent: p.intent,
-                        ),
-                        _FeedPage.details => _DetailsPage(profile: p),
-                        _FeedPage.turnOns => _TurnOnsPage(profile: p),
-                      };
-                    },
                   ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 14, top: 4),
-                  child: _PageDots(count: pages.length, index: _page),
-                ),
-              ],
-            ),
-          ],
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 14, top: 4),
+                    child: _PageDots(count: pages.length, index: _page),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -724,43 +730,45 @@ class _GlassBox extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final borderRadius = BorderRadius.circular(radius);
-    return Container(
-      width: width,
-      decoration: BoxDecoration(
-        borderRadius: borderRadius,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.30),
-            blurRadius: 20,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: borderRadius,
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
-          child: Container(
-            padding: padding,
-            decoration: BoxDecoration(
-              borderRadius: borderRadius,
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  Colors.white.withValues(alpha: 0.14),
-                  const Color(0xFF0B0F17).withValues(alpha: 0.22),
-                  const Color(0xFF0B0F17).withValues(alpha: 0.16),
-                  Colors.white.withValues(alpha: 0.08),
-                ],
-                stops: const [0.0, 0.35, 0.72, 1.0],
-              ),
-              border: Border.all(
-                color: const Color(0xFF615A56),
-                width: 1.2,
-              ),
+    return RepaintBoundary(
+      child: Container(
+        width: width,
+        decoration: BoxDecoration(
+          borderRadius: borderRadius,
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.26),
+              blurRadius: 14,
+              offset: const Offset(0, 6),
             ),
-            child: child,
+          ],
+        ),
+        child: ClipRRect(
+          borderRadius: borderRadius,
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+            child: Container(
+              padding: padding,
+              decoration: BoxDecoration(
+                borderRadius: borderRadius,
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    Colors.white.withValues(alpha: 0.14),
+                    const Color(0xFF0B0F17).withValues(alpha: 0.22),
+                    const Color(0xFF0B0F17).withValues(alpha: 0.16),
+                    Colors.white.withValues(alpha: 0.08),
+                  ],
+                  stops: const [0.0, 0.35, 0.72, 1.0],
+                ),
+                border: Border.all(
+                  color: const Color(0xFF615A56),
+                  width: 1.2,
+                ),
+              ),
+              child: child,
+            ),
           ),
         ),
       ),
