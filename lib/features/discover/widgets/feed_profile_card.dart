@@ -112,10 +112,7 @@ class _FeedProfileCardState extends ConsumerState<FeedProfileCard> {
               Positioned.fill(
                 child: PageView.builder(
                   controller: _pageCtrl,
-                  physics: const DiscoveryPageScrollPhysics(
-                    stiffness: 360,
-                    dampingRatio: 1,
-                  ),
+                  physics: const _FastHorizontalPagePhysics(),
                   dragStartBehavior: DragStartBehavior.down,
                   itemCount: pages.length,
                   onPageChanged: (i) {
@@ -165,6 +162,24 @@ class _FeedProfileCardState extends ConsumerState<FeedProfileCard> {
 }
 
 enum _FeedPage { hero, photos, details, turnOns }
+
+/// Snappier horizontal paging so a light flick moves smoothly between
+/// Hero, Photos, Details, and Turn-ons slides.
+class _FastHorizontalPagePhysics extends DiscoveryPageScrollPhysics {
+  const _FastHorizontalPagePhysics({super.parent})
+    : super(stiffness: 520, dampingRatio: 1.0);
+
+  @override
+  _FastHorizontalPagePhysics applyTo(ScrollPhysics? ancestor) {
+    return _FastHorizontalPagePhysics(parent: buildParent(ancestor));
+  }
+
+  @override
+  double get minFlingVelocity => 120.0;
+
+  @override
+  double get dragStartDistanceMotionThreshold => 4.0;
+}
 
 /// Current mood pills for the feed hero (first page).
 class _MoodChips extends StatelessWidget {
@@ -343,29 +358,6 @@ class _HeroPageState extends State<_HeroPage>
     _bioCtrl.dispose();
     _scrollCtrl.dispose();
     super.dispose();
-  }
-
-  void _onCenterVerticalDragUpdate(DragUpdateDetails details) {
-    if (!_scrollCtrl.hasClients) return;
-    final maxExtent = _scrollCtrl.position.maxScrollExtent;
-    if (maxExtent <= 0) return;
-    final next = (_scrollCtrl.offset - details.delta.dy).clamp(0.0, maxExtent);
-    _scrollCtrl.jumpTo(next);
-  }
-
-  void _onCenterVerticalDragEnd(DragEndDetails details) {
-    if (!_scrollCtrl.hasClients) return;
-    final maxExtent = _scrollCtrl.position.maxScrollExtent;
-    if (maxExtent <= 0) return;
-    final v = details.primaryVelocity ?? 0;
-    if (v.abs() < 120) return;
-    final target = (_scrollCtrl.offset - v * 0.18).clamp(0.0, maxExtent);
-    if ((target - _scrollCtrl.offset).abs() < 1) return;
-    _scrollCtrl.animateTo(
-      target,
-      duration: const Duration(milliseconds: 260),
-      curve: Curves.decelerate,
-    );
   }
 
   Widget _buildUpperDetails({
@@ -610,9 +602,6 @@ class _HeroPageState extends State<_HeroPage>
     final distanceLabel = generalizedDistanceLabel(p.distanceKm);
     final genderLabel = p.gender?.trim();
     final sexualityLabel = p.sexuality?.trim();
-    // Left & right side lanes (~19% each) pass vertical swipes to the outer
-    // PageView (next/previous profile); the centre scrolls this card up/down.
-    final sideSwipeWidth = (size.width * 0.19).clamp(60.0, 88.0);
     final photoW = size.width * 0.56;
     final h = photoW * 1.15;
 
@@ -718,19 +707,6 @@ class _HeroPageState extends State<_HeroPage>
                 ),
               );
             },
-          ),
-        ),
-        // Centre-only vertical scroll zone: moves card content up/down as
-        // needed while leaving left & right side lanes free to swipe profiles.
-        Positioned(
-          left: sideSwipeWidth,
-          right: sideSwipeWidth,
-          top: 0,
-          bottom: 96,
-          child: GestureDetector(
-            behavior: HitTestBehavior.translucent,
-            onVerticalDragUpdate: _onCenterVerticalDragUpdate,
-            onVerticalDragEnd: _onCenterVerticalDragEnd,
           ),
         ),
         // Pinned action footer: sits below short bios, overlaps cleanly over long bios.
