@@ -424,20 +424,37 @@ class _HeroPageState extends State<_HeroPage>
           ),
         ),
         SizedBox(height: hasBio ? 12 : 16),
-        Text(
-          joinVisibleProfileParts([
-            p.displayName,
-            formatAge(p.age, hideAge: p.hideAge),
-          ], separator: ' , '),
-          textAlign: TextAlign.center,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: GoogleFonts.grandstander(
-            fontSize: hasBio ? 28 : 32,
-            fontWeight: FontWeight.w700,
-            color: SpyceColors.white,
-            height: 1.1,
-          ),
+        Builder(
+          builder: (context) {
+            final nameText = p.displayName.trim();
+            final ageText = (formatAge(p.age, hideAge: p.hideAge) ?? '').trim();
+            final baseSize = hasBio ? 28.0 : 32.0;
+            final ageSize = hasBio ? 36.0 : 40.0;
+            final baseStyle = GoogleFonts.grandstander(
+              fontSize: baseSize,
+              fontWeight: FontWeight.w700,
+              color: SpyceColors.white,
+              height: 1.1,
+            );
+            return Text.rich(
+              TextSpan(
+                style: baseStyle,
+                children: [
+                  if (nameText.isNotEmpty) TextSpan(text: nameText),
+                  if (nameText.isNotEmpty && ageText.isNotEmpty)
+                    const TextSpan(text: ' , '),
+                  if (ageText.isNotEmpty)
+                    TextSpan(
+                      text: ageText,
+                      style: baseStyle.copyWith(fontSize: ageSize),
+                    ),
+                ],
+              ),
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            );
+          },
         ),
         const SizedBox(height: 10),
         Wrap(
