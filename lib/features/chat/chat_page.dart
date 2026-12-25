@@ -1574,6 +1574,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
   final Set<String> _markedSeen = {};
   late bool _isOnline;
   String? _lastSeen;
+  bool _myProfilePaused = false;
   WebSocketChannel? _ws;
   StreamSubscription<dynamic>? _wsSub;
   Timer? _wsHeartbeat;
@@ -1617,6 +1618,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
     _isOnline = widget.isOnline;
     _lastSeen = widget.lastSeen;
     _load();
+    _checkMyPauseStatus();
     _refreshPeerPresence();
     _connectChatWs();
     _confessionExpiryTimer = Timer.periodic(const Duration(minutes: 1), (_) {
@@ -2265,7 +2267,18 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
     });
   }
 
+  Future<void> _checkMyPauseStatus() async {
+    try {
+      final me = await ref.read(profileRepositoryProvider).getMyProfile();
+      if (!mounted || _disposed) return;
+      if (_myProfilePaused != me.isPaused) {
+        setState(() => _myProfilePaused = me.isPaused);
+      }
+    } catch (_) {}
+  }
+
   Future<void> _send() async {
+    if (_myProfilePaused) return;
     final text = _textCtrl.text.trim();
     if (text.isEmpty || sending) return;
     final myId = ref.read(authControllerProvider).user?.id ?? 'me';
@@ -3433,49 +3446,87 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
                           onCancel: _cancelReply,
                         ),
                 ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(8, 8, 8, 12),
-                  child: Row(
-                    children: [
-                      IconButton(
-                        tooltip: 'Send photo or video',
-                        onPressed: (sending || uploadingMedia)
-                            ? null
-                            : _pickAndSendMedia,
-                        icon: const Icon(
-                          Icons.attach_file_rounded,
-                          color: SpyceColors.chatFlame,
-                        ),
+                if (_myProfilePaused)
+                  Container(
+                    width: double.infinity,
+                    margin: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF0B0F17),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: const Color(0xFF615A56),
+                        width: 1.0,
                       ),
-                      Expanded(
-                        child: TextField(
-                          controller: _textCtrl,
-                          focusNode: _inputFocus,
-                          style: const TextStyle(color: SpyceColors.white),
-                          minLines: 1,
-                          maxLines: 4,
-                          decoration: const InputDecoration(
-                            hintText: 'Message…',
-                            contentPadding: EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 12,
+                    ),
+                    child: const Row(
+                      children: [
+                        Icon(
+                          Icons.pause_circle_outline_rounded,
+                          color: SpyceColors.chatFlame,
+                          size: 20,
+                        ),
+                        SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            'Your profile is paused. Resume it in Profile → Discovery Settings to send messages.',
+                            style: TextStyle(
+                              color: Colors.white70,
+                              fontSize: 13,
+                              height: 1.3,
                             ),
                           ),
-                          onSubmitted: (_) => _send(),
                         ),
-                      ),
-                      const SizedBox(width: 4),
-                      IconButton.filled(
-                        onPressed: sending ? null : _send,
-                        style: IconButton.styleFrom(
-                          backgroundColor: SpyceColors.chatFlame,
-                          foregroundColor: SpyceColors.white,
+                      ],
+                    ),
+                  )
+                else
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 8, 8, 12),
+                    child: Row(
+                      children: [
+                        IconButton(
+                          tooltip: 'Send photo or video',
+                          onPressed: (sending || uploadingMedia)
+                              ? null
+                              : _pickAndSendMedia,
+                          icon: const Icon(
+                            Icons.attach_file_rounded,
+                            color: SpyceColors.chatFlame,
+                          ),
                         ),
-                        icon: const Icon(Icons.send_rounded),
-                      ),
-                    ],
+                        Expanded(
+                          child: TextField(
+                            controller: _textCtrl,
+                            focusNode: _inputFocus,
+                            style: const TextStyle(color: SpyceColors.white),
+                            minLines: 1,
+                            maxLines: 4,
+                            decoration: const InputDecoration(
+                              hintText: 'Message…',
+                              contentPadding: EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 12,
+                              ),
+                            ),
+                            onSubmitted: (_) => _send(),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        IconButton.filled(
+                          onPressed: sending ? null : _send,
+                          style: IconButton.styleFrom(
+                            backgroundColor: SpyceColors.chatFlame,
+                            foregroundColor: SpyceColors.white,
+                          ),
+                          icon: const Icon(Icons.send_rounded),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
               ],
             ),
           ),
