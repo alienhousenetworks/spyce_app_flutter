@@ -72,9 +72,8 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
     super.initState();
     _load();
   }
-  /// Sexuality is immutable once set (set during account opening).
-  bool get _isSexualityLocked =>
-      (profile?.sexualityId?.trim().isNotEmpty ?? false);
+  /// Temporarily unlocked so users can edit sexuality.
+  bool get _isSexualityLocked => false;
   Future<void> _load() async {
     setState(() {
       loading = true;
