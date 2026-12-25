@@ -3100,8 +3100,11 @@ class UserProfile {
 
     String? labelOf(dynamic v) {
       if (v == null) return null;
-      if (v is Map) return (v['name'] ?? v['label'])?.toString();
-      return v.toString();
+      final raw = v is Map
+          ? (v['name'] ?? v['label'])?.toString()
+          : v.toString();
+      if (raw == null || raw.trim().isEmpty) return null;
+      return raw;
     }
 
     List<String> idList(dynamic v) {

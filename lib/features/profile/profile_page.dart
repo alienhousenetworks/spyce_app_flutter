@@ -98,30 +98,55 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
         ...loaded.languageLabels,
         ...loaded.languageIds,
       ]);
+      final loadedSexualities = results[1] as List<CatalogOption>;
       final loadedIntents = results[2] as List<CatalogOption>;
-      final rawIntentId = loaded.intentId?.trim() ?? '';
-      final rawIntentLabel = loaded.intentLabel?.trim() ?? '';
-      final matchedIntent = loadedIntents.where((o) {
-        final oid = o.id.trim().toLowerCase();
-        final oname = o.name.trim().toLowerCase();
-        return (rawIntentId.isNotEmpty &&
-                (oid == rawIntentId.toLowerCase() ||
-                    oname == rawIntentId.toLowerCase())) ||
-            (rawIntentLabel.isNotEmpty &&
-                (oid == rawIntentLabel.toLowerCase() ||
-                    oname == rawIntentLabel.toLowerCase()));
-      }).firstOrNull;
+      final loadedGenders = results[3] as List<CatalogOption>;
+      CatalogOption? matchOpt(
+        List<CatalogOption> opts,
+        String? rawId,
+        String? rawLabel,
+      ) {
+        final id = rawId?.trim().toLowerCase() ?? '';
+        final label = rawLabel?.trim().toLowerCase() ?? '';
+        if (id.isEmpty && label.isEmpty) return null;
+        return opts.where((o) {
+          final oid = o.id.trim().toLowerCase();
+          final oname = o.name.trim().toLowerCase();
+          return (id.isNotEmpty && (oid == id || oname == id)) ||
+              (label.isNotEmpty && (oid == label || oname == label));
+        }).firstOrNull;
+      }
+
+      final matchedIntent = matchOpt(
+        loadedIntents,
+        loaded.intentId,
+        loaded.intentLabel,
+      );
+      final matchedSexuality = matchOpt(
+        loadedSexualities,
+        loaded.sexualityId,
+        loaded.sexualityLabel,
+      );
+      final matchedGender = matchOpt(
+        loadedGenders,
+        loaded.genderId,
+        loaded.genderLabel,
+      );
       setState(() {
         profile = loaded.copyWith(
           intentId: matchedIntent?.id ?? loaded.intentId,
           intentLabel: matchedIntent?.name ?? loaded.intentLabel,
+          sexualityId: matchedSexuality?.id ?? loaded.sexualityId,
+          sexualityLabel: matchedSexuality?.name ?? loaded.sexualityLabel,
+          genderId: matchedGender?.id ?? loaded.genderId,
+          genderLabel: matchedGender?.name ?? loaded.genderLabel,
           languageLabels: fixedLangs.isNotEmpty
               ? fixedLangs
               : loaded.languageLabels,
         );
-        sexualityOpts = results[1] as List<CatalogOption>;
+        sexualityOpts = loadedSexualities;
         intentOpts = loadedIntents;
-        genderOpts = results[3] as List<CatalogOption>;
+        genderOpts = loadedGenders;
         turnOnOpts = results[4] as List<CatalogOption>;
         languageOpts = langs;
         loading = false;
@@ -192,7 +217,10 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
     }
   }
 
-  Future<void> _patch(Map<String, dynamic> fields) async {
+  Future<bool> _patch(
+    Map<String, dynamic> fields, {
+    UserProfile? rollbackTo,
+  }) async {
     setState(() => saving = true);
     try {
       final updated = await ref
@@ -201,7 +229,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
       debugPrint(
         'PROFILE_PATCH intent=${updated.raw['intent']} detail=${updated.raw['intent_detail']}',
       );
-      if (!mounted) return;
+      if (!mounted) return true;
       setState(() {
         profile = updated;
         saving = false;
@@ -209,19 +237,29 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(const SnackBar(content: Text('Saved')));
+      return true;
     } on ApiException catch (e) {
-      if (!mounted) return;
-      setState(() => saving = false);
+      if (!mounted) return false;
+      setState(() {
+        if (rollbackTo != null) profile = rollbackTo;
+        saving = false;
+      });
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(e.message)));
+      return false;
     } catch (_) {
-      // Offline optimistic merge
-      if (!mounted) return;
-      setState(() => saving = false);
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Saved locally (offline)')));
+      if (!mounted) return false;
+      setState(() {
+        if (rollbackTo != null) profile = rollbackTo;
+        saving = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not save. Check your connection and try again.'),
+        ),
+      );
+      return false;
     }
   }
 
@@ -254,9 +292,12 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
       ).showSnackBar(SnackBar(content: Text(e.message)));
     } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Saved locally (offline)')));
+      setState(() => profile = prev);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not save. Check your connection and try again.'),
+        ),
+      );
     }
   }
 
@@ -555,19 +596,53 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
           }
         });
       }
-      await _patch({field: selected});
-      if (!mounted) return;
-// Server PATCH response may omit the label; keep what the user picked.
+      final saved = await _patch({field: selected}, rollbackTo: prev);
+      if (!mounted || !saved) return;
+      // Fallback if an older server omits *_detail.name in the PATCH response.
       final cur = profile;
-      if (cur != null && picked != null && field == 'intent') {
-        final label = cur.intentLabel?.trim() ?? '';
-        if (label.isEmpty || label == picked.id) {
-          setState(() {
-            profile = cur.copyWith(
-              intentId: picked.id,
-              intentLabel: picked.name,
-            );
-          });
+      if (cur != null && picked != null) {
+        if (field == 'intent') {
+          final label = cur.intentLabel?.trim() ?? '';
+          if (label.isEmpty || label == picked.id) {
+            setState(() {
+              profile = cur.copyWith(
+                intentId: picked.id,
+                intentLabel: picked.name,
+              );
+            });
+          }
+        } else if (field == 'sexuality') {
+          final label = cur.sexualityLabel?.trim() ?? '';
+          if (label.isEmpty || label == picked.id) {
+            setState(() {
+              profile = cur.copyWith(
+                sexualityId: picked.id,
+                sexualityLabel: picked.name,
+              );
+            });
+          }
+          final prevSeq = ref.read(discoverySettingsSyncProvider)?.seq ?? 0;
+          final currentMin = profile?.agePreferenceMin ?? 18;
+          final currentMax = profile?.agePreferenceMax ?? 100;
+          final currentDist = (profile?.isDiscoveryAnywhere ?? true)
+              ? 0
+              : (profile?.effectiveDistanceKm ?? 0);
+          ref.read(discoverySettingsSyncProvider.notifier).state = (
+            minAge: currentMin,
+            maxAge: currentMax,
+            distanceKm: currentDist,
+            seq: prevSeq + 1,
+          );
+        } else if (field == 'gender') {
+          final label = cur.genderLabel?.trim() ?? '';
+          if (label.isEmpty || label == picked.id) {
+            setState(() {
+              profile = cur.copyWith(
+                genderId: picked.id,
+                genderLabel: picked.name,
+              );
+            });
+          }
         }
       }
     }
