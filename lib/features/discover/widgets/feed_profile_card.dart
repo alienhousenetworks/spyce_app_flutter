@@ -35,6 +35,7 @@ class FeedProfileCard extends ConsumerStatefulWidget {
     this.liked = false,
     this.messaged = false,
     this.showLikeButton = true,
+    this.onSubPageChanged,
   });
 
   final FeedProfile profile;
@@ -46,6 +47,7 @@ class FeedProfileCard extends ConsumerStatefulWidget {
   final bool liked;
   final bool messaged;
   final bool showLikeButton;
+  final ValueChanged<int>? onSubPageChanged;
 
   @override
   ConsumerState<FeedProfileCard> createState() => _FeedProfileCardState();
@@ -116,7 +118,10 @@ class _FeedProfileCardState extends ConsumerState<FeedProfileCard> {
                   ),
                   dragStartBehavior: DragStartBehavior.down,
                   itemCount: pages.length,
-                  onPageChanged: (i) => setState(() => _page = i),
+                  onPageChanged: (i) {
+                    setState(() => _page = i);
+                    widget.onSubPageChanged?.call(i);
+                  },
                   itemBuilder: (context, index) {
                     return RepaintBoundary(
                       child: switch (pages[index]) {
