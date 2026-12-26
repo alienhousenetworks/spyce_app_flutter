@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter_image_compress/flutter_image_compress.dart';
@@ -1575,6 +1576,10 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
   late bool _isOnline;
   String? _lastSeen;
   bool _myProfilePaused = false;
+  bool _peerTyping = false;
+  Timer? _peerTypingTimer;
+  Timer? _myTypingStopTimer;
+  DateTime? _lastTypingSentAt;
   WebSocketChannel? _ws;
   StreamSubscription<dynamic>? _wsSub;
   Timer? _wsHeartbeat;
@@ -1735,6 +1740,10 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
 
       final hadSameId = messages.any((m) => m.id == incoming.id);
       setState(() {
+        if (!incoming.isMe) {
+          _peerTyping = false;
+          _peerTypingTimer?.cancel();
+        }
         messages = upsertIncomingWsMessage(messages, incoming);
       });
       unawaited(ChatLocalStore.instance.save(widget.conversationId, messages));
@@ -1768,7 +1777,57 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
         messages = next;
       });
       unawaited(ChatLocalStore.instance.save(widget.conversationId, messages));
+    } else if (type == 'typing') {
+      final senderId = data['user_id']?.toString();
+      final myId = ref.read(authControllerProvider).user?.id;
+      if (senderId != null && myId != null && senderId == myId) return;
+      final status = data['status']?.toString().toLowerCase();
+      _peerTypingTimer?.cancel();
+      if (status == 'start') {
+        if (!_peerTyping) {
+          setState(() => _peerTyping = true);
+        }
+        _peerTypingTimer = Timer(const Duration(seconds: 5), () {
+          if (mounted && _peerTyping) {
+            setState(() => _peerTyping = false);
+          }
+        });
+      } else if (status == 'stop' && _peerTyping) {
+        setState(() => _peerTyping = false);
+      }
     }
+  }
+
+  void _emitTyping(String status) {
+    final ws = _ws;
+    if (ws == null) return;
+    try {
+      ws.sink.add(jsonEncode({'type': 'typing', 'status': status}));
+    } catch (_) {}
+  }
+
+  void _onComposerChanged(String value) {
+    if (_myProfilePaused) return;
+    final hasText = value.trim().isNotEmpty;
+    if (!hasText) {
+      _myTypingStopTimer?.cancel();
+      _myTypingStopTimer = null;
+      _emitTyping('stop');
+      _lastTypingSentAt = null;
+      return;
+    }
+    final now = DateTime.now();
+    if (_lastTypingSentAt == null ||
+        now.difference(_lastTypingSentAt!) >
+            const Duration(milliseconds: 2500)) {
+      _lastTypingSentAt = now;
+      _emitTyping('start');
+    }
+    _myTypingStopTimer?.cancel();
+    _myTypingStopTimer = Timer(const Duration(seconds: 3), () {
+      _lastTypingSentAt = null;
+      _emitTyping('stop');
+    });
   }
 
   /// Re-fetch conversation list presence for this peer (fresh online/last_seen).
@@ -1811,6 +1870,11 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
     }
     _highlightTimer?.cancel();
     _confessionExpiryTimer?.cancel();
+    _peerTypingTimer?.cancel();
+    _myTypingStopTimer?.cancel();
+    if (_lastTypingSentAt != null) {
+      _emitTyping('stop');
+    }
     _wsHeartbeat?.cancel();
     _wsReconnect?.cancel();
     _wsSub?.cancel();
@@ -2281,6 +2345,12 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
     if (_myProfilePaused) return;
     final text = _textCtrl.text.trim();
     if (text.isEmpty || sending) return;
+    _myTypingStopTimer?.cancel();
+    _myTypingStopTimer = null;
+    if (_lastTypingSentAt != null) {
+      _lastTypingSentAt = null;
+      _emitTyping('stop');
+    }
     final myId = ref.read(authControllerProvider).user?.id ?? 'me';
     final clientMessageId = 'local-${const Uuid().v4()}';
     final replyPreview = _replyingTo != null
@@ -3430,6 +3500,23 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 AnimatedSize(
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeOutCubic,
+                  alignment: Alignment.bottomLeft,
+                  child: _peerTyping
+                      ? Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: _TypingIndicatorBubble(
+                              avatarUrl: _peerImage,
+                              name: _peerTitle,
+                            ),
+                          ),
+                        )
+                      : const SizedBox.shrink(),
+                ),
+                AnimatedSize(
                   duration: const Duration(milliseconds: 160),
                   curve: Curves.easeOut,
                   child: _replyingTo == null
@@ -3512,6 +3599,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
                                 vertical: 12,
                               ),
                             ),
+                            onChanged: _onComposerChanged,
                             onSubmitted: (_) => _send(),
                           ),
                         ),
@@ -4893,5 +4981,138 @@ class _DeliveryTicks extends StatelessWidget {
       case ChatDeliveryStatus.none:
         return const SizedBox.shrink();
     }
+  }
+}
+
+/// Premium SPYCE-styled typing indicator bubble shown when the peer is typing.
+class _TypingIndicatorBubble extends StatefulWidget {
+  const _TypingIndicatorBubble({this.avatarUrl, this.name});
+
+  final String? avatarUrl;
+  final String? name;
+
+  @override
+  State<_TypingIndicatorBubble> createState() => _TypingIndicatorBubbleState();
+}
+
+class _TypingIndicatorBubbleState extends State<_TypingIndicatorBubble>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1350),
+  )..repeat();
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        if (widget.avatarUrl != null && widget.avatarUrl!.trim().isNotEmpty) ...[
+          NetworkAvatar(
+            url: widget.avatarUrl,
+            size: 26,
+            name: widget.name ?? '?',
+          ),
+          const SizedBox(width: 8),
+        ],
+        AnimatedBuilder(
+          animation: _ctrl,
+          builder: (context, _) {
+            final t = _ctrl.value;
+            final pulse = 0.85 + 0.15 * math.sin(t * 2 * math.pi);
+            return Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: const Color(0xFF0B0F17),
+                borderRadius: const BorderRadius.only(
+                  topLeft: Radius.circular(18),
+                  topRight: Radius.circular(18),
+                  bottomRight: Radius.circular(18),
+                  bottomLeft: Radius.circular(6),
+                ),
+                border: Border.all(
+                  color: SpyceColors.chatFlame.withValues(alpha: 0.45),
+                  width: 1.0,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: SpyceColors.chatFlame.withValues(alpha: 0.22 * pulse),
+                    blurRadius: 14,
+                    spreadRadius: 0.5,
+                  ),
+                ],
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Transform.scale(
+                    scale: pulse,
+                    child: const Text('🔥', style: TextStyle(fontSize: 13)),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    'cooking',
+                    style: GoogleFonts.dmSans(
+                      color: Colors.white.withValues(alpha: 0.85),
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 0.2,
+                    ),
+                  ),
+                  const SizedBox(width: 7),
+                  for (var i = 0; i < 3; i++) ...[
+                    if (i > 0) const SizedBox(width: 4),
+                    _TypingDot(phase: (t + i * 0.18) % 1.0),
+                  ],
+                ],
+              ),
+            );
+          },
+        ),
+      ],
+    );
+  }
+}
+
+class _TypingDot extends StatelessWidget {
+  const _TypingDot({required this.phase});
+
+  final double phase;
+
+  @override
+  Widget build(BuildContext context) {
+    final wave = math.sin(phase * 2 * math.pi);
+    final lift = wave > 0 ? -4.0 * wave : 0.0;
+    final opacity = 0.4 + 0.6 * ((wave + 1) / 2);
+    return Transform.translate(
+      offset: Offset(0, lift),
+      child: Container(
+        width: 6,
+        height: 6,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: Color.lerp(
+            SpyceColors.chatFlame,
+            const Color(0xFFFFB347),
+            ((wave + 1) / 2).clamp(0.0, 1.0),
+          )!.withValues(alpha: opacity),
+          boxShadow: wave > 0.3
+              ? [
+                  BoxShadow(
+                    color: SpyceColors.chatFlame.withValues(alpha: 0.5),
+                    blurRadius: 6,
+                  ),
+                ]
+              : null,
+        ),
+      ),
+    );
   }
 }
