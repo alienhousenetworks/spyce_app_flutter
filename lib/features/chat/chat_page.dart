@@ -135,6 +135,13 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
   final Map<String, ({String text, DateTime at})> _localPreview = {};
   Timer? _pollTimer;
   DateTime? _lastUnreadHydrateAt;
+  WebSocketChannel? _notifyWs;
+  StreamSubscription<dynamic>? _notifySub;
+  Timer? _notifyReconnect;
+  bool _notifyConnecting = false;
+  bool _chatsDisposed = false;
+  final Set<String> _typingConvIds = {};
+  final Map<String, Timer> _typingTimers = {};
 
   Future<void> _rememberLocalPreview(String conversationId) async {
     final myId = ref.read(authControllerProvider).user?.id;
@@ -186,6 +193,7 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _load();
+    _connectNotifyWs();
     unawaited(LocalPush.clearAllMessages());
     _pollTimer = Timer.periodic(const Duration(seconds: 15), (_) {
       if (mounted) _load(silent: true);
@@ -194,9 +202,113 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
 
   @override
   void dispose() {
+    _chatsDisposed = true;
     _pollTimer?.cancel();
+    _notifyReconnect?.cancel();
+    for (final t in _typingTimers.values) {
+      t.cancel();
+    }
+    _typingTimers.clear();
+    unawaited(_notifySub?.cancel());
+    try {
+      _notifyWs?.sink.close();
+    } catch (_) {}
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  Future<void> _connectNotifyWs() async {
+    if (_chatsDisposed || _notifyWs != null || _notifyConnecting) return;
+    _notifyConnecting = true;
+    try {
+      final ticket = await ref.read(authRepositoryProvider).getWsTicket();
+      if (_chatsDisposed || ticket == null || ticket.isEmpty) {
+        _scheduleNotifyReconnect();
+        return;
+      }
+      final url = Env.notificationsWs(ticket);
+      final channel = WebSocketChannel.connect(Uri.parse(url));
+      _notifyWs = channel;
+      await channel.ready.timeout(const Duration(seconds: 10));
+      if (_chatsDisposed) {
+        channel.sink.close();
+        return;
+      }
+      await _notifySub?.cancel();
+      _notifySub = channel.stream.listen(
+        _onNotifyWsFrame,
+        onError: (_) => _scheduleNotifyReconnect(),
+        onDone: _scheduleNotifyReconnect,
+      );
+    } catch (_) {
+      _scheduleNotifyReconnect();
+    } finally {
+      _notifyConnecting = false;
+    }
+  }
+
+  void _scheduleNotifyReconnect() {
+    final oldSub = _notifySub;
+    final oldWs = _notifyWs;
+    _notifySub = null;
+    _notifyWs = null;
+    unawaited(oldSub?.cancel());
+    try {
+      oldWs?.sink.close();
+    } catch (_) {}
+    if (_chatsDisposed) return;
+    _notifyReconnect?.cancel();
+    _notifyReconnect = Timer(const Duration(seconds: 5), () {
+      if (!_chatsDisposed && _notifyWs == null) {
+        unawaited(_connectNotifyWs());
+      }
+    });
+  }
+
+  void _onNotifyWsFrame(dynamic raw) {
+    if (!mounted || raw is! String) return;
+    Map<String, dynamic> data;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return;
+      data = Map<String, dynamic>.from(decoded);
+    } catch (_) {
+      return;
+    }
+    final type = data['type']?.toString();
+    final inner = data['data'] is Map
+        ? Map<String, dynamic>.from(data['data'] as Map)
+        : data;
+    final convId = (inner['conversation_id'] ?? data['conversation_id'])
+        ?.toString()
+        .trim();
+    if (convId == null || convId.isEmpty) return;
+
+    if (type == 'typing') {
+      final senderId = (inner['user_id'] ?? data['user_id'])?.toString();
+      final myId = ref.read(authControllerProvider).user?.id;
+      if (senderId != null && myId != null && senderId == myId) return;
+      final status = (inner['status'] ?? data['status'])
+          ?.toString()
+          .toLowerCase();
+      _setConvTyping(convId, status == 'start');
+    } else if (type == 'new_message') {
+      _setConvTyping(convId, false);
+    }
+  }
+
+  void _setConvTyping(String convId, bool isTyping) {
+    _typingTimers.remove(convId)?.cancel();
+    if (isTyping) {
+      final changed = _typingConvIds.add(convId);
+      if (changed && mounted) setState(() {});
+      _typingTimers[convId] = Timer(const Duration(seconds: 5), () {
+        _typingTimers.remove(convId);
+        if (_typingConvIds.remove(convId) && mounted) setState(() {});
+      });
+    } else {
+      if (_typingConvIds.remove(convId) && mounted) setState(() {});
+    }
   }
 
   @override
@@ -1484,24 +1596,28 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
                                     Row(
                                       children: [
                                         Expanded(
-                                          child: Text(
-                                            hasMsg
-                                                ? c.lastMessage!
-                                                : 'New match · Tap to say hi',
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              color: c.unreadCount > 0
-                                                  ? SpyceColors.white
-                                                  : hasMsg
-                                                  ? SpyceColors.dark100
-                                                  : SpyceColors.chatFlame,
-                                              fontSize: 13.5,
-                                              fontWeight: c.unreadCount > 0
-                                                  ? FontWeight.w600
-                                                  : FontWeight.w400,
-                                            ),
-                                          ),
+                                          child: _typingConvIds.contains(c.id)
+                                              ? const _InlineTypingIndicator()
+                                              : Text(
+                                                  hasMsg
+                                                      ? c.lastMessage!
+                                                      : 'New match · Tap to say hi',
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    color: c.unreadCount > 0
+                                                        ? SpyceColors.white
+                                                        : hasMsg
+                                                        ? SpyceColors.dark100
+                                                        : SpyceColors.chatFlame,
+                                                    fontSize: 13.5,
+                                                    fontWeight:
+                                                        c.unreadCount > 0
+                                                        ? FontWeight.w600
+                                                        : FontWeight.w400,
+                                                  ),
+                                                ),
                                         ),
                                         if (c.unreadCount > 0) ...[
                                           const SizedBox(width: 8),
@@ -5155,6 +5271,59 @@ class _TypingDot extends StatelessWidget {
               : null,
         ),
       ),
+    );
+  }
+}
+
+/// Compact animated typing indicator shown in place of the preview text on the
+/// main Chats list screen when a peer is typing.
+class _InlineTypingIndicator extends StatefulWidget {
+  const _InlineTypingIndicator();
+
+  @override
+  State<_InlineTypingIndicator> createState() => _InlineTypingIndicatorState();
+}
+
+class _InlineTypingIndicatorState extends State<_InlineTypingIndicator>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1350),
+  )..repeat();
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _ctrl,
+      builder: (context, _) {
+        final t = _ctrl.value;
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('🔥', style: TextStyle(fontSize: 12)),
+            const SizedBox(width: 5),
+            Text(
+              'cooking',
+              style: GoogleFonts.dmSans(
+                color: SpyceColors.chatFlame,
+                fontSize: 13.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(width: 6),
+            for (var i = 0; i < 3; i++) ...[
+              if (i > 0) const SizedBox(width: 3),
+              _TypingDot(phase: (t + i * 0.18) % 1.0),
+            ],
+          ],
+        );
+      },
     );
   }
 }
