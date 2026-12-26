@@ -135,6 +135,8 @@ class IncomingDmWatcher with WidgetsBindingObserver {
           _lastSigByConv[c.id] = _sig(c.lastMessage, c.updatedAt);
         }
         _seeded = true;
+        _ref.read(hasUnreadChatProvider.notifier).state =
+            convos.any((c) => c.unreadCount > 0);
         return;
       }
 
@@ -161,6 +163,9 @@ class IncomingDmWatcher with WidgetsBindingObserver {
         if (activeConvId != null && activeConvId == c.id) {
           continue;
         }
+        // Always keep the navbar Chat unread dot lit even if the user clears
+        // tray/banner notifications.
+        _ref.read(hasUnreadChatProvider.notifier).state = true;
         // Skip if FCM already showed the banner for this chat within 10s.
         final fcmAt = _fcmNotifiedAtMs[c.id] ?? 0;
         if (nowMs - fcmAt < 10000) continue;

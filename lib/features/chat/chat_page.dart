@@ -49,6 +49,9 @@ import '../premium/subscription_paywall.dart';
 /// Increment to silently refresh the Chat tab (new matches + conversations).
 final chatListRefreshProvider = StateProvider<int>((ref) => 0);
 
+/// True when any conversation has unread incoming messages (drives navbar dot).
+final hasUnreadChatProvider = StateProvider<bool>((ref) => false);
+
 /// Emitted whenever the user leaves/unmatches a chat so Discover immediately
 /// clears local session match/like state for that peer and refreshes the feed.
 final unmatchedPeerEventProvider =
@@ -295,6 +298,8 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
       convos = _applyLocalPreview(convos);
       final myId = ref.read(authControllerProvider).user?.id;
       convos = await _hydrateUnreadCounts(convos, chat, myId);
+      ref.read(hasUnreadChatProvider.notifier).state =
+          convos.any((c) => c.unreadCount > 0);
       await inboxCache.saveConversations(convos);
 
       // Permission: profile gender+sexuality flag AND /received/ API flag.
@@ -1361,15 +1366,18 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
                             ),
                           );
                           if (c.unreadCount > 0 && mounted) {
+                            final updated = items
+                                .map(
+                                  (x) => x.id == c.id
+                                      ? x.copyWith(unreadCount: 0)
+                                      : x,
+                                )
+                                .toList();
                             setState(() {
-                              items = items
-                                  .map(
-                                    (x) => x.id == c.id
-                                        ? x.copyWith(unreadCount: 0)
-                                        : x,
-                                  )
-                                  .toList();
+                              items = updated;
                             });
+                            ref.read(hasUnreadChatProvider.notifier).state =
+                                updated.any((x) => x.unreadCount > 0);
                           }
                           await context.push(
                             '/app/chat/${c.id}',

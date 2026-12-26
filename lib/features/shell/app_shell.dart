@@ -202,6 +202,7 @@ class _AppShellState extends ConsumerState<AppShell>
 
     final i = widget.navigationShell.currentIndex;
     final confessionNotesCount = ref.watch(incomingConfessionNotesCountProvider);
+    final hasUnreadChat = ref.watch(hasUnreadChatProvider);
 
     return PopScope(
       canPop: false,
@@ -261,6 +262,7 @@ class _AppShellState extends ConsumerState<AppShell>
                           asset: 'assets/icons/nav_chat.png',
                           label: 'Chat',
                           selected: i == 2,
+                          showDot: hasUnreadChat,
                           onTap: () => _onTap(2),
                         ),
                         _NavItem(
@@ -295,6 +297,7 @@ class _NavItem extends StatelessWidget {
     required this.selected,
     required this.onTap,
     this.badgeCount = 0,
+    this.showDot = false,
   });
 
   final IconData? icon;
@@ -304,6 +307,7 @@ class _NavItem extends StatelessWidget {
   final bool selected;
   final VoidCallback onTap;
   final int badgeCount;
+  final bool showDot;
 
   static const _greyscale = ColorFilter.matrix(<double>[
     0.2126,
@@ -397,6 +401,30 @@ class _NavItem extends StatelessWidget {
                               fontWeight: FontWeight.w800,
                               height: 1.1,
                             ),
+                          ),
+                        ),
+                      )
+                    else if (showDot)
+                      Positioned(
+                        right: -4,
+                        top: -2,
+                        child: Container(
+                          width: 9,
+                          height: 9,
+                          decoration: BoxDecoration(
+                            color: SpyceColors.flame,
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: SpyceColors.dark900,
+                              width: 1.4,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: SpyceColors.flame.withValues(alpha: 0.65),
+                                blurRadius: 6,
+                                spreadRadius: 0.5,
+                              ),
+                            ],
                           ),
                         ),
                       ),
