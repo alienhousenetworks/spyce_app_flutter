@@ -58,11 +58,15 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   PendingPush.payload = payload;
   // Data-only FCM (no notification block) never hits the system tray.
   if (message.notification == null && wantsAlert) {
-    await LocalPush.show(
-      payload: payload,
-      title: message.notification?.title,
-      body: message.notification?.body,
-    );
+    try {
+      await LocalPush.show(
+        payload: payload,
+        title: message.notification?.title,
+        body: message.notification?.body,
+      );
+    } catch (e) {
+      debugPrint('[FCM] background LocalPush.show failed: $e');
+    }
   }
 }
 

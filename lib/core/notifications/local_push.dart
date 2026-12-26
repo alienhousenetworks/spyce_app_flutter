@@ -215,6 +215,7 @@ class LocalPush {
       color: const Color(0xFFD83A14),
       groupKey: _messagesGroupKey,
       setAsGroupSummary: true,
+      groupAlertBehavior: GroupAlertBehavior.children,
       styleInformation: InboxStyleInformation(
         lines,
         contentTitle: summaryText,
@@ -295,6 +296,7 @@ class LocalPush {
       color: const Color(0xFFD83A14),
       groupKey: _likesGroupKey,
       setAsGroupSummary: true,
+      groupAlertBehavior: GroupAlertBehavior.children,
       styleInformation: InboxStyleInformation(
         const [],
         contentTitle: summary,
@@ -392,6 +394,7 @@ class LocalPush {
       playSound: true,
       enableVibration: true,
       groupKey: groupKey,
+      groupAlertBehavior: GroupAlertBehavior.all,
     );
     try {
       await _plugin.show(
@@ -416,6 +419,7 @@ class LocalPush {
         playSound: true,
         enableVibration: true,
         groupKey: groupKey,
+        groupAlertBehavior: GroupAlertBehavior.all,
       );
       await _plugin.show(
         id,
