@@ -1660,6 +1660,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
       final ticket = await ref.read(authRepositoryProvider).getWsTicket();
       if (_disposed) return;
       if (ticket == null || ticket.isEmpty) {
+        if (kDebugMode) debugPrint('[ChatWS] empty ticket — scheduling reconnect');
         _scheduleWsReconnect();
         return;
       }
@@ -1672,11 +1673,18 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
         return;
       }
       _wsReconnectAttempt = 0;
+      if (kDebugMode) debugPrint('[ChatWS] connected conv=${widget.conversationId}');
       await _wsSub?.cancel();
       _wsSub = channel.stream.listen(
         _onWsFrame,
-        onError: (_) => _scheduleWsReconnect(),
-        onDone: _scheduleWsReconnect,
+        onError: (Object e) {
+          if (kDebugMode) debugPrint('[ChatWS] stream error: $e');
+          _scheduleWsReconnect();
+        },
+        onDone: () {
+          if (kDebugMode) debugPrint('[ChatWS] closed code=${channel.closeCode} reason=${channel.closeReason}');
+          _scheduleWsReconnect();
+        },
       );
       _wsHeartbeat?.cancel();
       _wsHeartbeat = Timer.periodic(const Duration(seconds: 25), (_) {
@@ -1684,7 +1692,8 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
           _ws?.sink.add(jsonEncode({'type': 'heartbeat'}));
         } catch (_) {}
       });
-    } catch (_) {
+    } catch (e) {
+      if (kDebugMode) debugPrint('[ChatWS] connect failed: $e');
       _scheduleWsReconnect();
     } finally {
       _wsConnecting = false;
@@ -1797,6 +1806,9 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
     } else if (type == 'typing') {
       final senderId = data['user_id']?.toString();
       final myId = ref.read(authControllerProvider).user?.id;
+      if (kDebugMode) {
+        debugPrint('[Typing][RX] status=${data['status']} sender=$senderId me=$myId');
+      }
       if (senderId != null && myId != null && senderId == myId) return;
       final status = data['status']?.toString().toLowerCase();
       _peerTypingTimer?.cancel();
@@ -1817,10 +1829,16 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
 
   void _emitTyping(String status) {
     final ws = _ws;
-    if (ws == null) return;
+    if (ws == null) {
+      if (kDebugMode) debugPrint('[Typing][TX] skipped status=$status (ws is null)');
+      return;
+    }
     try {
       ws.sink.add(jsonEncode({'type': 'typing', 'status': status}));
-    } catch (_) {}
+      if (kDebugMode) debugPrint('[Typing][TX] sent status=$status');
+    } catch (e) {
+      if (kDebugMode) debugPrint('[Typing][TX] failed status=$status err=$e');
+    }
   }
 
   void _onComposerChanged(String value) {
