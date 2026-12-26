@@ -798,6 +798,10 @@ class ChatRepository {
     await _api.post('/messages/$messageId/seen/');
   }
 
+  Future<void> markConversationRead(String conversationId) async {
+    await _api.post('/conversations/$conversationId/mark-read/');
+  }
+
   Future<void> leaveConversation(String id) async {
     await _api.post('/conversations/$id/leave/');
   }

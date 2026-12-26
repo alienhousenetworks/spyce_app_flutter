@@ -134,6 +134,7 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
   /// Newest message known on this phone, shown until the server catches up.
   final Map<String, ({String text, DateTime at})> _localPreview = {};
   Timer? _pollTimer;
+  DateTime? _lastUnreadHydrateAt;
 
   Future<void> _rememberLocalPreview(String conversationId) async {
     final myId = ref.read(authControllerProvider).user?.id;
@@ -297,7 +298,15 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
       if (!mounted) return;
       convos = _applyLocalPreview(convos);
       final myId = ref.read(authControllerProvider).user?.id;
-      convos = await _hydrateUnreadCounts(convos, chat, myId);
+      final now = DateTime.now();
+      final shouldHydrateUnread =
+          !silent ||
+          _lastUnreadHydrateAt == null ||
+          now.difference(_lastUnreadHydrateAt!) >= const Duration(seconds: 45);
+      if (shouldHydrateUnread) {
+        _lastUnreadHydrateAt = now;
+        convos = await _hydrateUnreadCounts(convos, chat, myId);
+      }
       ref.read(hasUnreadChatProvider.notifier).state =
           convos.any((c) => c.unreadCount > 0);
       await inboxCache.saveConversations(convos);
@@ -2166,10 +2175,10 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
     );
   }
 
-  /// Mark unread *text* messages as seen.
+  /// Mark unread *text* messages as seen using a single bulk request.
   /// Media is only marked when the user opens it (view-once must not auto-delete).
   Future<void> _markIncomingSeen(List<ChatMessage> list) async {
-    final chat = ref.read(chatRepositoryProvider);
+    final pendingIds = <String>[];
     for (final m in list) {
       if (m.isMe || m.isSeen || m.id.isEmpty || m.id.startsWith('local-')) {
         continue;
@@ -2177,12 +2186,17 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
       // Never auto-open / auto-delete media
       if (m.isMedia) continue;
       if (_markedSeen.contains(m.id)) continue;
-      _markedSeen.add(m.id);
-      try {
-        await chat.markSeen(m.id);
-      } catch (_) {
-        _markedSeen.remove(m.id);
-      }
+      pendingIds.add(m.id);
+    }
+    if (pendingIds.isEmpty) return;
+
+    _markedSeen.addAll(pendingIds);
+    try {
+      await ref
+          .read(chatRepositoryProvider)
+          .markConversationRead(widget.conversationId);
+    } catch (_) {
+      _markedSeen.removeAll(pendingIds);
     }
   }
 
@@ -2435,9 +2449,11 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
         if (e.isSubscriptionRequired) {
           _showSubscriptionSnackBar(context);
         } else {
-          final msg = e.message.trim().isNotEmpty
-              ? e.message.trim()
-              : 'Could not send message.';
+          final msg = e.statusCode == 429
+              ? 'Sending too fast — wait a moment and try again.'
+              : e.message.trim().isNotEmpty
+                  ? e.message.trim()
+                  : 'Could not send message.';
           final messenger = ScaffoldMessenger.of(context);
           messenger.hideCurrentSnackBar();
           messenger.showSnackBar(
