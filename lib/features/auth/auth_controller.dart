@@ -596,10 +596,26 @@ class AuthController extends StateNotifier<AuthState> {
 
   /// [turnstileToken]: only used when the server runs Turnstile (the widget
   /// lives on the email step). With reCAPTCHA a token is minted invisibly.
-  Future<bool> signInWithGoogle({String? turnstileToken}) async {
+  Future<bool> signInWithGoogle({String? turnstileToken}) => _signInWith(
+    FirebaseAuthService.signInWithGoogle,
+    name: 'Google',
+    turnstileToken: turnstileToken,
+  );
+
+  Future<bool> signInWithApple({String? turnstileToken}) => _signInWith(
+    FirebaseAuthService.signInWithApple,
+    name: 'Apple',
+    turnstileToken: turnstileToken,
+  );
+
+  Future<bool> _signInWith(
+    Future<FirebaseSession?> Function() openSheet, {
+    required String name,
+    String? turnstileToken,
+  }) async {
     state = state.copyWith(loading: true, clearError: true, clearMessage: true);
     try {
-      final session = await FirebaseAuthService.signInWithGoogle();
+      final session = await openSheet();
       if (session == null) {
         state = state.copyWith(loading: false);
         return false;
@@ -620,17 +636,15 @@ class AuthController extends StateNotifier<AuthState> {
         captcha: captcha.fields,
       );
     } on ApiException catch (e) {
-      debugPrint('🔴 [AuthController] Google sign-in ApiException: ${e.fullDetail}');
+      debugPrint('🔴 [AuthController] $name sign-in ApiException: ${e.fullDetail}');
       state = state.copyWith(loading: false, error: e.message);
       return false;
     } catch (e, stack) {
-      debugPrint('🔴 [AuthController] Google sign-in error: $e\n$stack');
-      final msg = e.toString().replaceFirst('Exception: ', '').replaceFirst('StateError: ', '');
+      debugPrint('🔴 [AuthController] $name sign-in error: $e\n$stack');
       state = state.copyWith(
         loading: false,
-        error: msg.isNotEmpty
-            ? msg
-            : 'Google Sign-In failed. You can still sign in with an email code.',
+        error:
+            '$name sign-in failed. Try again, or sign in with an email code.',
       );
       return false;
     }
@@ -670,7 +684,7 @@ class AuthController extends StateNotifier<AuthState> {
       if (e.data is Map &&
           (e.data as Map)['code'] == 'captcha_failed' &&
           state.turnstileRequired) {
-        // New Google account in Turnstile mode: the widget is on the email step.
+        // New Google / Apple account in Turnstile mode: the widget is on the email step.
         try {
           await FirebaseAuthService.signOut();
         } catch (_) {}
@@ -678,7 +692,7 @@ class AuthController extends StateNotifier<AuthState> {
           loading: false,
           step: AuthStep.email,
           mode: AuthMode.signUp,
-          error: 'Complete the security check below, then tap Continue with Google.',
+          error: 'Complete the security check below, then tap the sign-in button again.',
         );
         return false;
       }

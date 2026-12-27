@@ -1,23 +1,11 @@
 import 'dart:io';
 
-import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import '../theme/spyce_colors.dart';
 import '../../shared/widgets/image_crop_page.dart';
-
-/// Android 13+ / iOS 14+ system photo pickers do not need library permission.
-/// Requesting [Permission.photos] and bailing on deny is what blocked uploads.
-Future<bool> canUseSystemPhotoPicker() async {
-  if (Platform.isIOS) return true;
-  if (Platform.isAndroid) {
-    final info = await DeviceInfoPlugin().androidInfo;
-    return info.version.sdkInt >= 33;
-  }
-  return true;
-}
 
 Future<bool> ensureCameraPermission(BuildContext context) async {
   final status = await Permission.camera.request();
@@ -35,22 +23,8 @@ Future<bool> ensureCameraPermission(BuildContext context) async {
 }
 
 Future<bool> ensureGalleryPermission(BuildContext context) async {
-  if (await canUseSystemPhotoPicker()) return true;
-
-  PermissionStatus status = await Permission.photos.request();
-  if (status.isGranted || status.isLimited) return true;
-  status = await Permission.storage.request();
-  if (status.isGranted || status.isLimited) return true;
-  if (!context.mounted) return false;
-  ScaffoldMessenger.of(context).showSnackBar(
-    SnackBar(
-      content: const Text('Photo library permission is required'),
-      action: status.isPermanentlyDenied
-          ? SnackBarAction(label: 'Settings', onPressed: openAppSettings)
-          : null,
-    ),
-  );
-  return false;
+  // The system picker hands over only the chosen photo, on every version.
+  return true;
 }
 
 Future<ImageSource?> chooseImageSource(BuildContext context) {
@@ -146,10 +120,10 @@ Future<XFile?> pickProfileImage(
     );
     if (cropped == null) return null;
     return XFile(cropped.path);
-  } catch (e) {
+  } catch (_) {
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not open photos: $e')),
+        const SnackBar(content: Text('Could not open your photos. Try again.')),
       );
     }
     return null;

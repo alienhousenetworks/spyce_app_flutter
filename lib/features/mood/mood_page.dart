@@ -20,6 +20,8 @@ class _MoodPageState extends ConsumerState<MoodPage> {
   final selected = <String>{};
   bool loading = true;
   bool saving = false;
+  bool loadFailed = false;
+  bool hadMoods = false;
 
   @override
   void initState() {
@@ -28,29 +30,30 @@ class _MoodPageState extends ConsumerState<MoodPage> {
   }
 
   Future<void> _load() async {
-    final results = await Future.wait([
-      ref.read(optionsRepositoryProvider).moods().catchError((_) => <CatalogOption>[]),
-      ref
-          .read(profileRepositoryProvider)
-          .getMyProfile()
-          .catchError((_) => const UserProfile(id: 'me')),
-    ]);
+    setState(() {
+      loading = true;
+      loadFailed = false;
+    });
+    final List<Object> results;
+    try {
+      results = await Future.wait<Object>([
+        ref.read(optionsRepositoryProvider).moods(),
+        ref.read(profileRepositoryProvider).getMyProfile(),
+      ]);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        loading = false;
+        loadFailed = true;
+      });
+      return;
+    }
     if (!mounted) return;
     final list = results[0] as List<CatalogOption>;
     final me = results[1] as UserProfile;
-    final resolvedMoods = list.isNotEmpty
-        ? list
-        : const [
-            CatalogOption(id: '1', name: 'Soft', emoji: '🌸'),
-            CatalogOption(id: '2', name: 'Chaotic', emoji: '⚡'),
-            CatalogOption(id: '3', name: 'Flirty', emoji: '😏'),
-            CatalogOption(id: '4', name: 'Deep', emoji: '🌊'),
-            CatalogOption(id: '5', name: 'Chill', emoji: '😌'),
-            CatalogOption(id: '6', name: 'Hot', emoji: '🔥'),
-          ];
     final activeKeys = me.moods.map((s) => s.trim().toLowerCase()).toSet();
     final preselected = <String>{};
-    for (final m in resolvedMoods) {
+    for (final m in list) {
       final nameLower = m.name.trim().toLowerCase();
       final withEmoji = m.emoji != null
           ? '${m.emoji} ${m.name}'.trim().toLowerCase()
@@ -62,7 +65,9 @@ class _MoodPageState extends ConsumerState<MoodPage> {
       }
     }
     setState(() {
-      moods = resolvedMoods;
+      moods = list;
+      loadFailed = list.isEmpty;
+      hadMoods = me.moods.isNotEmpty;
       selected
         ..clear()
         ..addAll(preselected.take(3));
@@ -71,7 +76,8 @@ class _MoodPageState extends ConsumerState<MoodPage> {
   }
 
   Future<void> _save() async {
-    if (selected.isEmpty) {
+    // Saving with nothing chosen takes the current moods off again.
+    if (selected.isEmpty && !hadMoods) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Pick up to 3 moods')),
       );
@@ -105,6 +111,16 @@ class _MoodPageState extends ConsumerState<MoodPage> {
       ),
       body: loading
           ? const Center(child: CircularProgressIndicator(color: SpyceColors.pink))
+          : loadFailed
+          ? EmptyState(
+              icon: Icons.cloud_off_outlined,
+              title: 'Could not load moods',
+              subtitle: 'Check your connection and try again.',
+              action: TextButton(
+                onPressed: _load,
+                child: const Text('Try again'),
+              ),
+            )
           : Padding(
               padding: const EdgeInsets.all(20),
               child: Column(
@@ -156,7 +172,9 @@ class _MoodPageState extends ConsumerState<MoodPage> {
                     ),
                   ),
                   SpycePrimaryButton(
-                    label: 'Save mood',
+                    label: selected.isEmpty && hadMoods
+                        ? 'Remove mood'
+                        : 'Save mood',
                     loading: saving,
                     onPressed: _save,
                   ),

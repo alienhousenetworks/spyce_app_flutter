@@ -61,7 +61,13 @@ class _PeerProfilePageState extends ConsumerState<PeerProfilePage> {
     unawaited(ref.read(peerPresenceProvider.notifier).refresh());
     _presenceTimer = Timer.periodic(
       const Duration(seconds: 20),
-      (_) => unawaited(ref.read(peerPresenceProvider.notifier).refresh()),
+      (_) {
+        // Not while the app is in the background.
+        if (WidgetsBinding.instance.lifecycleState ==
+            AppLifecycleState.resumed) {
+          unawaited(ref.read(peerPresenceProvider.notifier).refresh());
+        }
+      },
     );
   }
 

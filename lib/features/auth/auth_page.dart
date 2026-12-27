@@ -25,8 +25,11 @@ class AuthPage extends ConsumerWidget {
     WidgetRef ref,
     AuthController ctrl, {
     String? turnstileToken,
+    bool apple = false,
   }) async {
-    final ok = await ctrl.signInWithGoogle(turnstileToken: turnstileToken);
+    final ok = apple
+        ? await ctrl.signInWithApple(turnstileToken: turnstileToken)
+        : await ctrl.signInWithGoogle(turnstileToken: turnstileToken);
     if (!context.mounted || !ok) return false;
     _navigateToNext(context, ref);
     return true;
@@ -82,6 +85,8 @@ class AuthPage extends ConsumerWidget {
                     onSignIn: ctrl.chooseSignIn,
                     onSignUp: ctrl.chooseSignUp,
                     onGoogle: () => _completeFirebase(context, ref, ctrl),
+                    onApple: () =>
+                        _completeFirebase(context, ref, ctrl, apple: true),
                   ),
                   AuthStep.email => EmailStep(
                     key: const ValueKey('email'),
@@ -100,6 +105,13 @@ class AuthPage extends ConsumerWidget {
                       ref,
                       ctrl,
                       turnstileToken: turnstileToken,
+                    ),
+                    onApple: (turnstileToken) => _completeFirebase(
+                      context,
+                      ref,
+                      ctrl,
+                      turnstileToken: turnstileToken,
+                      apple: true,
                     ),
                     keyboardVisible: keyboardVisible,
                   ),

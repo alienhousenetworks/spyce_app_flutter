@@ -22,6 +22,7 @@ class EmailStep extends StatefulWidget {
     required this.onSwitchMode,
     required this.onSendOtp,
     required this.onGoogle,
+    this.onApple,
     this.keyboardVisible = false,
   });
 
@@ -40,6 +41,7 @@ class EmailStep extends StatefulWidget {
   /// [turnstileToken] is null unless [turnstileRequired].
   final Future<bool> Function(String email, String? turnstileToken) onSendOtp;
   final Future<bool> Function(String? turnstileToken) onGoogle;
+  final Future<bool> Function(String? turnstileToken)? onApple;
   final bool keyboardVisible;
 
   @override
@@ -104,6 +106,15 @@ class _EmailStepState extends State<EmailStep> {
       await widget.onGoogle(_captchaToken);
     } finally {
       if (mounted) setState(() => _googleBusy = false);
+      _resetTurnstile();
+    }
+  }
+
+  Future<void> _handleApple() async {
+    if (widget.loading) return;
+    try {
+      await widget.onApple?.call(_captchaToken);
+    } finally {
       _resetTurnstile();
     }
   }
@@ -258,6 +269,12 @@ class _EmailStepState extends State<EmailStep> {
                   loading: widget.loading && _googleBusy,
                   onPressed: widget.loading ? null : _handleGoogle,
                 ),
+                if (showAppleSignIn && widget.onApple != null) ...[
+                  const SizedBox(height: 12),
+                  AppleSignInButton(
+                    onPressed: widget.loading ? null : _handleApple,
+                  ),
+                ],
                 TextButton(
                   onPressed: widget.loading ? null : widget.onSwitchMode,
                   child: Text(

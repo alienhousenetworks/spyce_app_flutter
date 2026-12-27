@@ -67,6 +67,33 @@ class FirebaseAuthService {
     }
   }
 
+  /// Apple's own sheet (iPhone only). Null when the user closed it.
+  static Future<FirebaseSession?> signInWithApple() async {
+    await ensureInitialized();
+    final provider = AppleAuthProvider()
+      ..addScope('email')
+      ..addScope('name');
+    try {
+      final userCred = await FirebaseAuth.instance.signInWithProvider(provider);
+      final token = await userCred.user?.getIdToken();
+      if (token == null || token.isEmpty) {
+        throw StateError('Firebase did not return an ID token.');
+      }
+      return FirebaseSession(
+        idToken: token,
+        email: (userCred.user?.email ?? '').trim(),
+      );
+    } on FirebaseAuthException catch (e) {
+      debugPrint('[AUTH] Apple sign-in: ${e.code} ${e.message}');
+      if (e.code == 'canceled' ||
+          e.code == 'web-context-canceled' ||
+          e.code == 'web-context-cancelled') {
+        return null;
+      }
+      rethrow;
+    }
+  }
+
   static Future<FirebaseSession> _exchangeGoogleAccount(
     GoogleSignInAccount account,
   ) async {

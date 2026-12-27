@@ -14,6 +14,7 @@ class WelcomeStep extends StatelessWidget {
     required this.onSignIn,
     required this.onSignUp,
     required this.onGoogle,
+    this.onApple,
     this.loading = false,
     this.error,
   });
@@ -21,6 +22,7 @@ class WelcomeStep extends StatelessWidget {
   final VoidCallback onSignIn;
   final VoidCallback onSignUp;
   final VoidCallback onGoogle;
+  final VoidCallback? onApple;
   final bool loading;
   final String? error;
 
@@ -123,6 +125,12 @@ class WelcomeStep extends StatelessWidget {
                 loading: loading,
                 onPressed: loading ? null : onGoogle,
               ),
+              if (showAppleSignIn && onApple != null) ...[
+                const SizedBox(height: 12),
+                AppleSignInButton(
+                  onPressed: loading ? null : onApple,
+                ),
+              ],
               if (error != null) ...[
                 const SizedBox(height: 12),
                 Text(

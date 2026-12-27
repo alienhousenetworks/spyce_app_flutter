@@ -356,11 +356,14 @@ class FeedRepository {
       if (refresh) 'refresh': true,
     };
     final f = filters ?? {};
-    if (f['min_age'] != null && f['min_age'] != 18) {
-      query['min_age'] = f['min_age'];
-    }
-    if (f['max_age'] != null && f['max_age'] != 100) {
-      query['max_age'] = f['max_age'];
+    final minAge = (f['min_age'] as num?)?.toInt() ?? 18;
+    final maxAge = (f['max_age'] as num?)?.toInt() ?? 100;
+    if (minAge != 18 || maxAge != 100) {
+      // Always both ends, otherwise the server fills in the saved preference.
+      query['min_age'] = minAge;
+      query['max_age'] = maxAge;
+    } else if (f['any_age'] == true) {
+      query['any_age'] = true;
     }
     if (f['intent'] != null && '${f['intent']}'.isNotEmpty) {
       query['intent'] = f['intent'];
@@ -576,7 +579,13 @@ class ProfileRepository {
 
   /// POST /images/upload/ multipart field `image`.
   /// Prefer sync 201 `{status: ok, id, image_url}`; async 202 returns `job_id`.
-  Future<Map<String, dynamic>> uploadImage(String filePath) async {
+  ///
+  /// [replaceImageId]: the server swaps that photo for the new one only after
+  /// the new one is accepted, and then answers with `replaced: true`.
+  Future<Map<String, dynamic>> uploadImage(
+    String filePath, {
+    String? replaceImageId,
+  }) async {
     final name = filePath.split(RegExp(r'[/\\]')).last;
     final lower = name.toLowerCase();
     final contentType = lower.endsWith('.png')
@@ -587,6 +596,8 @@ class ProfileRepository {
                 ? 'image/heic'
                 : 'image/jpeg';
     final form = FormData.fromMap({
+      if (replaceImageId != null && replaceImageId.isNotEmpty)
+        'replace_image_id': replaceImageId,
       'image': await MultipartFile.fromFile(
         filePath,
         filename: name.isEmpty ? 'photo.jpg' : name,

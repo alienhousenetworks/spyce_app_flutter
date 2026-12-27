@@ -160,19 +160,19 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
       await _loadSavedDiscoveryTheme();
     } catch (e, st) {
       debugPrint('THEME_DEBUG _load FAILED: $e\n$st');
-      final user = ref.read(authControllerProvider).user;
       if (!mounted) return;
+      final message = e is ApiException
+          ? e.message
+          : 'Check your connection and try again.';
       setState(() {
-        profile = UserProfile(
-          id: user?.id ?? 'me',
-          username: user?.username ?? 'you',
-          bio: 'Complete your profile to shine on the feed.',
-          bgId: 'B01',
-          bgVariantId: 'B01-coral',
-          isDiscoverable: true,
-        );
+        error = message;
         loading = false;
       });
+      if (profile != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not refresh your profile. $message')),
+        );
+      }
     }
   }
 
@@ -1492,11 +1492,13 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
       if (!await downloaded.exists() || await downloaded.length() == 0) {
         throw Exception('Empty image download');
       }
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
         setState(() => saving = false);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not load photo for editing: $e')),
+          const SnackBar(
+            content: Text('Could not load this photo. Try again.'),
+          ),
         );
       }
       return;
@@ -1576,24 +1578,29 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
     });
     final repo = ref.read(profileRepositoryProvider);
     try {
-      if (replaceImageId != null && replaceImageId.isNotEmpty) {
+      final replacing = replaceImageId != null && replaceImageId.isNotEmpty;
+      // The old photo stays until the new one is accepted.
+      final uploadRes = await repo.uploadImage(
+        compressedFile.path,
+        replaceImageId: replaceImageId,
+      );
+      Future<void> removeOldPhoto(Map<String, dynamic>? result) async {
+        // Servers without photo replacement only add the new photo.
+        if (!replacing || result?['replaced'] == true) return;
         try {
           await repo.deleteImage(replaceImageId);
         } on ApiException catch (e) {
-          // Continue upload but surface delete failure for testing
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text('Replace delete warning: ${e.fullDetail}'),
-                duration: const Duration(seconds: 5),
+          if (e.statusCode == 404 || !mounted) return; // already gone
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'The new photo is saved, but the old one could not be removed. Please delete it yourself.',
               ),
-            );
-          }
-        } catch (_) {
-          // Continue upload even if delete fails (e.g. already gone)
+            ),
+          );
         }
       }
-      final uploadRes = await repo.uploadImage(compressedFile.path);
+
       if (!mounted) return;
 
       final status = (uploadRes['status'] ?? '').toString().toLowerCase();
@@ -1606,6 +1613,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
 
       if (readyImmediately) {
         // Sync upload (201): photo is already on the profile
+        await removeOldPhoto(uploadRes);
         // Bust any previously failed CachedNetworkImage entries
         await CachedNetworkImage.evictFromCache(
           (uploadRes['image_url'] ?? '').toString(),
@@ -1635,11 +1643,13 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
         ).showSnackBar(const SnackBar(content: Text('Uploading photo…')));
         var ready = false;
         String? processError;
+        Map<String, dynamic>? jobResult;
         if (jobId.isNotEmpty) {
           debugPrint('UPLOAD_JOB_ID=$jobId');
           final job = await _pollUploadJob(jobId);
           if (!mounted) return;
           if (job != null) {
+            jobResult = job;
             final js = (job['status'] ?? '').toString().toLowerCase();
             if (js == 'ok' || js == 'success') {
               ready = true;
@@ -1661,6 +1671,8 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
         }
         if (!mounted) return;
         if (ready) {
+          await removeOldPhoto(jobResult);
+          if (!mounted) return;
           await _load();
           if (!mounted) return;
           if (preserveSlotIndex != null) {
@@ -1696,8 +1708,8 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
       setState(() => pendingLocalPhotoPath = null);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(e.fullDetail),
-          duration: const Duration(seconds: 10),
+          content: Text(e.message),
+          duration: const Duration(seconds: 6),
         ),
       );
     } catch (e) {
@@ -2300,6 +2312,20 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
       return const Scaffold(
         backgroundColor: SpyceColors.dark950,
         body: SpyceLoadingView(message: 'Loading your profile…'),
+      );
+    }
+    if (profile == null) {
+      return Scaffold(
+        backgroundColor: SpyceColors.dark950,
+        body: EmptyState(
+          icon: Icons.cloud_off_outlined,
+          title: 'Could not load your profile',
+          subtitle: error,
+          action: TextButton(
+            onPressed: _load,
+            child: const Text('Try again'),
+          ),
+        ),
       );
     }
 

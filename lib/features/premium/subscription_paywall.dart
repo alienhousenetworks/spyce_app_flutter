@@ -117,7 +117,15 @@ class _SubscriptionPaywallState extends ConsumerState<SubscriptionPaywall> {
     if (!result.success) {
       if (!mounted) return;
       setState(() => _loading = false);
-      if (result.status == PurchaseStatus.pending) {
+      if (result.usedByOtherAccount) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'This purchase already belongs to another Spyce account. Log in to that account to use it.',
+            ),
+          ),
+        );
+      } else if (result.status == PurchaseStatus.pending) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(

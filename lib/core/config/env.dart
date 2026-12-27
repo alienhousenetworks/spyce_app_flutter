@@ -65,6 +65,11 @@ class Env {
     defaultValue: '',
   );
 
+  /// "Continue with Apple" on iPhone. Switch on with
+  /// `--dart-define=APPLE_SIGN_IN=true` once the Apple provider is enabled in
+  /// Firebase and the App ID has the "Sign in with Apple" capability.
+  static const bool appleSignIn = bool.fromEnvironment('APPLE_SIGN_IN');
+
   /// reCAPTCHA Enterprise configuration
   static const bool captchaVerificationActive = bool.fromEnvironment(
     'CAPTCHA_VERIFICATION_ACTIVE',

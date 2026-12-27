@@ -19,7 +19,8 @@ class ApiException implements Exception {
       code == 'subscription_required' ||
       data?['requires_subscription'] == true ||
       data?['code'] == 'subscription_required' ||
-      message.toLowerCase().contains('subscription');
+      (statusCode == 403 &&
+          message.toLowerCase().contains('subscription'));
 
   /// Full server response for debugging / testing (status + body).
   String get fullDetail {

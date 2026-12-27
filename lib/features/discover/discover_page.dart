@@ -97,15 +97,23 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
       if (name == null || name.isEmpty) {
         ref.read(authControllerProvider.notifier).refreshViewerIdentity();
       }
-      _seedFiltersFromProfile();
     });
     unawaited(_startFeed());
   }
+
+  /// Every full reload gets a number; answers of older reloads are ignored.
+  int _loadSeq = 0;
+  int _thinPages = 0;
+  int _warmingTries = 0;
+  int _appendFailures = 0;
+  Timer? _retryTimer;
 
   Future<void> _startFeed() async {
     await Future.wait([
       _restoreLiked(),
       _refreshMatchedUsers(pruneCurrent: false),
+      // Before the first request, so the feed is loaded once and not twice.
+      _seedFiltersFromProfile(),
     ]);
     if (mounted) await _load(0);
   }
@@ -390,7 +398,9 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
   /// switch to Near me / city in filters; we do not apply profile radius here.
   Future<void> _seedFiltersFromProfile() async {
     try {
-      final p = await ref.read(profileRepositoryProvider).getMyProfile();
+      final p =
+          ref.read(appPreloadProvider)?.profile ??
+          await ref.read(profileRepositoryProvider).getMyProfile();
       if (!mounted) return;
       _myProfile = p;
       final minAge = p.agePreferenceMin ?? 18;
@@ -411,9 +421,6 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
         filters.remove('city_lat');
         filters.remove('city_lon');
       });
-      if (minAge != 18 || maxAge != 100) {
-        await _load(0);
-      }
     } catch (_) {
       // Keep default Anywhere
     }
@@ -421,6 +428,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
 
   @override
   void dispose() {
+    _retryTimer?.cancel();
     _pageCtrl.dispose();
     super.dispose();
   }
@@ -564,7 +572,9 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     loadingMore = false;
     locationBanner = res.locationMessage;
     if (profiles.isEmpty && res.emptyReason != null) {
-      error = res.emptyReason;
+      error = res.emptyReason == 'warming'
+          ? 'We are still looking for people for you. Try again in a moment.'
+          : res.emptyReason;
     } else {
       error = null;
     }
@@ -575,6 +585,13 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     bool append = false,
     bool refresh = false,
   }) async {
+    _retryTimer?.cancel();
+    if (!append) {
+      _loadSeq++;
+      _thinPages = 0;
+      _appendFailures = 0;
+    }
+    final seq = _loadSeq;
     if (cursor == 0 &&
         !append &&
         !refresh &&
@@ -615,7 +632,13 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
       final Future<void>? matchesSync = (cursor == 0 && !append)
           ? _refreshMatchedUsers(pruneCurrent: false)
           : null;
-      final activeFilters = _varietyMode ? _relaxedFilters() : filters;
+      final activeFilters = {
+        ...(_varietyMode ? _relaxedFilters() : filters),
+        // Full range picked although the saved preference is narrower.
+        'any_age':
+            (_myProfile?.agePreferenceMin ?? 18) > 18 ||
+            (_myProfile?.agePreferenceMax ?? 100) < 100,
+      };
       final res = await ref
           .read(feedRepositoryProvider)
           .getFeed(
@@ -626,23 +649,42 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
       if (matchesSync != null) {
         await matchesSync;
       }
-      if (!mounted) return;
+      if (!mounted || seq != _loadSeq) return;
 
       if (res.profileIncomplete && _myProfile == null) {
         try {
           _myProfile = await ref.read(profileRepositoryProvider).getMyProfile();
         } catch (_) {}
+        if (!mounted || seq != _loadSeq) return;
       }
 
+      final countBefore = append ? profiles.length : 0;
       setState(() => _ingestFeed(res, append: append));
       if (_isProfileIncomplete) return;
+      _appendFailures = 0;
+
+      // The server is still building the list: ask again shortly.
+      if (profiles.isEmpty &&
+          res.emptyReason == 'warming' &&
+          _warmingTries < 4) {
+        _warmingTries++;
+        setState(() => loading = true);
+        _retryTimer = Timer(const Duration(seconds: 2), () {
+          if (mounted && seq == _loadSeq) unawaited(_load(0));
+        });
+        return;
+      }
+      _warmingTries = 0;
 
       // If pruning matched profiles left too few cards, prefetch immediately
       // so the user doesn't hit a dead swipe at the end of a tiny batch.
       if (hasMore &&
           !loadingMore &&
           nextCursor != null &&
-          profiles.length <= 3) {
+          profiles.length <= 3 &&
+          // Pages that bring nobody new must not be fetched without end.
+          (_thinPages = profiles.length > countBefore ? 0 : _thinPages + 1) <
+              5) {
         unawaited(_load(nextCursor!, append: true));
         return;
       }
@@ -661,8 +703,10 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
         return;
       }
     } on ApiException catch (e) {
-      if (!mounted) return;
-      if (e.isSubscriptionRequired || e.isForbidden) {
+      if (!mounted || seq != _loadSeq) return;
+      if (append && !e.isSubscriptionRequired) {
+        _onAppendFailed(cursor, seq);
+      } else if (e.isSubscriptionRequired) {
         setState(() {
           showPaywall = true;
           paywallStatus = SubscriptionStatus(
@@ -681,28 +725,48 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
           error = e.message;
           loading = false;
           loadingMore = false;
-          if (!append) profiles = [];
+          profiles = [];
         });
       }
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || seq != _loadSeq) return;
+      if (append) {
+        _onAppendFailed(cursor, seq);
+        return;
+      }
       setState(() {
-        if (!append) {
-          profiles = [];
-          error = 'Could not load profiles. Pull to refresh.';
-        }
+        profiles = [];
+        error = 'Could not load profiles. Check your connection and refresh.';
         loading = false;
         loadingMore = false;
         hasMore = false;
       });
     } finally {
-      if (mounted && (loading || loadingMore)) {
+      if (mounted &&
+          seq == _loadSeq &&
+          !(_retryTimer?.isActive ?? false) &&
+          (loading || loadingMore)) {
         setState(() {
           loading = false;
           loadingMore = false;
         });
       }
     }
+  }
+
+  /// One failed page is not the end of the feed: keep the place, try again.
+  void _onAppendFailed(int cursor, int seq) {
+    setState(() => loadingMore = false);
+    if (_appendFailures >= 3) {
+      _showToast('Could not load more people. Tap refresh to try again.');
+      return;
+    }
+    _appendFailures++;
+    _retryTimer = Timer(Duration(seconds: 3 * _appendFailures), () {
+      if (mounted && seq == _loadSeq && !loadingMore) {
+        unawaited(_load(cursor, append: true));
+      }
+    });
   }
 
   bool _isLiked(FeedProfile p) {
@@ -912,15 +976,6 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
           minAge,
           100.0,
         );
-        // Keep at least a 10-year gap between the two handles
-        if (maxAge - minAge < 10) {
-          if (minAge <= 90) {
-            maxAge = minAge + 10;
-          } else {
-            minAge = 90;
-            maxAge = 100;
-          }
-        }
         // 0 = Anywhere; 1–1000 = radius. Default Anywhere.
         var distance = (filters['distance'] as num?)?.toDouble() ?? 0;
         var anywhere = distance <= 0;
@@ -1089,18 +1144,8 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                         ),
                         activeColor: SpyceColors.flame,
                         onChanged: (v) => setModal(() {
-                          const gap = 10.0;
-                          var s = v.start;
-                          var e = v.end;
-                          if (e - s < gap) {
-                            if (s != minAge) {
-                              s = e - gap; // left handle was dragged
-                            } else {
-                              e = s + gap; // right handle was dragged
-                            }
-                          }
-                          minAge = s.clamp(18.0, 90.0);
-                          maxAge = e.clamp(28.0, 100.0);
+                          minAge = v.start;
+                          maxAge = v.end;
                         }),
                       ),
                     ),
@@ -1737,8 +1782,10 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                           _isProfileIncomplete = false;
                           loading = true;
                         });
-                        _seedFiltersFromProfile();
-                        _load(0, refresh: true);
+                        unawaited(() async {
+                          await _seedFiltersFromProfile();
+                          if (mounted) await _load(0, refresh: true);
+                        }());
                       },
                     )
                   : profiles.isEmpty && !_showVarietyBridge

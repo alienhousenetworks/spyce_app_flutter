@@ -15,16 +15,22 @@ final iapServiceProvider = Provider<IAPService>((ref) {
   return service;
 });
 
+enum _VerifyOutcome { credited, usedByOtherAccount, failed }
+
 /// Outcome of backend verification for a store purchase.
 class IAPVerificationResult {
   const IAPVerificationResult({
     required this.productId,
     required this.success,
     required this.status,
+    this.usedByOtherAccount = false,
   });
 
   final String productId;
   final bool success;
+
+  /// The purchase was already credited to a different Spyce account.
+  final bool usedByOtherAccount;
   final PurchaseStatus status;
 }
 
@@ -178,12 +184,13 @@ class IAPService {
         // launch so it can be retried, and Google refunds it automatically if
         // it is never acknowledged, so a wrongly rejected purchase is never
         // charged without being credited.
-        final bool shouldComplete = await _verifyWithBackend(purchase);
-        if (shouldComplete) await _finish(purchase);
+        final outcome = await _verifyWithBackend(purchase);
+        if (outcome != _VerifyOutcome.failed) await _finish(purchase);
         if (!_verificationController.isClosed) {
           _verificationController.add(IAPVerificationResult(
             productId: purchase.productID,
-            success: shouldComplete,
+            success: outcome == _VerifyOutcome.credited,
+            usedByOtherAccount: outcome == _VerifyOutcome.usedByOtherAccount,
             status: purchase.status,
           ));
         }
@@ -214,7 +221,7 @@ class IAPService {
   }
 
   /// Server-side validation with Django backend
-  Future<bool> _verifyWithBackend(PurchaseDetails purchase) async {
+  Future<_VerifyOutcome> _verifyWithBackend(PurchaseDetails purchase) async {
     try {
       final platform = Platform.isIOS ? 'apple' : 'google';
       final receiptData = purchase.verificationData.serverVerificationData;
@@ -240,17 +247,19 @@ class IAPService {
       }
 
       final response = await _apiClient.post<dynamic>(endpoint, data: payload);
-      return response != null;
+      // Also when this purchase was confirmed twice: the server answers
+      // `already_processed` with the balance, without adding minutes again.
+      return response != null ? _VerifyOutcome.credited : _VerifyOutcome.failed;
     } on ApiException catch (e) {
-      // 409 = this transaction was already verified and credited earlier
-      // (e.g. the app died before completing it). Finish it now, otherwise
-      // Google refunds a purchase the user already received.
-      if (e.statusCode == 409) return true;
+      // 409 = already used by a different Spyce account. Finish it, otherwise
+      // the store keeps sending it (and refunds minutes that were received),
+      // but do not tell this account that it got something.
+      if (e.statusCode == 409) return _VerifyOutcome.usedByOtherAccount;
       debugPrint('[IAP] Backend verification failed (${e.statusCode}): ${e.message}');
-      return false;
+      return _VerifyOutcome.failed;
     } catch (e) {
       debugPrint('[IAP] Backend verification failed: $e');
-      return false;
+      return _VerifyOutcome.failed;
     }
   }
 
