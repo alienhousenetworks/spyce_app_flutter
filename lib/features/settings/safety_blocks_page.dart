@@ -43,13 +43,20 @@ class _SafetyBlocksPageState extends ConsumerState<SafetyBlocksPage> {
         loading = false;
         error = e.message;
       });
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
       setState(() {
         loading = false;
-        error = '$e';
+        error = 'Could not load your blocked people. Pull down to try again.';
       });
     }
+  }
+
+  static String _nameOf(BlockedUser user) {
+    final username = user.username?.trim() ?? '';
+    if (username.isNotEmpty) return '@$username';
+    final name = user.displayName?.trim() ?? '';
+    return name.isNotEmpty ? name : 'User';
   }
 
   Future<void> _unblock(BlockedUser user) async {
@@ -80,12 +87,16 @@ class _SafetyBlocksPageState extends ConsumerState<SafetyBlocksPage> {
       if (!mounted) return;
       setState(() => blocks.removeWhere((b) => b.id == user.id));
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Unblocked @${user.username ?? 'user'}')),
+        SnackBar(content: Text('Unblocked ${_nameOf(user)}')),
       );
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not unblock: $e')),
+        SnackBar(
+          content: Text(
+            e is ApiException ? e.message : 'Could not unblock. Try again.',
+          ),
+        ),
       );
     }
   }
@@ -147,13 +158,12 @@ class _SafetyBlocksPageState extends ConsumerState<SafetyBlocksPage> {
                   leading: CircleAvatar(
                     backgroundColor: SpyceColors.dark600,
                     child: Text(
-                      (b.username ?? '?').isEmpty
-                          ? '?'
-                          : b.username![0].toUpperCase(),
+                      _nameOf(b).replaceFirst('@', '').characters.first
+                          .toUpperCase(),
                     ),
                   ),
                   title: Text(
-                    b.username != null ? '@${b.username}' : 'User',
+                    _nameOf(b),
                     style: const TextStyle(color: SpyceColors.white),
                   ),
                   trailing: TextButton(

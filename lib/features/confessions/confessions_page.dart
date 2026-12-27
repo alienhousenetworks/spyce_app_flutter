@@ -43,9 +43,11 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
   List<ConfessionPost> mine = [];
   bool loading = true;
   bool showMine = false;
-  // Fallback only — replaced by device / profile coordinates in _resolveCoords.
-  double lat = 19.076;
-  double lon = 72.877;
+  String? feedError;
+  String? mineError;
+  // Unknown until the device or the profile gives a position.
+  double? lat;
+  double? lon;
   bool _coordsResolved = false;
 
   Future<void> _resolveCoords() async {
@@ -58,11 +60,13 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
       _coordsResolved = true;
     }
   }
+  int _loadSeq = 0;
   int incomingNotes = 0;
   Timer? _expiryTimer;
   Set<String> _deletedIds = {};
   final Set<String> _reportingIds = {};
   final Set<String> _relatingIds = {};
+  final Set<String> _repostingIds = {};
 
   /// Confession ids the user liked (id -> time liked), kept on the phone.
   final Map<String, int> _relatedAtMs = {};
@@ -232,8 +236,14 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
     _deletedIds = await ChatLocalStore.instance.getDeletedConfessionIds();
   }
 
+  static String _loadErrorText(Object error) =>
+      error is ApiException && error.message.trim().isNotEmpty
+      ? error.message
+      : 'Check your connection and try again.';
+
   Future<void> _load() async {
-    setState(() => loading = true);
+    final seq = ++_loadSeq;
+    setState(() => loading = feed.isEmpty && mine.isEmpty);
     await _loadDeletedIds();
     if (!mounted) return;
     await _restoreRelated();
@@ -249,12 +259,26 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
           .refresh(notifyIfIncreased: false),
     ]);
     if (!mounted) return;
+    final repo = ref.read(socialRepositoryProvider);
+    List<ConfessionPost>? feedList;
+    List<ConfessionPost>? mineList;
+    String? nextFeedError;
+    String? nextMineError;
+    await Future.wait([
+      repo
+          .getFeed(lat: lat, lon: lon)
+          .then<void>((l) => feedList = l)
+          .catchError((Object e) {
+            nextFeedError = _loadErrorText(e);
+          }),
+      repo.getMine().then<void>((l) => mineList = l).catchError((Object e) {
+        nextMineError = _loadErrorText(e);
+      }),
+    ]);
+    // A newer refresh is already running: its answer is the one to show.
+    if (!mounted || seq != _loadSeq) return;
     try {
-      final list = await ref
-          .read(socialRepositoryProvider)
-          .getFeed(lat: lat, lon: lon);
-      if (!mounted) return;
-      final all = list;
+      final all = feedList ?? const <ConfessionPost>[];
       // One slot per root original (backend dedupes; client belt-and-suspenders)
       // Drop confessions past 24 hours / expires_at or deleted locally/remotely.
       final unique = _dedupeByRoot(all)
@@ -313,20 +337,43 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
         );
       }
       setState(() {
-        mine = unique.where((p) => p.isAuthor).toList();
-        // Never show own posts in the interactive public feed
-        feed = unique
-            .where((p) => !p.isAuthor)
-            .map(reconcileRelatedCount)
-            .map(reconcileReposted)
-            .toList();
+        // After a failed request the old list stays on the screen.
+        if (mineList != null) {
+          mine = mineList!
+              .where(
+                (p) =>
+                    !p.isRepost &&
+                    !p.isExpired &&
+                    !p.isDeleted &&
+                    !_deletedIds.contains(p.id),
+              )
+              .map((p) => p.copyWith(isAuthor: true))
+              .toList();
+        }
+        if (feedList != null) {
+          // Never show own posts in the interactive public feed
+          feed = unique
+              .where((p) => !p.isAuthor)
+              .map(reconcileRelatedCount)
+              .map(reconcileReposted)
+              .toList();
+        }
+        feedError = nextFeedError;
+        mineError = nextMineError;
         loading = false;
       });
-    } catch (_) {
+      final failed = showMine ? nextMineError : nextFeedError;
+      final hasOld = showMine ? mine.isNotEmpty : feed.isNotEmpty;
+      if (failed != null && hasOld) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Could not refresh. $failed')));
+      }
+    } catch (e) {
+      debugPrint('[Confessions] could not show the feed: $e');
       if (!mounted) return;
       setState(() {
-        feed = [];
-        mine = [];
+        feedError = 'Something went wrong. Try again.';
         loading = false;
       });
     }
@@ -462,6 +509,39 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
           break;
         }
       }
+      if (!_repostingIds.add(p.id)) return;
+      try {
+        final repo = ref.read(socialRepositoryProvider);
+        if (childRepostId == null) {
+          // Reposted on another phone: the server answers with the id of the
+          // repost that already exists.
+          final res = await repo.repost(p.id);
+          childRepostId = res['id']?.toString() ?? '';
+        }
+        if (childRepostId.isEmpty) {
+          throw ApiException(message: 'Could not remove the repost. Try again.');
+        }
+        try {
+          await repo.deleteConfession(childRepostId);
+        } on ApiException catch (e) {
+          if (e.statusCode != 404) rethrow; // 404 = already gone
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                e is ApiException
+                    ? e.message
+                    : 'Could not remove the repost. Try again.',
+              ),
+            ),
+          );
+        }
+        return;
+      } finally {
+        _repostingIds.remove(p.id);
+      }
       final nowMs = DateTime.now().millisecondsSinceEpoch;
       for (final k in keys) {
         _repostedAtMs.remove(k);
@@ -483,13 +563,6 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
           }).toList();
         });
       }
-      if (childRepostId != null && childRepostId.isNotEmpty) {
-        try {
-          await ref
-              .read(socialRepositoryProvider)
-              .deleteConfession(childRepostId);
-        } catch (_) {}
-      }
       if (mounted) {
         ScaffoldMessenger.of(
           context,
@@ -497,6 +570,7 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
       }
       return;
     }
+    if (!_repostingIds.add(p.id)) return;
     try {
       final res = await ref.read(socialRepositoryProvider).repost(p.id);
       final serverCount = (res['parent_repost_count'] as num?)?.toInt();
@@ -545,6 +619,8 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
       if (!mounted) return;
       final msg = e is ApiException ? e.message : 'Could not repost';
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+    } finally {
+      _repostingIds.remove(p.id);
     }
   }
 
@@ -1003,9 +1079,10 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
       // limited) must surface their own message instead of the EULA prompt.
       if (e.code == 'ugc_eula_required') {
         final accepted = await _promptUgcEulaAcceptance();
-        if (!accepted) return false;
-        await ref.read(socialRepositoryProvider).acceptUgcEula();
-        final created = await ref.read(socialRepositoryProvider).post(
+        if (!accepted || !mounted) return false;
+        final repo = ref.read(socialRepositoryProvider);
+        await repo.acceptUgcEula();
+        final created = await repo.post(
           text: result.text,
           moodTag: result.moodTag,
           stylePreset: result.stylePreset,
@@ -1077,10 +1154,14 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
                         child: showMine
                             ? _MyConfessionsList(
                                 posts: mine,
+                                error: mineError,
+                                onRetry: _load,
                                 onDelete: _deleteConfession,
                               )
                             : _FeedList(
                                 posts: feed,
+                                error: feedError,
+                                onRetry: _load,
                                 reportingIds: _reportingIds,
                                 relatingIds: _relatingIds,
                                 onRelate: _toggleRelated,
@@ -1249,9 +1330,38 @@ class _FeedMineToggle extends StatelessWidget {
 
 // ── Public feed (no own posts, full interactions) ────────────
 
+/// Shown instead of "nothing here" when the server could not be reached.
+class _LoadFailedList extends StatelessWidget {
+  const _LoadFailedList({required this.message, required this.onRetry});
+
+  final String message;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      children: [
+        const SizedBox(height: 80),
+        EmptyState(
+          icon: Icons.cloud_off_outlined,
+          title: 'Could not load',
+          subtitle: message,
+          action: TextButton(
+            onPressed: onRetry,
+            child: const Text('Try again'),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _FeedList extends StatelessWidget {
   const _FeedList({
     required this.posts,
+    required this.error,
+    required this.onRetry,
     required this.reportingIds,
     required this.relatingIds,
     required this.onRelate,
@@ -1261,6 +1371,8 @@ class _FeedList extends StatelessWidget {
   });
 
   final List<ConfessionPost> posts;
+  final String? error;
+  final VoidCallback onRetry;
   final Set<String> reportingIds;
   final Set<String> relatingIds;
   final void Function(ConfessionPost) onRelate;
@@ -1270,6 +1382,9 @@ class _FeedList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (posts.isEmpty && error != null) {
+      return _LoadFailedList(message: error!, onRetry: onRetry);
+    }
     if (posts.isEmpty) {
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
@@ -1577,14 +1692,24 @@ class _FeedList extends StatelessWidget {
 // ── Own confessions: stats only, no like/repost/note ─────────
 
 class _MyConfessionsList extends ConsumerWidget {
-  const _MyConfessionsList({required this.posts, required this.onDelete});
+  const _MyConfessionsList({
+    required this.posts,
+    required this.error,
+    required this.onRetry,
+    required this.onDelete,
+  });
 
   final List<ConfessionPost> posts;
+  final String? error;
+  final VoidCallback onRetry;
   final void Function(ConfessionPost) onDelete;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final noteCounts = ref.watch(receivedConfessionNotesByIdProvider);
+    if (posts.isEmpty && error != null) {
+      return _LoadFailedList(message: error!, onRetry: onRetry);
+    }
     if (posts.isEmpty) {
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),

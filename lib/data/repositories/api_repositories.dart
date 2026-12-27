@@ -916,13 +916,13 @@ class SocialRepository {
   SocialRepository(this._api);
   final ApiClient _api;
 
-  Future<List<ConfessionPost>> getFeed({
-    required double lat,
-    required double lon,
-  }) async {
+  /// Without coordinates the server uses the profile's own location.
+  Future<List<ConfessionPost>> getFeed({double? lat, double? lon}) async {
     final data = await _api.get<dynamic>(
       '/social/feed/',
-      query: {'lat': lat, 'lon': lon},
+      query: {
+        if (lat != null && lon != null) ...{'lat': lat, 'lon': lon},
+      },
     );
     final list = _extractList(data);
     return list

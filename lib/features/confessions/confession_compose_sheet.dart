@@ -287,7 +287,7 @@ class _ConfessionComposePageState extends State<ConfessionComposePage> {
     final result = ConfessionComposeResult(
       text: text,
       stylePreset: _selectedStyle.code,
-      bgTheme: 'OBSIDIAN',
+      bgTheme: _selectedTheme.id,
       moodTag: _selectedMood,
     );
     setState(() {
@@ -411,6 +411,52 @@ class _ConfessionComposePageState extends State<ConfessionComposePage> {
                     ),
                     const SizedBox(width: 8),
                   ],
+                ],
+              ),
+            ),
+
+            const SizedBox(height: 8),
+            // Card colour
+            SizedBox(
+              height: 34,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                children: [
+                  for (final t in ConfessionThemeConfig.allThemes)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 10),
+                      child: Tooltip(
+                        message: t.name,
+                        child: Semantics(
+                          button: true,
+                          selected: t.id == _selectedTheme.id,
+                          label: '${t.name} card colour',
+                          child: InkWell(
+                            customBorder: const CircleBorder(),
+                            onTap: () => setState(() => _selectedTheme = t),
+                            child: Container(
+                              width: 34,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                gradient: t.gradient,
+                                border: Border.all(
+                                  color: t.id == _selectedTheme.id
+                                      ? SpyceColors.pink
+                                      : t.borderColor,
+                                  width: t.id == _selectedTheme.id ? 2 : 1,
+                                ),
+                              ),
+                              child: Icon(
+                                t.icon,
+                                size: 14,
+                                color: t.accentColor,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                 ],
               ),
             ),

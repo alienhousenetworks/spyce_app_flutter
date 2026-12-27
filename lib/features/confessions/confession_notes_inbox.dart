@@ -26,6 +26,7 @@ class _ConfessionNotesInboxPageState
     extends ConsumerState<ConfessionNotesInboxPage> {
   List<ConfessionNoteRequest> items = [];
   bool loading = true;
+  String? error;
   String? actingId;
 
   @override
@@ -35,7 +36,10 @@ class _ConfessionNotesInboxPageState
   }
 
   Future<void> _load() async {
-    setState(() => loading = true);
+    setState(() {
+      loading = items.isEmpty;
+      error = null;
+    });
     try {
       final list =
           await ref.read(socialRepositoryProvider).listConfessionRequests();
@@ -51,10 +55,12 @@ class _ConfessionNotesInboxPageState
         items = list;
         loading = false;
       });
-    } catch (_) {
+    } catch (e) {
       if (!mounted) return;
       setState(() {
-        items = [];
+        error = e is ApiException
+            ? e.message
+            : 'Check your connection and try again.';
         loading = false;
       });
     }
@@ -161,7 +167,23 @@ class _ConfessionNotesInboxPageState
           : RefreshIndicator(
               color: SpyceColors.pink,
               onRefresh: _load,
-              child: items.isEmpty
+              child: items.isEmpty && error != null
+                  ? ListView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      children: [
+                        const SizedBox(height: 100),
+                        EmptyState(
+                          icon: Icons.cloud_off_outlined,
+                          title: 'Could not load your notes',
+                          subtitle: error,
+                          action: TextButton(
+                            onPressed: _load,
+                            child: const Text('Try again'),
+                          ),
+                        ),
+                      ],
+                    )
+                  : items.isEmpty
                   ? ListView(
                       physics: const AlwaysScrollableScrollPhysics(),
                       children: const [
