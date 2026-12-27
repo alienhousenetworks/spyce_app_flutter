@@ -183,5 +183,14 @@ class PushPayload {
 /// Holds a tap/CallKit intent until splash + auth finish.
 class PendingPush {
   PendingPush._();
-  static PushPayload? payload;
+  static PushPayload? _payload;
+
+  static PushPayload? get payload => _payload;
+  static set payload(PushPayload? value) {
+    _payload = value;
+    acceptCall = false;
+  }
+
+  /// The call was already accepted on the lock screen.
+  static bool acceptCall = false;
 }

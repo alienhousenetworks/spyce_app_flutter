@@ -3324,7 +3324,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
                           child: Text('Harassment'),
                         ),
                         DropdownMenuItem(
-                          value: 'INAPPROPRIATE',
+                          value: 'INAPPROPRIATE_CONTENT',
                           child: Text('Inappropriate'),
                         ),
                         DropdownMenuItem(
@@ -3388,7 +3388,11 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
           if (mounted) {
             ScaffoldMessenger.of(
               context,
-            ).showSnackBar(const SnackBar(content: Text('Report submitted')));
+            ).showSnackBar(
+              const SnackBar(
+                content: Text('Report could not be sent. Please try again.'),
+              ),
+            );
           }
         } finally {
           reasonCtrl.dispose();

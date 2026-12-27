@@ -23,6 +23,7 @@ Future<void> handlePushPayload(
   if (!auth.bootstrapped || !auth.isLoggedIn || auth.onboardingComplete != true) {
     // Not ready yet: keep it for consumePendingPush() after login/bootstrap.
     PendingPush.payload = payload;
+    PendingPush.acceptCall = acceptCall;
     return;
   }
   // Dispatching now — don't leave it pending, or the next login (possibly a
@@ -38,8 +39,9 @@ Future<void> consumePendingPush(WidgetRef ref) async {
   if (!auth.bootstrapped || !auth.isLoggedIn || auth.onboardingComplete != true) {
     return;
   }
+  final accept = PendingPush.acceptCall;
   PendingPush.payload = null;
-  await _dispatch(ref, pending);
+  await _dispatch(ref, pending, acceptCall: accept);
 }
 
 Future<void> _dispatch(

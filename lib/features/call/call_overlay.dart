@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
@@ -195,9 +196,10 @@ class CallOverlay extends ConsumerWidget {
                     ),
                     const SizedBox(height: 8),
                     GestureDetector(
-                      onTap: ctrl.toggleDiagnostics,
+                      onTap: kDebugMode ? ctrl.toggleDiagnostics : null,
                       child: Text(
-                        call.phase == CallPhase.active
+                        call.phase == CallPhase.active &&
+                                    call.statusText != 'Reconnecting…'
                             ? _fmt(call.durationSec)
                             : (call.statusText ?? '…'),
                         style: const TextStyle(color: SpyceColors.dark100),
@@ -244,7 +246,7 @@ class CallOverlay extends ConsumerWidget {
                 left: 0,
                 right: 0,
                 child: GestureDetector(
-                  onTap: ctrl.toggleDiagnostics,
+                  onTap: kDebugMode ? ctrl.toggleDiagnostics : null,
                   child: Column(
                     children: [
                       Text(
@@ -256,7 +258,8 @@ class CallOverlay extends ConsumerWidget {
                         ),
                       ),
                       Text(
-                        call.phase == CallPhase.active
+                        call.phase == CallPhase.active &&
+                                    call.statusText != 'Reconnecting…'
                             ? _fmt(call.durationSec)
                             : (call.statusText ?? ''),
                         style: const TextStyle(

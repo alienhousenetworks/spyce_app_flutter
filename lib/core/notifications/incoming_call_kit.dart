@@ -10,7 +10,10 @@ import 'package:flutter_callkit_incoming/flutter_callkit_incoming.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../data/repositories/api_repositories.dart';
 import '../../features/call/call_controller.dart';
+import '../network/api_client.dart';
+import '../storage/token_storage.dart';
 import 'push_payload.dart';
 import 'push_router.dart';
 
@@ -22,10 +25,44 @@ class IncomingCallKit {
 
   WidgetRef? _ref;
   bool _listening = false;
+  static bool _backgroundListening = false;
 
   void bind(WidgetRef ref) {
     _ref = ref;
     _listen();
+  }
+
+  /// The app is closed and only the push handler runs: a decline must still
+  /// reach the server, otherwise the caller hears it ring until the end.
+  void listenForDeclineInBackground() {
+    if (_backgroundListening || _ref != null) return;
+    _backgroundListening = true;
+    FlutterCallkitIncoming.onEvent.listen((CallEvent? event) {
+      if (event?.event != Event.actionCallDecline) return;
+      final callId = _payloadOf(event!).callId;
+      if (callId != null) unawaited(_endOverHttp(callId, 'rejected'));
+    });
+  }
+
+  static Future<void> _endOverHttp(String callId, String reason) async {
+    try {
+      await CallRepository(
+        ApiClient(tokenStorage: TokenStorage()),
+      ).endCall(callId, reason: reason);
+    } catch (e) {
+      debugPrint('[CALLKIT] decline could not be sent: $e');
+    }
+  }
+
+  static PushPayload _payloadOf(CallEvent event) {
+    final body = event.body is Map
+        ? Map<dynamic, dynamic>.from(event.body as Map)
+        : <dynamic, dynamic>{};
+    return PushPayload.fromMap(
+      body['extra'] is Map
+          ? Map<dynamic, dynamic>.from(body['extra'] as Map)
+          : body,
+    );
   }
 
   void _listen() {
@@ -33,13 +70,7 @@ class IncomingCallKit {
     _listening = true;
     FlutterCallkitIncoming.onEvent.listen((CallEvent? event) {
       if (event == null) return;
-      final extra = event.body is Map
-          ? Map<dynamic, dynamic>.from(event.body as Map)
-          : <dynamic, dynamic>{};
-      final nested = extra['extra'] is Map
-          ? Map<dynamic, dynamic>.from(extra['extra'] as Map)
-          : extra;
-      final payload = PushPayload.fromMap(nested);
+      final payload = _payloadOf(event);
       final ref = _ref;
       switch (event.event) {
         case Event.actionCallAccept:
@@ -47,24 +78,36 @@ class IncomingCallKit {
             unawaited(handlePushPayload(ref, payload, acceptCall: true));
           } else {
             PendingPush.payload = payload;
+            PendingPush.acceptCall = true;
           }
         case Event.actionCallDecline:
         case Event.actionCallTimeout:
         case Event.actionCallEnded:
-          if (ref != null) {
-            final callState = ref.read(callControllerProvider);
-            if (callState.isLive || callState.phase == CallPhase.failed) {
-              unawaited(
-                ref.read(callControllerProvider.notifier).hangup(
-                      reason: event.event == Event.actionCallTimeout
-                          ? 'no_answer'
-                          : 'rejected',
-                      silent: true,
-                    ),
-              );
-            }
+          final callState = ref?.read(callControllerProvider);
+          // Closing the ring screen of an old call also fires "ended": never
+          // hang up a different call because of it.
+          final isCurrent =
+              callState != null &&
+              callState.isLive &&
+              (payload.callId == null || payload.callId == callState.callId);
+          if (ref != null && isCurrent) {
+            unawaited(
+              ref.read(callControllerProvider.notifier).hangup(
+                    reason: event.event == Event.actionCallTimeout
+                        ? 'no_answer'
+                        : callState.phase == CallPhase.incoming
+                        ? 'rejected'
+                        : 'ended_by_user',
+                    silent: true,
+                  ),
+            );
+          } else if (payload.callId != null &&
+              event.event == Event.actionCallDecline) {
+            unawaited(_endOverHttp(payload.callId!, 'rejected'));
           }
-          unawaited(FlutterCallkitIncoming.endAllCalls());
+          if (callState?.isLive != true || isCurrent) {
+            unawaited(FlutterCallkitIncoming.endAllCalls());
+          }
         case Event.actionCallIncoming:
         case Event.actionCallStart:
         case Event.actionCallCallback:

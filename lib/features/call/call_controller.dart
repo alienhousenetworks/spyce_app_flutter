@@ -237,6 +237,14 @@ class CallController extends StateNotifier<CallUiState> {
   final _pendingRemoteCandidates = <RTCIceCandidate>[];
   final _pendingLocalCandidates = <Map<String, dynamic>>[];
   final _pendingEnds = <String, String>{};
+
+  /// Outgoing calls that were cancelled before the server told us their id.
+  /// They are ended as soon as that id arrives.
+  final _abandonedCallees = <String>[];
+  bool _initiateSent = false;
+  int _callAttempt = 0;
+  Timer? _recoveryTimer;
+  Timer? _recoveryGiveUp;
   Timer? _connectionTimeout;
   Map<String, dynamic>? _pendingOffer;
   DateTime? _connectedAt;
@@ -264,7 +272,10 @@ class CallController extends StateNotifier<CallUiState> {
       return;
     }
     final userChanged = _listeningUserId != null && _listeningUserId != uid;
-    if (userChanged) _pendingEnds.clear();
+    if (userChanged) {
+      _pendingEnds.clear();
+      _abandonedCallees.clear();
+    }
     _listening = true;
     _listeningUserId = uid;
     final mustReconnect = forceReconnect || userChanged || _ws == null;
@@ -303,6 +314,7 @@ class CallController extends StateNotifier<CallUiState> {
     _wsConnectGen++;
     _listening = false;
     _pendingEnds.clear();
+    _abandonedCallees.clear();
     _listeningUserId = null;
     _reconnectAttempts = 0;
     _reconnectTimer?.cancel();
@@ -386,6 +398,8 @@ class CallController extends StateNotifier<CallUiState> {
     String? conversationId,
   }) async {
     if (state.isLive) return;
+    final attempt = ++_callAttempt;
+    _failedDismissTimer?.cancel();
     final pendingTeardown = _teardownFuture;
     if (pendingTeardown != null) {
       await pendingTeardown;
@@ -401,14 +415,19 @@ class CallController extends StateNotifier<CallUiState> {
     try {
       await ensureRenderers();
     } catch (e) {
-      _showFailed('Could not start video surface: $e');
+      debugPrint('[CALL] video surface failed: $e');
+      _showFailed('Could not start the call. Please try again.');
       return;
     }
+    // The permission question can stay open for a while: another call may
+    // have come in, or this one was replaced.
+    if (attempt != _callAttempt || state.isLive) return;
 
     // Clear any orphaned native CallKit/telecom session from a prior crash
     // before acquiring audio focus and camera/mic for the new call.
     await IncomingCallKit.instance.end(null);
     _isInitiator = true;
+    _initiateSent = false;
     _acceptInFlight = false;
     _metricsSubmitted = false;
     _callLogRecorded = false;
@@ -429,17 +448,23 @@ class CallController extends StateNotifier<CallUiState> {
 
     try {
       await _connectSignaling(forceReconnect: _isSocketStale);
+      // Cancelled while connecting: do not ring the other phone.
+      if (attempt != _callAttempt || state.phase != CallPhase.connecting) {
+        return;
+      }
       // Join the signaling room before ICE gathering so early candidates
       // are not discarded ("no room") on the server.
       debugPrint(
         '[CALL][WS] send initiate callee_id=$peerUserId type=${kind == CallKind.video ? 'VIDEO' : 'VOICE'}',
       );
-      _wsSend({
+      _initiateSent = _wsSend({
         'action': 'initiate',
         'callee_id': peerUserId,
         'call_type': kind == CallKind.video ? 'VIDEO' : 'VOICE',
       });
+      if (!_initiateSent) throw Exception('call signaling not connected');
       await _setupPeer(isInitiator: true, kind: kind);
+      if (attempt != _callAttempt) return;
       // Do not overwrite a server error or already-accepted call with a fake
       // "Ringing…" status. Wait for server `call.ringing` to flip to Ringing,
       // or stay on "Calling…" until `call.ringing` arrives.
@@ -455,9 +480,20 @@ class CallController extends StateNotifier<CallUiState> {
       }
     } catch (e, st) {
       debugPrint('[CALL] start failed: $e\n$st');
-      await _teardownMedia();
-      _showFailed('Could not start call: $e');
+      if (attempt != _callAttempt || !state.isLive) return;
+      final message = _startFailureText(e);
+      await hangup(reason: 'cancelled', silent: true);
+      if (mounted && state.phase == CallPhase.idle) _showFailed(message);
     }
+  }
+
+  static String _startFailureText(Object e) {
+    final text = e.toString();
+    if (text.contains('Camera/mic unavailable')) {
+      return 'Your microphone or camera is not available. '
+          'Close other apps that use it and try again.';
+    }
+    return 'Could not connect the call. Check your internet and try again.';
   }
 
   /// FCM / CallKit woke the process — show the in-app incoming overlay.
@@ -513,7 +549,7 @@ class CallController extends StateNotifier<CallUiState> {
     if (_acceptInFlight) return;
     final callId = state.callId;
     if (callId == null || callId.isEmpty) {
-      _showFailed('Missing call id — cannot accept');
+      _showFailed('This call is no longer available.');
       return;
     }
     _cancelRingTimeout();
@@ -536,7 +572,7 @@ class CallController extends StateNotifier<CallUiState> {
       _acceptInFlight = false;
       state = state.copyWith(
         phase: CallPhase.incoming,
-        error: 'Video surface failed: $e',
+        error: 'Could not open the call. Please try again.',
       );
       return;
     }
@@ -565,7 +601,7 @@ class CallController extends StateNotifier<CallUiState> {
       // Hung up / superseded while setting up — nothing left to do.
       if (_pc == null || !_peerReady || state.callId != callId) return;
       _flushLocalCandidates();
-      state = state.copyWith(statusText: 'Accepted — waiting for peer…');
+      state = state.copyWith(statusText: 'Connecting…');
 
       // Process offer that may have arrived early
       if (_pendingOffer != null) {
@@ -575,9 +611,13 @@ class CallController extends StateNotifier<CallUiState> {
       }
     } catch (e, st) {
       debugPrint('[CALL] accept failed: $e\n$st');
-      await _teardownMedia();
-      // Stay on failed screen (not idle) so it does not look like a crash
-      _showFailed('Could not accept call: $e');
+      if (state.callId == callId) {
+        final message = _startFailureText(e);
+        // Tell the caller too, otherwise their phone keeps ringing.
+        await hangup(reason: 'rejected', silent: true);
+        // Stay on failed screen (not idle) so it does not look like a crash
+        if (mounted && state.phase == CallPhase.idle) _showFailed(message);
+      }
     } finally {
       _acceptInFlight = false;
     }
@@ -634,11 +674,15 @@ class CallController extends StateNotifier<CallUiState> {
       _callLogRecorded = true;
     }
 
+    _callAttempt++;
     _failedDismissTimer?.cancel();
     _turnTimer?.cancel();
     _durationTimer?.cancel();
     _mediaWatchdog?.cancel();
+    _cancelRecovery();
     _cancelRingTimeout();
+    // Uses the running connection, so take it before anything is reset.
+    final metrics = _submitCallMetrics(reason);
     _negotiationStartedAt = null;
     _acceptInFlight = false;
     _pendingOffer = null;
@@ -649,13 +693,22 @@ class CallController extends StateNotifier<CallUiState> {
     if (notifyPeer && endingCallId != null) {
       if (!_wsSend({'action': 'end', 'call_id': endingCallId, 'reason': reason})) {
         _pendingEnds[endingCallId] = reason;
+        unawaited(_endOnServer(endingCallId, reason));
       }
+    } else if (notifyPeer &&
+        recordWasInitiator &&
+        _initiateSent &&
+        wasLiveCall &&
+        recordPeerId != null) {
+      // Cancelled before the server gave us the call id.
+      _abandonedCallees.add(recordPeerId);
     }
+    _initiateSent = false;
     unawaited(IncomingCallKit.instance.end(endingCallId));
     // Reset UI immediately so hangup never feels stuck waiting on HTTP metrics.
     state = const CallUiState().copyWith(renderersReady: _renderersReady);
-    unawaited(_submitCallMetrics(reason));
-    await _teardownMedia();
+    _setupGeneration++; // stop a setup that is still running
+    await _teardownMedia(after: metrics);
     // Keep call WS alive so next inbound ring works
     if (!silent) {
       debugPrint('[CALL] hangup reason=$reason');
@@ -673,6 +726,16 @@ class CallController extends StateNotifier<CallUiState> {
           reason: reason,
         ),
       );
+    }
+  }
+
+  /// End a call over HTTP when the call socket is not available.
+  Future<void> _endOnServer(String callId, String reason) async {
+    try {
+      await _calls.endCall(callId, reason: reason);
+      _pendingEnds.remove(callId);
+    } catch (e) {
+      debugPrint('[CALL] end over HTTP failed: $e');
     }
   }
 
@@ -805,9 +868,7 @@ class CallController extends StateNotifier<CallUiState> {
       unawaited(() async {
         await hangup(reason: 'no_answer', silent: true);
         _showFailed(
-          wasIncoming
-              ? 'Missed call — ring timed out'
-              : 'No answer after 1.5 minutes',
+          wasIncoming ? 'Missed call' : 'No answer',
         );
       }());
     });
@@ -952,9 +1013,9 @@ class CallController extends StateNotifier<CallUiState> {
           _heartbeat?.cancel();
           _heartbeat = null;
         }
-        if (_listening && state.isLive) {
+        if (_listening && state.isLive && state.phase != CallPhase.active) {
           state = state.copyWith(
-            statusText: 'Reconnecting signaling…',
+            statusText: 'Reconnecting…',
           );
         }
         _scheduleReconnect();
@@ -1043,8 +1104,16 @@ class CallController extends StateNotifier<CallUiState> {
 
       switch (type) {
         case 'call.ringing':
-          if (!state.isLive || !_isInitiator) return;
           final ringCallId = pickStr(['call_id', 'call_session_id', 'session_id']);
+          final ringCallee = pickStr(['callee_id']);
+          if (ringCallId != null &&
+              ringCallee != null &&
+              ringCallId != state.callId &&
+              _abandonedCallees.remove(ringCallee)) {
+            unawaited(_endOnServer(ringCallId, 'cancelled'));
+            return;
+          }
+          if (!state.isLive || !_isInitiator) return;
           if (_negotiationStartedAt == null) {
             state = state.copyWith(
               callId: ringCallId ?? state.callId,
@@ -1168,7 +1237,7 @@ class CallController extends StateNotifier<CallUiState> {
             _onMediaActive();
           } else {
             state = state.copyWith(
-              statusText: 'Peer ready — waiting for audio/video…',
+              statusText: 'Connecting…',
             );
           }
         case 'call.ended':
@@ -1180,12 +1249,13 @@ class CallController extends StateNotifier<CallUiState> {
             final wasRinging = state.phase == CallPhase.ringing;
             unawaited(() async {
               await hangup(reason: reason, silent: true, notifyPeer: false);
-              if (reason == 'no_answer' && (wasIncoming || wasRinging)) {
-                _showFailed(
-                  wasIncoming
-                      ? 'Missed call — ring timed out'
-                      : 'No answer after 1.5 minutes',
-                );
+              final notice = _endedNotice(
+                reason,
+                wasIncoming: wasIncoming,
+                wasRinging: wasRinging,
+              );
+              if (notice != null && mounted && state.phase == CallPhase.idle) {
+                _showFailed(notice);
               }
             }());
           }
@@ -1202,6 +1272,7 @@ class CallController extends StateNotifier<CallUiState> {
           debugPrint('[CALL] server error (phase=${state.phase}): $msg');
           // Ignore idle keepalive/unknown-action errors when no call is active.
           if (state.phase == CallPhase.idle) {
+            _abandonedCallees.clear();
             return;
           }
           // If the server rejected an outgoing call (e.g. quota, subscription,
@@ -1209,9 +1280,11 @@ class CallController extends StateNotifier<CallUiState> {
           if (_isInitiator &&
               (state.phase == CallPhase.connecting ||
                   state.phase == CallPhase.ringing)) {
-            _cancelRingTimeout();
-            unawaited(_teardownMedia());
-            _showFailed(msg);
+            _initiateSent = false; // nothing is ringing on the server
+            unawaited(() async {
+              await hangup(reason: 'cancelled', silent: true);
+              if (mounted && state.phase == CallPhase.idle) _showFailed(msg);
+            }());
           } else if (state.phase == CallPhase.incoming) {
             state = state.copyWith(error: msg, statusText: msg);
           } else if (state.phase == CallPhase.active) {
@@ -1224,12 +1297,11 @@ class CallController extends StateNotifier<CallUiState> {
             unawaited(_createOffer(iceRestart: true));
           }
         case 'ice_restart_pending':
+          // The other phone lost its connection and asks the caller, who
+          // makes the offers, for a fresh one.
           debugPrint('[CALL][ICE] restart pending votes=${data['restart_votes']}');
-          if (!_isInitiator && _peerReady) {
-            _wsSend({
-              'action': 'ice_restart_request',
-              'call_id': state.callId,
-            });
+          if (_isInitiator && _peerReady) {
+            unawaited(_recoverConnection(force: true));
           }
         case 'signaling_rejected':
           debugPrint('[CALL] signaling rejected ${data['reason']}');
@@ -1364,7 +1436,6 @@ class CallController extends StateNotifier<CallUiState> {
     } catch (e, st) {
       debugPrint('[CALL] signal handling error: $e\n$st');
       // Do not hangup — recoverable ICE glitches should not kill the UI
-      state = state.copyWith(error: 'Signaling issue: $e');
     }
   }
 
@@ -1524,17 +1595,22 @@ class CallController extends StateNotifier<CallUiState> {
       );
       if (s == RTCIceConnectionState.RTCIceConnectionStateConnected ||
           s == RTCIceConnectionState.RTCIceConnectionStateCompleted) {
-        _iceConnectedAt = DateTime.now();
+        _iceConnectedAt ??= DateTime.now();
+        _cancelRecovery();
         state = state.copyWith(
           statusText: _hasInboundMedia
-              ? (state.isP2p == false ? 'Connected · Relay' : 'Connected · P2P')
-              : 'ICE up — waiting for audio/video…',
+              ? 'Connected'
+              : 'Connecting…',
         );
         unawaited(_refreshSelectedPair());
       } else if (s == RTCIceConnectionState.RTCIceConnectionStateFailed ||
           s == RTCIceConnectionState.RTCIceConnectionStateDisconnected) {
         if (!_hasInboundMedia) {
           unawaited(_escalateToTurn());
+        } else {
+          _connectionLost(
+            now: s == RTCIceConnectionState.RTCIceConnectionStateFailed,
+          );
         }
       }
     };
@@ -1688,9 +1764,83 @@ class CallController extends StateNotifier<CallUiState> {
     throw Exception('Camera/mic unavailable: $lastErr');
   }
 
-  Future<void> _escalateToTurn() async {
+  // ── Recovery when the network changes during a call ────────
+
+  /// The media path broke in a running call (e.g. Wi-Fi → mobile data).
+  void _connectionLost({required bool now}) {
+    if (state.phase != CallPhase.active) return;
+    state = state.copyWith(statusText: 'Reconnecting…');
+    _recoveryGiveUp ??= Timer(const Duration(seconds: 30), () {
+      _recoveryGiveUp = null;
+      if (state.phase != CallPhase.active) return;
+      unawaited(() async {
+        await hangup(reason: 'connection_lost', silent: true);
+        if (mounted && state.phase == CallPhase.idle) {
+          _showFailed('The connection was lost.');
+        }
+      }());
+    });
+    if (now) {
+      _recoveryTimer?.cancel();
+      _recoveryTimer = null;
+      unawaited(_recoverConnection());
+    } else {
+      // "Disconnected" often heals by itself within a moment.
+      _recoveryTimer ??= Timer(const Duration(seconds: 3), () {
+        _recoveryTimer = null;
+        unawaited(_recoverConnection());
+      });
+    }
+  }
+
+  void _cancelRecovery() {
+    _recoveryTimer?.cancel();
+    _recoveryTimer = null;
+    _recoveryGiveUp?.cancel();
+    _recoveryGiveUp = null;
+  }
+
+  Future<void> _recoverConnection({bool force = false}) async {
+    final callId = state.callId;
+    if (callId == null || _pc == null) return;
+    if (!force && _recoveryGiveUp == null) return; // healed meanwhile
+    try {
+      // The socket used the old network as well; a half-open one would
+      // swallow the new offer.
+      if (!force) await _connectSignaling(forceReconnect: true);
+      if (state.callId != callId || !state.isLive) return;
+      await _escalateToTurn(recover: true);
+    } catch (e) {
+      debugPrint('[CALL][ICE] recovery failed: $e');
+    }
+    if (!force && _recoveryGiveUp != null && state.callId == callId) {
+      _recoveryTimer?.cancel();
+      _recoveryTimer = Timer(const Duration(seconds: 6), () {
+        _recoveryTimer = null;
+        unawaited(_recoverConnection());
+      });
+    }
+  }
+
+  static String? _endedNotice(
+    String reason, {
+    required bool wasIncoming,
+    required bool wasRinging,
+  }) {
+    if (reason == 'no_answer') {
+      if (wasIncoming) return 'Missed call';
+      if (wasRinging) return 'No answer';
+    }
+    if (reason == 'rejected' && wasRinging) return 'Call declined';
+    if (reason == 'quota_exhausted') {
+      return 'The call ended because the call time ran out.';
+    }
+    return null;
+  }
+
+  Future<void> _escalateToTurn({bool recover = false}) async {
     if (_pc == null) return;
-    if (_hasInboundMedia) return;
+    if (_hasInboundMedia && !recover) return;
     if (state.phase == CallPhase.ringing || state.phase == CallPhase.incoming) {
       return;
     }
@@ -1707,10 +1857,9 @@ class CallController extends StateNotifier<CallUiState> {
       return;
     }
     _turnEscalated = true;
-    state = state.copyWith(
-      statusText: 'Connecting…',
-      isP2p: false,
-    );
+    if (!recover) {
+      state = state.copyWith(statusText: 'Connecting…', isP2p: false);
+    }
     debugPrint('[CALL][ICE] Escalating to TURN (no inbound media yet)');
 
     try {
@@ -1771,7 +1920,6 @@ class CallController extends StateNotifier<CallUiState> {
       });
     } catch (e, st) {
       debugPrint('[CALL] createOffer failed: $e\n$st');
-      state = state.copyWith(error: 'Offer failed: $e');
     } finally {
       _creatingOffer = false;
     }
@@ -1805,14 +1953,14 @@ class CallController extends StateNotifier<CallUiState> {
     _sendMediaConnected();
     if (state.phase == CallPhase.active) {
       state = state.copyWith(
-        statusText: state.isP2p == false ? 'Connected · Relay' : 'Connected · P2P',
+        statusText: 'Connected',
         clearError: true,
       );
       return;
     }
     state = state.copyWith(
       phase: CallPhase.active,
-      statusText: state.isP2p == false ? 'Connected · Relay' : 'Connected · P2P',
+      statusText: 'Connected',
       clearError: true,
     );
     _durationTimer?.cancel();
@@ -2101,6 +2249,7 @@ class CallController extends StateNotifier<CallUiState> {
     }
   }
 
+  /// Reads the statistics now; sending them does not hold up the caller.
   Future<void> _submitCallMetrics(String reason) async {
     final callId = state.callId;
     if (callId == null || _metricsSubmitted) return;
@@ -2108,12 +2257,15 @@ class CallController extends StateNotifier<CallUiState> {
     if (_negotiationStartedAt == null && !_hasInboundMedia) return;
     _metricsSubmitted = true;
     try {
-      final snap = await _readRtcStats();
+      final snap = await _readRtcStats().timeout(
+        const Duration(seconds: 1),
+        onTimeout: _RtcStatsSnap.new,
+      );
       final relay = snap.localType == 'relay' || snap.remoteType == 'relay';
       final connectedMs = _connectedAt == null || _callStartedAt == null
           ? null
           : _connectedAt!.difference(_callStartedAt!).inMilliseconds.toDouble();
-      await _calls.submitMetrics({
+      final body = <String, dynamic>{
         'call_session_id': callId,
         'p2p_success': _hasInboundMedia && !relay,
         'turn_fallback_occurrence': relay,
@@ -2131,7 +2283,13 @@ class CallController extends StateNotifier<CallUiState> {
         'local_candidate_types': Map<String, int>.from(_localCandidateTypes),
         'remote_candidate_types': Map<String, int>.from(_remoteCandidateTypes),
         'caller_network_type': 'unknown',
-      });
+      };
+      unawaited(
+        _calls.submitMetrics(body).catchError((Object e) {
+          debugPrint('[CALL] metrics submit failed: $e');
+          return <String, dynamic>{};
+        }),
+      );
     } catch (e) {
       debugPrint('[CALL] metrics submit failed: $e');
     }
@@ -2174,10 +2332,16 @@ class CallController extends StateNotifier<CallUiState> {
     return out;
   }
 
-  Future<void> _teardownMedia({bool keepRenderers = false}) {
+  /// [after] lets the call statistics be read before the connection closes.
+  Future<void> _teardownMedia({
+    bool keepRenderers = false,
+    Future<void>? after,
+  }) {
     final existing = _teardownFuture;
     if (existing != null) return existing;
-    final future = _doTeardownMedia(keepRenderers: keepRenderers);
+    final future = after == null
+        ? _doTeardownMedia(keepRenderers: keepRenderers)
+        : after.then((_) => _doTeardownMedia(keepRenderers: keepRenderers));
     _teardownFuture = future;
     future.whenComplete(() {
       if (identical(_teardownFuture, future)) {
@@ -2257,6 +2421,7 @@ class CallController extends StateNotifier<CallUiState> {
   @override
   void dispose() {
     _connectionTimeout?.cancel();
+    _cancelRecovery();
     _listening = false;
     _failedDismissTimer?.cancel();
     _reconnectTimer?.cancel();

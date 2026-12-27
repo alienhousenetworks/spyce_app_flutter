@@ -16,9 +16,12 @@ class _TestController extends CallController {
   }
 
   CallPhase get phase => state.phase;
+  String? get error => state.error;
 
-  void receive(String type, String id) {
-    handleSignalingMessage(jsonEncode({'type': type, 'call_id': id}));
+  void receive(String type, String id, [Map<String, dynamic>? extra]) {
+    handleSignalingMessage(
+      jsonEncode({'type': type, 'call_id': id, ...?extra}),
+    );
   }
 }
 
@@ -35,6 +38,20 @@ void main() {
     controller.receive('call.accepted', 'current');
     await tester.pump(const Duration(seconds: 5));
     expect(controller.phase, CallPhase.failed);
+    controller.dispose();
+    container.dispose();
+  });
+
+  testWidgets('a declined call tells the caller', (tester) async {
+    final container = ProviderContainer();
+    final controller = container.read(provider);
+    controller.ring(CallKind.voice);
+    controller.receive('call.ended', 'current', {'reason': 'rejected'});
+    await tester.pump(const Duration(seconds: 1));
+    expect(controller.phase, CallPhase.failed);
+    expect(controller.error, 'Call declined');
+    await tester.pump(const Duration(seconds: 6));
+    expect(controller.phase, CallPhase.idle);
     controller.dispose();
     container.dispose();
   });

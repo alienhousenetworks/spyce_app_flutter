@@ -24,6 +24,7 @@ import 'push_router.dart';
 @pragma('vm:entry-point')
 Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (kReleaseMode) debugPrint = (String? message, {int? wrapWidth}) {};
   try {
     if (Firebase.apps.isEmpty) {
       await Firebase.initializeApp(
@@ -52,7 +53,10 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   }
   final wantsAlert = await alertsEnabledFor(payload);
   if (payload.isIncomingCall) {
-    if (wantsAlert) await IncomingCallKit.instance.showIncoming(payload);
+    if (wantsAlert) {
+      await IncomingCallKit.instance.showIncoming(payload);
+      IncomingCallKit.instance.listenForDeclineInBackground();
+    }
     return;
   }
   PendingPush.payload = payload;
@@ -119,14 +123,16 @@ class PushNotificationService {
       if (_initialized) return;
       _initialized = true;
 
+      // The app shows its own banner while it is open; a system banner on
+      // top of it would show every message twice on iPhone.
       await messaging.setForegroundNotificationPresentationOptions(
-        alert: true,
+        alert: false,
         badge: true,
-        sound: true,
+        sound: false,
       );
 
       messaging.onTokenRefresh.listen((newToken) {
-        debugPrint('[FCM] Token refreshed: $newToken');
+        debugPrint('[FCM] Token refreshed');
         _sendTokenToBackend(newToken);
       });
 
@@ -141,6 +147,7 @@ class PushNotificationService {
       final accepted = await IncomingCallKit.instance.activeAcceptedCall();
       if (accepted != null) {
         PendingPush.payload = accepted;
+        PendingPush.acceptCall = true;
         await PushBridge.dispatch?.call(accepted, acceptCall: true);
       }
     } catch (e) {
@@ -335,7 +342,7 @@ class PushNotificationService {
       final messaging = FirebaseMessaging.instance;
       final token = await messaging.getToken();
       if (token != null && token.isNotEmpty) {
-        debugPrint('[FCM] Device Token: $token');
+        debugPrint('[FCM] Device token received');
         await _sendTokenToBackend(token);
       }
     } catch (e) {

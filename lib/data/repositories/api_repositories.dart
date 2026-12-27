@@ -1147,6 +1147,14 @@ class CallRepository {
     return _asMap(data);
   }
 
+  /// Ends or declines a call without the call socket.
+  Future<void> endCall(String callId, {String reason = 'ended_by_user'}) async {
+    await _api.post<dynamic>(
+      '/call/end/',
+      data: {'call_id': callId, 'reason': reason},
+    );
+  }
+
   Future<Map<String, dynamic>> getQuota() async {
     final data = await _api.get<dynamic>('/call/quota/');
     return _asMap(data);

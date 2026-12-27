@@ -25,6 +25,9 @@ import 'features/call/call_overlay.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // debugPrint also writes in release builds; ids and addresses must not end
+  // up in the device log there.
+  if (kReleaseMode) debugPrint = (String? message, {int? wrapWidth}) {};
   FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
   await Env.loadAppInfo();
   try {
