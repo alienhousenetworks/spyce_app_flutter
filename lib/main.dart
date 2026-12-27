@@ -8,6 +8,8 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import 'core/amplify/amplify_bootstrap.dart';
 import 'core/auth/firebase_auth_service.dart';
+import 'core/app_control/app_control_gate.dart';
+import 'core/config/env.dart';
 import 'core/network/connectivity_banner.dart';
 import 'core/notifications/dm_banner_host.dart';
 import 'core/notifications/local_push.dart';
@@ -24,6 +26,7 @@ import 'features/call/call_overlay.dart';
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+  await Env.loadAppInfo();
   try {
     await WebRTC.initialize(
       options: {
@@ -105,9 +108,11 @@ class SpyceApp extends ConsumerWidget {
       ],
       builder: (context, child) {
         return PushDeepLinkListener(
-          child: ConnectivityBannerHost(
-            child: DmBannerHost(
-              child: CallOverlayHost(child: child ?? const SizedBox.shrink()),
+          child: AppControlGate(
+            child: ConnectivityBannerHost(
+              child: DmBannerHost(
+                child: CallOverlayHost(child: child ?? const SizedBox.shrink()),
+              ),
             ),
           ),
         );

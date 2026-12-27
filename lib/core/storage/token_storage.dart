@@ -27,6 +27,14 @@ class TokenStorage {
 
   Future<void> _ensureLoaded() async {
     if (_loaded) return;
+    // iOS keeps keychain entries after the app is deleted. A new install has no
+    // device id yet, so tokens found then belong to an earlier install.
+    final prefs = await _p;
+    if (prefs.getString(_deviceIdKey) == null) {
+      await _secure.delete(key: _bundleKey);
+      await _secure.delete(key: _accessKey);
+      await _secure.delete(key: _refreshKey);
+    }
     final raw = await _secure.read(key: _bundleKey);
     if (raw != null && raw.isNotEmpty) {
       try {

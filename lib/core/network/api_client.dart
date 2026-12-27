@@ -32,7 +32,6 @@ class ApiClient {
         headers: {
           'Content-Type': 'application/json',
           'Accept': 'application/json',
-          'X-App-Version': Env.appVersion,
         },
       ),
     );
@@ -69,6 +68,9 @@ class ApiClient {
         onRequest: (options, handler) async {
           final deviceId = await _tokenStorage.getOrCreateDeviceId();
           options.headers['X-Device-ID'] = deviceId;
+          options.headers['X-App-Version'] = Env.appVersion;
+          options.headers['X-App-Build'] = Env.appBuild;
+          options.headers['X-App-Platform'] = Platform.isIOS ? 'ios' : 'android';
           if (!_isAnonymousPath(options.path) &&
               options.extra['public'] != true) {
             final token = await _validAccessToken();
@@ -95,6 +97,7 @@ class ApiClient {
             final opts = error.requestOptions;
             final n = (opts.extra['netRetries'] as int? ?? 0) + 1;
             opts.extra['netRetries'] = n;
+            _renewBody(opts);
             await Future<void>.delayed(Duration(milliseconds: 350 * n));
             try {
               return handler.resolve(await _dio.fetch(opts));
@@ -115,6 +118,7 @@ class ApiClient {
             if (outcome == _RefreshOutcome.success) {
               final opts = error.requestOptions;
               opts.extra['retried'] = true;
+              _renewBody(opts);
               final token = await _tokenStorage.getAccessToken();
               if (token != null) {
                 opts.headers['Authorization'] = 'Bearer $token';
@@ -133,6 +137,12 @@ class ApiClient {
               _onSessionExpired?.call();
             }
           }
+          final body = error.response?.data;
+          if (error.response?.statusCode == 503 &&
+              body is Map &&
+              body['error'] == 'MAINTENANCE_MODE') {
+            maintenanceSeen.value++;
+          }
           handler.next(error);
         },
       ),
@@ -148,6 +158,15 @@ class ApiClient {
         ),
       );
     }
+  }
+
+  /// Changes when the server answers "maintenance", so the app can show it.
+  static final ValueNotifier<int> maintenanceSeen = ValueNotifier<int>(0);
+
+  /// A form can be sent only once. Sending it again needs a fresh copy.
+  static void _renewBody(RequestOptions options) {
+    final data = options.data;
+    if (data is FormData) options.data = data.clone();
   }
 
   late final Dio _dio;
@@ -231,7 +250,7 @@ class ApiClient {
         p.contains('/auth/otp') ||
         p.contains('/auth/captcha') ||
         p.contains('/token/refresh') ||
-        p.contains('/token/') ||
+        p.contains('/app-control/') ||
         p.contains('/health');
   }
 
@@ -288,6 +307,10 @@ class ApiClient {
               final access = data['access'] as String?;
               final newRefresh = data['refresh'] as String? ?? refresh;
               if (access != null) {
+                // Signed out (or another account signed in) meanwhile.
+                if (await _tokenStorage.getRefreshToken() != refresh) {
+                  return _RefreshOutcome.network;
+                }
                 await _tokenStorage.saveTokens(
                   access: access,
                   refresh: newRefresh,
@@ -453,24 +476,34 @@ class ApiClient {
     String message = 'Something went wrong';
     String? code;
     if (map != null) {
-      code = map['code']?.toString();
-      message = map['detail']?.toString() ??
-          map['message']?.toString() ??
-          map['error']?.toString() ??
+      // Some endpoints answer {"error": {"code": ..., "message": ...}}.
+      final nested = map['error'];
+      if (nested is Map) {
+        code = nested['code']?.toString();
+        map = {...map, 'code': code};
+      }
+      code ??= map['code']?.toString();
+      message = _text(map['detail']) ??
+          _text(map['message']) ??
+          (nested is Map ? _text(nested['message']) : _text(nested)) ??
           _flattenFieldErrors(map) ??
           message;
     } else if (e.type == DioExceptionType.connectionTimeout ||
         e.type == DioExceptionType.receiveTimeout ||
         e.type == DioExceptionType.sendTimeout) {
-      final host = e.requestOptions.uri.host;
-      message = 'Connection timed out connecting to $host. Check your network or server status.';
+      message = 'The connection is too slow. Please try again.';
     } else if (e.type == DioExceptionType.connectionError) {
-      final host = e.requestOptions.uri.host;
-      message = 'Could not connect to $host: ${e.error ?? e.message}';
+      message = 'No connection. Check your internet and try again.';
     }
 
-    debugPrint('🔴 [ApiClient] Error on ${e.requestOptions.method} ${e.requestOptions.uri} '
-        '(status: $status): $message | rawError: ${e.error}');
+    if (status != null && status >= 500 && map == null) {
+      message = 'SPYCE has a problem right now. Please try again in a moment.';
+    }
+
+    if (kDebugMode) {
+      debugPrint('[ApiClient] ${e.requestOptions.method} ${e.requestOptions.path} '
+          'failed ($status): $message | ${e.error}');
+    }
 
     return ApiException(
       message: message,
@@ -478,6 +511,13 @@ class ApiClient {
       data: map,
       code: code,
     );
+  }
+
+  /// Plain text of a server message; null when there is none.
+  static String? _text(Object? value) {
+    if (value is String) return value.trim().isEmpty ? null : value;
+    if (value is List && value.isNotEmpty) return value.map((v) => '$v').join(' ');
+    return null;
   }
 
   String? _flattenFieldErrors(Map<String, dynamic> map) {

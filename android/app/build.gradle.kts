@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("kotlin-android")
@@ -5,6 +7,14 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
     id("com.google.gms.google-services")
 }
+
+// Release key: put storeFile, storePassword, keyAlias and keyPassword in
+// android/key.properties (never commit that file).
+val keyProperties = Properties().apply {
+    val file = rootProject.file("key.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
+}
+val hasReleaseKey = keyProperties.getProperty("storeFile") != null
 
 android {
     namespace = "com.spycenow.spyce"
@@ -19,7 +29,6 @@ android {
 
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.spycenow.spyce"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
@@ -56,6 +65,17 @@ android {
         }
     }
 
+    signingConfigs {
+        if (hasReleaseKey) {
+            create("release") {
+                storeFile = rootProject.file(keyProperties.getProperty("storeFile"))
+                storePassword = keyProperties.getProperty("storePassword")
+                keyAlias = keyProperties.getProperty("keyAlias")
+                keyPassword = keyProperties.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
             // Smaller install: R8 minify + resource shrink (lite APK).
@@ -65,8 +85,12 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            // Debug keys for sideload installs until a release keystore is configured.
-            signingConfig = signingConfigs.getByName("debug")
+            // Without key.properties the APK gets the debug key: fine for testing,
+            // but Google Play refuses it.
+            signingConfig = signingConfigs.getByName(if (hasReleaseKey) "release" else "debug")
+            if (!hasReleaseKey) {
+                logger.warn("SPYCE: android/key.properties is missing, release build uses the DEBUG key.")
+            }
         }
     }
 }

@@ -62,7 +62,11 @@ bool isProfileOnboarded(UserProfile? profile) {
 
   // Explicit API flags when present
   final raw = profile.raw;
-  if (raw['onboarding_complete'] == true) return true;
+  // The server knows best. The guesses below are for older servers only: they
+  // let people through who stopped half way.
+  if (raw['onboarding_complete'] is bool) {
+    return raw['onboarding_complete'] == true || profile.isDiscoverable;
+  }
   if (raw['is_completed'] == true) return true;
   if (profile.isDiscoverable) return true;
 

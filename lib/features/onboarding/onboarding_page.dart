@@ -44,6 +44,7 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
 
   int step = 1;
   bool loadingOpts = true;
+  bool loadFailed = false;
   bool submitting = false;
   bool _nextInFlight = false;
   DateTime _stepChangedAt = DateTime.fromMillisecondsSinceEpoch(0);
@@ -121,16 +122,22 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
       final profile = results[5] as UserProfile?;
       final faceCfg = results[6] as FaceVerificationConfig?;
 
+      var resumeAt = 1;
       if (isProfileOnboarded(profile)) {
-        ref
-            .read(authControllerProvider.notifier)
-            .markOnboardingComplete(username: profile?.username);
+        final auth = ref.read(authControllerProvider.notifier);
+        final missing = await auth.missingFinalSteps();
         if (!mounted) return;
-        context.go('/app/discover');
-        return;
+        if (!missing.face && !missing.consent) {
+          auth.markOnboardingComplete(username: profile?.username);
+          context.go('/app/discover');
+          return;
+        }
+        resumeAt = missing.face ? 4 : 5;
+        if (!missing.face) faceVerified = true;
       }
 
       setState(() {
+        step = resumeAt;
         genderOpts = results[0] as List<CatalogOption>;
         sexualityOpts = results[1] as List<CatalogOption>;
         languageOpts = results[2] as List<CatalogOption>;
@@ -143,8 +150,9 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
           mockMode = faceCfg.mockMode;
           if (faceCfg.verified) faceVerified = true;
         } else {
-          faceVerificationEnabled = false;
-          mockMode = true;
+          // Unknown: asked again when the check starts.
+          faceVerificationEnabled = null;
+          mockMode = false;
         }
 
         if (profile != null) {
@@ -245,10 +253,17 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
         }
 
         loadingOpts = false;
+        loadFailed = genderOpts.isEmpty ||
+            sexualityOpts.isEmpty ||
+            languageOpts.isEmpty ||
+            intentOpts.isEmpty;
       });
     } catch (_) {
       if (!mounted) return;
-      setState(() => loadingOpts = false);
+      setState(() {
+        loadingOpts = false;
+        loadFailed = true;
+      });
     }
   }
 
@@ -377,7 +392,14 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
   Future<void> _removePhoto(String imageId) async {
     try {
       await ref.read(profileRepositoryProvider).deleteImage(imageId);
-    } catch (_) {}
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not remove the photo. Try again.')),
+      );
+      return;
+    }
+    if (!mounted) return;
     setState(() {
       uploadedPhotos.removeWhere((p) => p.id == imageId);
     });
@@ -500,7 +522,11 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
             if (!sexualityLocked && sexuality != null)
               retry['sexuality'] = sexuality;
             await ref.read(profileRepositoryProvider).updateMyProfile(retry);
-          } catch (_) {}
+          } catch (retryError) {
+            if (!mounted) return;
+            setState(() => error = ApiException.describe(retryError));
+            return;
+          }
         } else {
           setState(() {
             error = e.message;
@@ -730,6 +756,23 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
   Future<void> _runFaceVerification() async {
     if (verifying || faceVerified) return;
     await _ensureIdentitySaved();
+    if (!mounted) return;
+    if (faceVerificationEnabled == null) {
+      try {
+        final cfg = await ref.read(verificationRepositoryProvider).getConfig();
+        if (!mounted) return;
+        setState(() {
+          faceVerificationEnabled = cfg.faceVerification;
+          mockMode = cfg.mockMode;
+          if (cfg.verified) faceVerified = true;
+        });
+        if (cfg.verified) return;
+      } catch (e) {
+        if (!mounted) return;
+        setState(() => error = ApiException.describe(e));
+        return;
+      }
+    }
     if (_useRealFaceLiveness) {
       await _runRealFaceLiveness();
     } else {
@@ -773,7 +816,7 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
       if (!mounted) return;
       setState(() {
         verifying = false;
-        error = 'Face verification failed: $e';
+        error = 'Face verification failed. Please try again.';
       });
     }
   }
@@ -805,7 +848,7 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
       });
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Face verification complete (mock)'),
+          content: Text('Face verification complete!'),
           backgroundColor: SpyceColors.success,
         ),
       );
@@ -992,6 +1035,36 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
       );
     }
 
+    if (loadFailed) {
+      return Scaffold(
+        backgroundColor: SpyceColors.dark950,
+        body: OnboardingSvgBackground(
+          child: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'Could not load this page. Check your internet.',
+                  style: TextStyle(color: SpyceColors.white),
+                ),
+                const SizedBox(height: 12),
+                ElevatedButton(
+                  onPressed: () {
+                    setState(() {
+                      loadFailed = false;
+                      loadingOpts = true;
+                    });
+                    _load();
+                  },
+                  child: const Text('Try again'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
     return OnboardingScaffold(
       showProgress: true,
       step: step,
@@ -1010,12 +1083,6 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
       error: error,
       primaryLabel: _primaryLabel,
       primaryLoading: submitting || verifying,
-      secondaryLabel: step == 3 ? 'Skip for now' : null,
-      onSecondary: (submitting || verifying)
-          ? null
-          : () {
-              _next();
-            },
       onPrimary: (submitting || verifying)
           ? null
           : () {

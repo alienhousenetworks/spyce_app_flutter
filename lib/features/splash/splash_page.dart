@@ -23,6 +23,7 @@ class SplashPage extends ConsumerStatefulWidget {
 
 class _SplashPageState extends ConsumerState<SplashPage> {
   String _caption = '';
+  bool _offline = false;
 
   @override
   void initState() {
@@ -40,6 +41,10 @@ class _SplashPageState extends ConsumerState<SplashPage> {
     if (!mounted) return;
 
     final auth = ref.read(authControllerProvider);
+    if (!auth.bootstrapped) {
+      setState(() => _offline = true);
+      return;
+    }
     if (!auth.isLoggedIn) {
       context.go('/auth');
       return;
@@ -145,6 +150,19 @@ class _SplashPageState extends ConsumerState<SplashPage> {
                       ),
                     ),
                   ),
+                  if (_offline) ...[
+                    const Text(
+                      'No connection. Check your internet.',
+                      style: TextStyle(color: SpyceColors.textMuted),
+                    ),
+                    TextButton(
+                      onPressed: () {
+                        setState(() => _offline = false);
+                        _boot();
+                      },
+                      child: const Text('Try again'),
+                    ),
+                  ],
                 ],
               ),
             ),

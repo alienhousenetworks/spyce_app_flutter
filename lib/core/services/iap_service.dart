@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:in_app_purchase/in_app_purchase.dart';
+import 'package:in_app_purchase_android/in_app_purchase_android.dart';
 import '../../data/repositories/api_repositories.dart';
 import '../network/api_client.dart';
 import '../network/api_exception.dart';
@@ -109,13 +110,58 @@ class IAPService {
   /// Buy a consumable pass (e.g. 1-Hour Pass, 6-Hour Pass)
   Future<bool> buyPass(ProductDetails product) async {
     final PurchaseParam purchaseParam = PurchaseParam(productDetails: product);
-    return await _iap.buyConsumable(purchaseParam: purchaseParam);
+    // autoConsume would use the pass up before our server has credited it: when
+    // that request fails, the money is gone and nothing can be retried.
+    return await _iap.buyConsumable(
+      purchaseParam: purchaseParam,
+      autoConsume: !Platform.isAndroid,
+    );
   }
 
   /// Buy an auto-renewable subscription (e.g. Monthly Premium)
   Future<bool> buySubscription(ProductDetails product) async {
     final PurchaseParam purchaseParam = PurchaseParam(productDetails: product);
     return await _iap.buyNonConsumable(purchaseParam: purchaseParam);
+  }
+
+  static bool _isPass(String productId) =>
+      productId.contains('pass') || productId.contains('pkg');
+
+  /// Tell the store the purchase was delivered.
+  Future<void> _finish(PurchaseDetails purchase) async {
+    try {
+      if (Platform.isAndroid && _isPass(purchase.productID)) {
+        // Consuming also acknowledges it, and lets the pass be bought again.
+        await _iap
+            .getPlatformAddition<InAppPurchaseAndroidPlatformAddition>()
+            .consumePurchase(purchase);
+      } else if (purchase.pendingCompletePurchase) {
+        await _iap.completePurchase(purchase);
+      }
+    } catch (e) {
+      // Stays open in the store and is picked up by [retryUnfinished].
+      debugPrint('[IAP] finish failed: $e');
+    }
+  }
+
+  /// Credit purchases that were paid but never confirmed (app closed, no
+  /// network). iOS delivers those by itself; Google Play must be asked.
+  Future<void> retryUnfinished() async {
+    if (!Platform.isAndroid) return;
+    try {
+      if (!await _iap.isAvailable()) return;
+      final past = await _iap
+          .getPlatformAddition<InAppPurchaseAndroidPlatformAddition>()
+          .queryPastPurchases();
+      final open = past.pastPurchases
+          .where((p) =>
+              p.status != PurchaseStatus.pending &&
+              (p.pendingCompletePurchase || _isPass(p.productID)))
+          .toList();
+      if (open.isNotEmpty) await _handlePurchaseUpdates(open);
+    } catch (e) {
+      debugPrint('[IAP] retryUnfinished failed: $e');
+    }
   }
 
   /// Process incoming purchase updates from StoreKit / Play Billing
@@ -133,13 +179,20 @@ class IAPService {
         // it is never acknowledged, so a wrongly rejected purchase is never
         // charged without being credited.
         final bool shouldComplete = await _verifyWithBackend(purchase);
-        if (shouldComplete && purchase.pendingCompletePurchase) {
-          await _iap.completePurchase(purchase);
-        }
+        if (shouldComplete) await _finish(purchase);
         if (!_verificationController.isClosed) {
           _verificationController.add(IAPVerificationResult(
             productId: purchase.productID,
             success: shouldComplete,
+            status: purchase.status,
+          ));
+        }
+      } else if (purchase.status == PurchaseStatus.pending) {
+        // Slow payment (cash, bank approval): tell the screen to stop waiting.
+        if (!_verificationController.isClosed) {
+          _verificationController.add(IAPVerificationResult(
+            productId: purchase.productID,
+            success: false,
             status: purchase.status,
           ));
         }
@@ -174,8 +227,7 @@ class IAPService {
       };
 
       // Determine endpoint based on product prefix or default
-      final isPackage = purchase.productID.contains('pass') ||
-          purchase.productID.contains('pkg');
+      final isPackage = _isPass(purchase.productID);
       final endpoint = isPackage
           ? '/call-time/verify-package-purchase/'
           : '/subscription/verify-purchase/';
@@ -183,7 +235,7 @@ class IAPService {
       // Apple receipts list every purchase on the account; tell the server
       // which transaction this is so it verifies exactly this one.
       final txId = purchase.purchaseID;
-      if (isPackage && Platform.isIOS && txId != null && txId.isNotEmpty) {
+      if (Platform.isIOS && txId != null && txId.isNotEmpty) {
         payload['transaction_id'] = txId;
       }
 

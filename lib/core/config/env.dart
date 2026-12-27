@@ -1,9 +1,23 @@
+import 'package:package_info_plus/package_info_plus.dart';
+
 /// SPYCE environment / API configuration.
 class Env {
   Env._();
 
   static const String appName = 'SPYCE';
-  static const String appVersion = '1.0.6';
+  /// Real version and build of the installed app; filled in by [loadAppInfo].
+  static String appVersion = '0.0.0';
+  static String appBuild = '0';
+
+  static Future<void> loadAppInfo() async {
+    try {
+      final info = await PackageInfo.fromPlatform();
+      appVersion = info.version;
+      appBuild = info.buildNumber;
+    } catch (_) {
+      // Keep the defaults; the server then treats the version as unknown.
+    }
+  }
 
   /// Production test API (same host as web client).
   static const String apiBaseUrl = String.fromEnvironment(

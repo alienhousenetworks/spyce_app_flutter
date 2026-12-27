@@ -209,14 +209,16 @@ class AuthRepository {
   /// Deletes the account. Tokens are cleared only on success, so a wrong
   /// code does not log the user out.
   Future<Map<String, dynamic>> deleteAccount(String code) async {
-    await _api.delete(
-      '/users/delete-account/?code=${Uri.encodeQueryComponent(code.trim())}',
-    );
+    // In the body: addresses end up in server logs.
+    await _api.delete('/users/delete-account/', data: {'code': code.trim()});
     await _storage.clearTokens();
     await _clearCachedSession();
     await ChatLocalStore.instance.clearAll();
     return {'status': 'deleted'};
   }
+
+  Future<bool> hasSession() async =>
+      (await _storage.getRefreshToken())?.isNotEmpty ?? false;
 
   static const _cachedMeKey = 'auth_cached_me_v1';
   static const _cachedOnboardingKey = 'auth_cached_onboarding_v1';

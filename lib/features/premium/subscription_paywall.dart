@@ -6,6 +6,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:in_app_purchase/in_app_purchase.dart';
 import 'package:intl/intl.dart';
 
+import '../../core/legal/legal_urls.dart';
 import '../../core/services/iap_service.dart';
 import '../../core/theme/spyce_colors.dart';
 import '../../data/models/user_models.dart';
@@ -108,6 +109,7 @@ class _SubscriptionPaywallState extends ConsumerState<SubscriptionPaywall> {
   }
 
   Future<void> _onVerificationResult(IAPVerificationResult result) async {
+    if (_restoring && result.success) _restored = true;
     if (_pendingProductId == null || result.productId != _pendingProductId) {
       return;
     }
@@ -115,7 +117,21 @@ class _SubscriptionPaywallState extends ConsumerState<SubscriptionPaywall> {
     if (!result.success) {
       if (!mounted) return;
       setState(() => _loading = false);
-      if (result.status == PurchaseStatus.error ||
+      if (result.status == PurchaseStatus.pending) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Your payment is still being processed. Premium starts as soon as it is approved.',
+            ),
+          ),
+        );
+      } else if (result.status == PurchaseStatus.error) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('The purchase did not go through. You were not charged.'),
+          ),
+        );
+      } else if (
           result.status == PurchaseStatus.purchased) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -142,6 +158,52 @@ class _SubscriptionPaywallState extends ConsumerState<SubscriptionPaywall> {
     if (widget.onPurchased != null) {
       await widget.onPurchased!();
     }
+  }
+
+  bool _restoring = false;
+  bool _restored = false;
+
+  Future<void> _restore() async {
+    if (_restoring || _loading) return;
+    setState(() {
+      _restoring = true;
+      _restored = false;
+      _loading = true;
+    });
+    var failed = false;
+    try {
+      await ref.read(iapServiceProvider).restorePurchases();
+      // The store reports results one by one and says nothing when there is
+      // nothing to restore, so wait a moment for the server's answer.
+      for (var i = 0; i < 16 && !_restored && mounted; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+      }
+    } catch (e) {
+      debugPrint('[Paywall] restore failed: $e');
+      failed = true;
+    }
+    if (!mounted) return;
+    final access =
+        await ref.read(subscriptionAccessProvider.notifier).refresh();
+    if (!mounted) return;
+    setState(() {
+      _restoring = false;
+      _loading = false;
+      if (access.status != null) _status = access.status;
+      if (access.entitlements != null) _entitlements = access.entitlements;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          _isActivePremium || _restored
+              ? 'Your purchases are restored.'
+              : failed
+              ? 'Could not reach the store. Please try again.'
+              : 'No earlier purchases were found for this store account.',
+        ),
+      ),
+    );
+    if (_isActivePremium) await widget.onPurchased?.call();
   }
 
   Future<void> _loadData() async {
@@ -230,7 +292,9 @@ class _SubscriptionPaywallState extends ConsumerState<SubscriptionPaywall> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Purchase error: $e')),
+          const SnackBar(
+            content: Text('Could not open the store. Please try again.'),
+          ),
         );
       }
     } finally {
@@ -438,6 +502,10 @@ class _SubscriptionPaywallState extends ConsumerState<SubscriptionPaywall> {
                   ),
                 ),
               const SizedBox(height: 12),
+              Expanded(
+                child: SingleChildScrollView(
+                  child: Column(
+                    children: [
               Container(
                 width: 72,
                 height: 72,
@@ -672,7 +740,11 @@ class _SubscriptionPaywallState extends ConsumerState<SubscriptionPaywall> {
                 ),
               ],
 
-              const Spacer(),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
               SpycePrimaryButton(
                 label: Platform.isIOS
                     ? 'Purchase via Apple Store'
@@ -683,15 +755,7 @@ class _SubscriptionPaywallState extends ConsumerState<SubscriptionPaywall> {
               ),
               const SizedBox(height: 10),
               GestureDetector(
-                onTap: () async {
-                  final iap = ref.read(iapServiceProvider);
-                  await iap.restorePurchases();
-                  if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Restoring previous purchases...')),
-                    );
-                  }
-                },
+                onTap: _restore,
                 child: const Text(
                   'Restore purchases from Apple / Google Play',
                   textAlign: TextAlign.center,
@@ -701,6 +765,25 @@ class _SubscriptionPaywallState extends ConsumerState<SubscriptionPaywall> {
                     decoration: TextDecoration.underline,
                   ),
                 ),
+              ),
+              const SizedBox(height: 10),
+              const Text(
+                'Subscriptions renew automatically until you cancel in your store account.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: SpyceColors.dark100, fontSize: 11),
+              ),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  TextButton(
+                    onPressed: openTermsOfService,
+                    child: const Text('Terms', style: TextStyle(fontSize: 12)),
+                  ),
+                  TextButton(
+                    onPressed: openPrivacyPolicy,
+                    child: const Text('Privacy', style: TextStyle(fontSize: 12)),
+                  ),
+                ],
               ),
             ],
           ),

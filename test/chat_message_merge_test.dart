@@ -45,6 +45,7 @@ void main() {
       // 1. WebSocket delivers server message first.
       final wsEcho = msg(
         id: 'srv-1',
+        clientMessageId: 'local-1000',
         text: 'hyy',
         deliveredAt: DateTime(2026, 12, 4, 10, 32, 1),
       );
@@ -109,7 +110,10 @@ void main() {
       var list = [optimistic];
 
       // 1. WS delivers message.
-      list = upsertIncomingWsMessage(list, msg(id: 'srv-1', text: 'hyy'));
+      list = upsertIncomingWsMessage(
+        list,
+        msg(id: 'srv-1', text: 'hyy', clientMessageId: 'local-1000'),
+      );
 
       // 2. Peer sees it immediately; WS delivers message_update.
       list = applyMessageSeenUpdate(list, messageId: 'srv-1', isSeen: true);
@@ -294,7 +298,11 @@ void main() {
         localStatus: ChatSendStatus.sending,
         replyTo: parsed.replyTo,
       );
-      final wsWithoutReply = msg(id: 'srv-reply-1', text: 'See you at 7!');
+      final wsWithoutReply = msg(
+        id: 'srv-reply-1',
+        text: 'See you at 7!',
+        clientMessageId: 'local-100',
+      );
       final merged = upsertIncomingWsMessage([optimistic], wsWithoutReply);
       expect(merged.single.id, 'srv-reply-1');
       expect(merged.single.replyTo?.messageId, 'srv-orig-1');

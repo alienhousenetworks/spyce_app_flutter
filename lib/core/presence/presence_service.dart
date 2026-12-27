@@ -27,7 +27,7 @@ class PresenceService with WidgetsBindingObserver {
 
   static const _interval = Duration(seconds: 90);
   /// Re-read device GPS at least this often (covers city changes while app open).
-  static const _gpsRefreshEvery = Duration(minutes: 3);
+  static const _gpsRefreshEvery = Duration(minutes: 15);
   /// ~2 km — treat as meaningful move even between GPS refreshes.
   static const _moveThresholdMeters = 2000.0;
 
@@ -51,8 +51,6 @@ class PresenceService with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     switch (state) {
       case AppLifecycleState.resumed:
-        // Force a fresh GPS read after background (user may have changed city)
-        _lastGpsRefresh = null;
         _ping();
         _timer?.cancel();
         _timer = Timer.periodic(_interval, (_) => _ping());
@@ -89,6 +87,9 @@ class PresenceService with WidgetsBindingObserver {
   }
 
   Future<void> _ensureCoords({bool forceRefresh = false}) async {
+    // Reading GPS costs battery: only when it is due.
+    if (!forceRefresh && _lat != null && _lon != null) return;
+
     // 1) Prefer live device GPS when permitted (updates when user changes city)
     final gps = await _readDeviceGps();
     if (gps != null) {
@@ -113,6 +114,7 @@ class PresenceService with WidgetsBindingObserver {
       if (p.latitude != null && p.longitude != null) {
         _lat = p.latitude;
         _lon = p.longitude;
+        _lastGpsRefresh = DateTime.now();
       }
     } catch (_) {}
   }

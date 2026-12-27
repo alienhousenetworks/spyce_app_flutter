@@ -12,7 +12,9 @@ import '../../core/notifications/confession_notes_notifier.dart';
 import '../../core/notifications/dm_banner_host.dart';
 import '../../core/notifications/push_notification_service.dart';
 import '../../core/presence/presence_service.dart';
+import '../../core/services/iap_service.dart';
 import '../../core/theme/spyce_colors.dart';
+import '../auth/auth_controller.dart';
 import '../call/call_controller.dart';
 import '../chat/chat_page.dart';
 
@@ -40,6 +42,8 @@ class _AppShellState extends ConsumerState<AppShell>
       // waiting on GPS/location dialogs.
       ref.read(callControllerProvider.notifier).startListening();
       _maybeMood();
+      // Purchases that were paid but not credited (app closed, no network)
+      ref.read(iapServiceProvider).retryUnfinished();
       // Mark this device online while SPYCE is open (periodic + lifecycle)
       ref.read(presenceServiceProvider).start();
       // Watch incoming confession note requests for badge & local notification
@@ -47,12 +51,13 @@ class _AppShellState extends ConsumerState<AppShell>
       // Watch incoming DMs while app is open so the WhatsApp-style banner
       // always appears even if FCM is suppressed while online
       ref.read(incomingDmWatcherProvider).start();
-      // Enforce location permission & GPS on first open — user cannot proceed without it
+      // Ask for the location once; the app also works without it (App Store
+      // rules do not allow locking people out).
       final locOk = await ref
           .read(locationBootstrapProvider)
           .ensureOnFirstOpen();
-      if (!locOk && mounted) {
-        _showLocationBlockingDialog();
+      if (!locOk && mounted && await _mayAskForLocation() && mounted) {
+        _showLocationDialog();
       }
     });
   }
@@ -67,13 +72,20 @@ class _AppShellState extends ConsumerState<AppShell>
     }
   }
 
-  void _showLocationBlockingDialog() {
+  /// At most once a day, not on every start.
+  Future<bool> _mayAskForLocation() async {
+    final prefs = await SharedPreferences.getInstance();
+    final last = prefs.getInt('location_asked_at') ?? 0;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (now - last < const Duration(days: 1).inMilliseconds) return false;
+    await prefs.setInt('location_asked_at', now);
+    return true;
+  }
+
+  void _showLocationDialog() {
     showDialog(
       context: context,
-      barrierDismissible: false,
-      builder: (ctx) => WillPopScope(
-        onWillPop: () async => false,
-        child: AlertDialog(
+      builder: (ctx) => AlertDialog(
           backgroundColor: SpyceColors.dark800,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(20),
@@ -88,7 +100,7 @@ class _AppShellState extends ConsumerState<AppShell>
               SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  'Location required',
+                  'Turn on location?',
                   style: TextStyle(
                     color: SpyceColors.white,
                     fontWeight: FontWeight.w700,
@@ -98,7 +110,7 @@ class _AppShellState extends ConsumerState<AppShell>
             ],
           ),
           content: const Text(
-            'SPYCE uses your location to show nearby people and confessions.\n\nTurn on Location Services and allow access to continue.',
+            'SPYCE uses your location to show nearby people and confessions.\n\nWithout it, nearby results are missing. You can turn it on later in Settings.',
             style: TextStyle(color: SpyceColors.textSecondary, height: 1.45),
           ),
           actions: [
@@ -111,15 +123,25 @@ class _AppShellState extends ConsumerState<AppShell>
                       .read(locationBootstrapProvider)
                       .detectAndSave(force: true);
                   if (!ok && mounted) {
-                    _showLocationBlockingDialog();
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('Location is still off.'),
+                      ),
+                    );
                   }
                 },
-                child: const Text('Enable & retry'),
+                child: const Text('Turn on'),
+              ),
+            ),
+            SizedBox(
+              width: double.infinity,
+              child: TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Not now'),
               ),
             ),
           ],
         ),
-      ),
     );
   }
 
@@ -134,7 +156,10 @@ class _AppShellState extends ConsumerState<AppShell>
     await Future.delayed(const Duration(milliseconds: 800));
     if (!mounted) return;
     final prefs = await SharedPreferences.getInstance();
-    final lastPromptMs = prefs.getInt('last_mood_prompt_time') ?? 0;
+    // Per account: a second person on this phone gets their own question.
+    final moodKey =
+        'last_mood_prompt_time_${ref.read(authControllerProvider).user?.id ?? ''}';
+    final lastPromptMs = prefs.getInt(moodKey) ?? 0;
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     // 6 hours cooldown = 6 * 60 * 60 * 1000 = 21,600,000 ms
     if (nowMs - lastPromptMs < 21600000) return;
@@ -142,7 +167,7 @@ class _AppShellState extends ConsumerState<AppShell>
     final shown = ref.read(_moodPromptedProvider);
     if (shown) return;
     ref.read(_moodPromptedProvider.notifier).state = true;
-    await prefs.setInt('last_mood_prompt_time', nowMs);
+    await prefs.setInt(moodKey, nowMs);
 
     if (widget.navigationShell.currentIndex == 0 && mounted) {
       context.push('/app/mood');

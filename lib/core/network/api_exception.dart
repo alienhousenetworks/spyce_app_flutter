@@ -34,16 +34,13 @@ class ApiException implements Exception {
     return buf.toString();
   }
 
-  /// Best user-facing error for snackbars (includes status when present).
-  String get userMessage {
-    if (statusCode != null) return '$message (HTTP $statusCode)';
-    return message;
-  }
+  /// Text for the person using the app: no codes and no raw server data.
+  String get userMessage => message;
 
-  /// Format any caught error for UI (ApiException → full detail).
+  /// Turn any caught error into text for the screen.
   static String describe(Object error) {
-    if (error is ApiException) return error.fullDetail;
-    return error.toString();
+    if (error is ApiException) return error.message;
+    return 'Something went wrong. Please try again.';
   }
 
   @override

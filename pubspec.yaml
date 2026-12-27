@@ -52,6 +52,8 @@ dependencies:
   firebase_messaging: ^16.5.0
   google_sign_in: ^7.2.0
   in_app_purchase: ^3.2.0
+  # Google Play only parts (consume after the server has credited the pass)
+  in_app_purchase_android: ^0.5.0
   recaptcha_enterprise_flutter: ^18.9.1
   flutter_callkit_incoming: ^2.5.8
   flutter_local_notifications: ^19.4.2

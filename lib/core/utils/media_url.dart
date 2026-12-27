@@ -15,20 +15,10 @@ String? resolveMediaUrl(String? raw) {
       ? '${apiUri.scheme}://${apiUri.host}${apiUri.hasPort ? ':${apiUri.port}' : ''}'
       : Env.apiBaseUrl.replaceAll(RegExp(r'/api/v1/?$'), '').replaceAll(RegExp(r'/+$'), '');
 
-  // Rewrite internal WireGuard / private IP endpoints to public MinIO host
-  if (url.contains('10.88.0.2:9000') || url.contains('10.88.0.1:9000')) {
-    url = url.replaceAll('10.88.0.2:9000', '109.122.56.132:9000')
-             .replaceAll('10.88.0.1:9000', '109.122.56.132:9000');
-  }
-
   // Rewrite internal Docker endpoints if the API returns them.
   // Phones cannot resolve minio / fastapi_ws, so CachedNetworkImage fails
   // and the card stays a black placeholder.
-  final internal = url.contains('minio:9000') ||
-      url.contains('localhost:9000') ||
-      url.contains('://fastapi_ws') ||
-      url.contains('://fastapi:') ||
-      url.contains('://backend:');
+  final internal = isUnreachablePrivateMediaUrl(url);
   if (internal) {
     final parsed = Uri.tryParse(url);
     if (parsed != null) {

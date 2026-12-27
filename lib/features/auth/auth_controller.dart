@@ -274,7 +274,51 @@ class AuthController extends StateNotifier<AuthState> {
   }
 
   /// Resolve whether the user already finished first-time signup.
+  /// The last two sign-up steps are not part of the server's profile flag, so
+  /// closing the app before them used to skip them for good.
+  Future<({bool face, bool consent})> missingFinalSteps() async {
+    var face = false;
+    var consent = false;
+    await Future.wait([
+      () async {
+        try {
+          final cfg = await _ref.read(verificationRepositoryProvider).getConfig();
+          face = cfg.faceVerification && !cfg.verified;
+        } catch (_) {
+          // Unknown (offline): do not send somebody back for this.
+        }
+      }(),
+      () async {
+        try {
+          consent = (await _auth.getDpdpConsent())['has_consented'] != true;
+        } catch (_) {}
+      }(),
+    ]);
+    return (face: face, consent: consent);
+  }
+
   Future<bool> _resolveOnboardingComplete({
+    bool? sessionFlag,
+    bool? verifyFlag,
+    UserProfile? profile,
+    bool isNewUser = false,
+  }) async {
+    final done = await _profileComplete(
+      sessionFlag: sessionFlag,
+      verifyFlag: verifyFlag,
+      profile: profile,
+      isNewUser: isNewUser,
+    );
+    if (!done) return false;
+    // Asked once per account and phone; remembered when complete.
+    if (await _auth.getCachedOnboardingComplete() == true) return true;
+    final missing = await missingFinalSteps();
+    final complete = !missing.face && !missing.consent;
+    await _auth.cacheOnboardingComplete(complete);
+    return complete;
+  }
+
+  Future<bool> _profileComplete({
     bool? sessionFlag,
     bool? verifyFlag,
     UserProfile? profile,
@@ -307,9 +351,9 @@ class AuthController extends StateNotifier<AuthState> {
         : null;
 
     var user =
-        await _auth.getMe() ??
+        await _getMeWithRetry().catchError((Object _) => null) ??
         AuthUser(
-          id: data['user_id']?.toString() ?? 'user',
+          id: data['user_id']?.toString() ?? '',
           email: state.email,
           isNew: isNewUser,
         );
@@ -378,7 +422,7 @@ class AuthController extends StateNotifier<AuthState> {
   }
 
   Future<void> bootstrap() async {
-    state = state.copyWith(loading: true);
+    state = state.copyWith(loading: true, clearError: true);
     try {
       AuthUser? user;
       try {
@@ -395,6 +439,15 @@ class AuthController extends StateNotifier<AuthState> {
             onboardingComplete: cachedOnboarding ?? true,
             loading: false,
             bootstrapped: true,
+          );
+          return;
+        }
+        if (await _auth.hasSession()) {
+          // Signed in, but the server cannot be reached and nothing is stored
+          // yet: say so on the start screen instead of asking to log in again.
+          state = state.copyWith(
+            loading: false,
+            error: 'No connection. Check your internet and try again.',
           );
           return;
         }
@@ -440,7 +493,6 @@ class AuthController extends StateNotifier<AuthState> {
           loading: false,
           bootstrapped: true,
         );
-        unawaited(_auth.cacheOnboardingComplete(onboarding));
 
         // Initialize and sync push notification token
         try {

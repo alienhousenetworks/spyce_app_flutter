@@ -24,9 +24,10 @@ class _DpdpConsentPageState extends ConsumerState<DpdpConsentPage> {
   bool loading = true;
   bool saving = false;
   String? error;
-  bool matchmaking = true;
-  bool location = true;
-  bool sensitive = true;
+  // Off until the person turns them on: consent must be an active choice.
+  bool matchmaking = false;
+  bool location = false;
+  bool sensitive = false;
   bool marketing = false;
 
   @override
@@ -94,7 +95,7 @@ class _DpdpConsentPageState extends ConsumerState<DpdpConsentPage> {
       if (!mounted) return;
       setState(() {
         saving = false;
-        error = '$e';
+        error = ApiException.describe(e);
       });
     }
   }

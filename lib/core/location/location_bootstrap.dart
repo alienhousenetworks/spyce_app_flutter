@@ -79,7 +79,9 @@ class LocationBootstrap {
         }
       } catch (_) {}
 
-      final success = await detectAndSave(force: true);
+      // Only the system question. Sending people to the Settings app on every
+      // start is annoying; that happens when they tap "Turn on".
+      final success = await detectAndSave();
       if (success) {
         await prefs.setBool(_doneKey, true);
       }
