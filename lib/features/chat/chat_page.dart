@@ -21,13 +21,13 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../core/config/env.dart';
-import '../../core/location/current_coords.dart';
 import '../../core/network/api_exception.dart';
 import '../../core/notifications/confession_notes_notifier.dart';
 import '../../core/notifications/dm_banner_host.dart';
 import '../../core/notifications/local_push.dart';
 import '../../core/presence/presence_service.dart';
 import '../../core/storage/chat_local_store.dart';
+import '../../core/utils/screen_guard.dart';
 import '../../core/theme/spyce_colors.dart';
 import '../../core/utils/chat_display_name.dart';
 import '../../core/utils/chat_message_merge.dart';
@@ -56,6 +56,12 @@ final hasUnreadChatProvider = StateProvider<bool>((ref) => false);
 /// clears local session match/like state for that peer and refreshes the feed.
 final unmatchedPeerEventProvider =
     StateProvider<({String? userId, String? username, int seq})?>((ref) => null);
+
+/// The server tells the sender when a photo or video could not be delivered.
+final mediaFailureProvider =
+    StateProvider<
+      ({String conversationId, String? messageId, String? clientId, String text})?
+    >((ref) => null);
 
 /// Increment whenever a confession is deleted so open chat threads immediately
 /// collapse its confession reply banner to "Replied to a confession".
@@ -134,7 +140,11 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
   /// Newest message known on this phone, shown until the server catches up.
   final Map<String, ({String text, DateTime at})> _localPreview = {};
   Timer? _pollTimer;
-  DateTime? _lastUnreadHydrateAt;
+  Timer? _refreshDebounce;
+  DateTime? _lastLoadAt;
+  DateTime? _lastSlowLoadAt;
+  bool _loadInFlight = false;
+  UserProfile? _me;
   WebSocketChannel? _notifyWs;
   StreamSubscription<dynamic>? _notifySub;
   Timer? _notifyReconnect;
@@ -195,8 +205,19 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
     _load();
     _connectNotifyWs();
     unawaited(LocalPush.clearAllMessages());
-    _pollTimer = Timer.periodic(const Duration(seconds: 15), (_) {
-      if (mounted) _load(silent: true);
+    // The notification socket reports new messages, so with a working socket
+    // this is only a safety net. Nothing is polled in the background.
+    _pollTimer = Timer.periodic(const Duration(seconds: 20), (_) {
+      if (!mounted) return;
+      final life = WidgetsBinding.instance.lifecycleState;
+      if (life != null && life != AppLifecycleState.resumed) return;
+      final last = _lastLoadAt;
+      if (_notifyWs != null &&
+          last != null &&
+          DateTime.now().difference(last) < const Duration(minutes: 2)) {
+        return;
+      }
+      _load(silent: true);
     });
   }
 
@@ -204,6 +225,7 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
   void dispose() {
     _chatsDisposed = true;
     _pollTimer?.cancel();
+    _refreshDebounce?.cancel();
     _notifyReconnect?.cancel();
     for (final t in _typingTimers.values) {
       t.cancel();
@@ -294,7 +316,25 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
       _setConvTyping(convId, status == 'start');
     } else if (type == 'new_message') {
       _setConvTyping(convId, false);
+      _refreshSoon();
+    } else if (type == 'media_rejected' || type == 'media_failed') {
+      ref.read(mediaFailureProvider.notifier).state = (
+        conversationId: convId,
+        messageId: inner['message_id']?.toString(),
+        clientId: inner['client_message_id']?.toString(),
+        text:
+            inner['message']?.toString() ??
+            'This could not be sent. Please try again.',
+      );
     }
+  }
+
+  /// Several messages in a row lead to one refresh.
+  void _refreshSoon() {
+    if (_refreshDebounce?.isActive ?? false) return;
+    _refreshDebounce = Timer(const Duration(milliseconds: 800), () {
+      if (mounted) _load(silent: true);
+    });
   }
 
   void _setConvTyping(String convId, bool isTyping) {
@@ -319,6 +359,17 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
   }
 
   Future<void> _load({bool silent = false}) async {
+    if (silent && _loadInFlight) return;
+    _loadInFlight = true;
+    _lastLoadAt = DateTime.now();
+    try {
+      await _loadInbox(silent: silent);
+    } finally {
+      _loadInFlight = false;
+    }
+  }
+
+  Future<void> _loadInbox({required bool silent}) async {
     if (!silent) setState(() => loading = true);
     final inboxCache = ChatLocalStore.instance;
     if (items.isEmpty) {
@@ -337,6 +388,14 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
       final feed = ref.read(feedRepositoryProvider);
       final profile = ref.read(profileRepositoryProvider);
 
+      // Own profile and received likes change rarely.
+      final slowAt = _lastSlowLoadAt;
+      final loadSlow =
+          !silent ||
+          _me == null ||
+          slowAt == null ||
+          DateTime.now().difference(slowAt) > const Duration(minutes: 2);
+
       ApiException? subError;
       final results = await Future.wait([
         chat.getConversations().catchError((Object e) {
@@ -350,9 +409,13 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
         }),
         match.getMatches().catchError((Object e) {
           debugPrint('[Chats] getMatches failed: $e');
-          return <MatchItem>[];
+          return matches;
         }),
-        profile.getMyProfile().catchError((_) => const UserProfile(id: 'me')),
+        if (loadSlow)
+          profile
+              .getMyProfile()
+              .then<UserProfile?>((p) => p)
+              .catchError((_) => _me),
       ]);
 
       if (subError != null) {
@@ -382,7 +445,11 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
           final bt = b.matchedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
           return bt.compareTo(at);
         });
-      final me = results[2] as UserProfile;
+      if (loadSlow) {
+        _me = results[2] as UserProfile?;
+        _lastSlowLoadAt = DateTime.now();
+      }
+      final me = _me;
 
       // Merge match photos into chats by user id (fast path)
       if (convos.isNotEmpty && m.isNotEmpty) {
@@ -410,29 +477,24 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
       if (!mounted) return;
       convos = _applyLocalPreview(convos);
       final myId = ref.read(authControllerProvider).user?.id;
-      final now = DateTime.now();
-      final shouldHydrateUnread =
-          !silent ||
-          _lastUnreadHydrateAt == null ||
-          now.difference(_lastUnreadHydrateAt!) >= const Duration(seconds: 45);
-      if (shouldHydrateUnread) {
-        _lastUnreadHydrateAt = now;
-        convos = await _hydrateUnreadCounts(convos, chat, myId);
-      }
+      convos = await _fixUnreadCounts(convos, myId);
+      if (!mounted) return;
       ref.read(hasUnreadChatProvider.notifier).state =
           convos.any((c) => c.unreadCount > 0);
       await inboxCache.saveConversations(convos);
 
       // Permission: profile gender+sexuality flag AND /received/ API flag.
       // Button is hidden for combos that cannot see incoming likes.
-      var seeLikes = me.canSeeIncomingLikes;
-      unawaited(LocalPush.setCanSeeIncomingLikes(seeLikes));
-      List<IncomingLike> incoming = [];
-      var count = 0;
-      var premium = false;
-      var viewFull = false;
-      var likeBack = false;
+      // Without a fresh answer everything stays as it was.
+      var seeLikes = me?.canSeeIncomingLikes ?? canSeeLikes;
+      if (me != null) unawaited(LocalPush.setCanSeeIncomingLikes(seeLikes));
+      var incoming = likes;
+      var count = likesCount;
+      var premium = likesPremium;
+      var viewFull = canViewFullLikeProfiles;
+      var likeBack = canLikeBackIncoming;
       try {
+        if (loadSlow) {
         final likesRes = await feed.getIncomingLikes();
         seeLikes = likesRes.canSee;
         if (seeLikes) {
@@ -442,6 +504,7 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
           viewFull =
               likesRes.canViewFullProfiles || incoming.any((u) => !u.blurred);
           likeBack = likesRes.canLikeBack || viewFull;
+        }
         }
       } catch (_) {
         // Keep profile flag if list fetch fails (still show button)
@@ -469,89 +532,30 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
     }
   }
 
-  /// Ensure each conversation has an accurate unread count:
-  /// - Clears stale badges once the user has opened the chat after its latest message.
-  /// - Computes exact unread counts for chats with newer incoming messages even
-  ///   when `GET /conversations/` omits `unread_count` or returns 0.
-  Future<List<ConversationItem>> _hydrateUnreadCounts(
+  /// The server sends the unread count. A chat that was opened after its last
+  /// message is read, even if the server has not caught up yet.
+  Future<List<ConversationItem>> _fixUnreadCounts(
     List<ConversationItem> convos,
-    ChatRepository chat,
     String? myId,
   ) async {
-    if (convos.isEmpty) return convos;
     final lastOpened = await ChatLocalStore.instance.getLastOpenedMap();
-    final updated = List<ConversationItem>.from(convos);
-
-    final toCheck = <int>[];
-    for (var i = 0; i < updated.length; i++) {
-      final c = updated[i];
-      final openedAt = lastOpened[c.id];
-      final updatedUtc = c.updatedAt?.toUtc();
-
-      // If the user already opened this chat at or after its latest message,
-      // clear any stale unread badge immediately.
-      if (openedAt != null &&
-          (updatedUtc == null || !updatedUtc.isAfter(openedAt))) {
-        if (c.unreadCount > 0) {
-          updated[i] = c.copyWith(unreadCount: 0);
-        }
-        continue;
-      }
-
-      if (c.unreadCount > 0) continue;
-      if (c.lastMessage?.trim().isEmpty ?? true) continue;
-
-      final lastFromPeer =
-          c.lastMessageSenderId != null &&
-          c.lastMessageSenderId!.isNotEmpty &&
-          c.lastMessageSenderId != myId;
-      final lastUnseen = lastFromPeer && c.lastMessageIsSeen != true;
-      final newerThanOpen =
-          updatedUtc != null &&
-          (openedAt == null || updatedUtc.isAfter(openedAt));
-
-      if (lastUnseen || newerThanOpen) {
-        toCheck.add(i);
-      }
-    }
-
-    if (toCheck.isEmpty) return updated;
-
-    // Check up to 10 most recent candidate conversations in parallel.
-    final indices = toCheck.take(10).toList();
-    await Future.wait(
-      indices.map((idx) async {
-        final c = updated[idx];
-        final openedAt = lastOpened[c.id];
-        try {
-          final msgs = await chat.getMessages(c.id, myId: myId);
-          final unread = msgs.where((m) {
-            if (m.isMe || m.isSeen || m.isDeleted) return false;
-            if (openedAt != null &&
-                m.createdAt != null &&
-                !m.createdAt!.toUtc().isAfter(openedAt)) {
-              return false;
-            }
-            return true;
-          }).length;
-          if (unread > 0) {
-            updated[idx] = c.copyWith(unreadCount: unread);
-          }
-        } catch (_) {
-          // If message fetch fails but last_message metadata says peer's
-          // latest message is unseen, show at least 1.
-          final lastFromPeer =
-              c.lastMessageSenderId != null &&
-              c.lastMessageSenderId!.isNotEmpty &&
-              c.lastMessageSenderId != myId;
-          if (lastFromPeer && c.lastMessageIsSeen != true) {
-            updated[idx] = c.copyWith(unreadCount: 1);
-          }
-        }
-      }),
-    );
-
-    return updated;
+    return [
+      for (final c in convos)
+        if (c.unreadCount > 0 &&
+            lastOpened[c.id] != null &&
+            !(c.updatedAt?.toUtc().isAfter(lastOpened[c.id]!) ?? false))
+          c.copyWith(unreadCount: 0)
+        else if (c.unreadCount == 0 &&
+            (c.lastMessage?.trim().isNotEmpty ?? false) &&
+            (c.lastMessageSenderId?.isNotEmpty ?? false) &&
+            c.lastMessageSenderId != myId &&
+            c.lastMessageIsSeen == false &&
+            (lastOpened[c.id] == null ||
+                (c.updatedAt?.toUtc().isAfter(lastOpened[c.id]!) ?? false)))
+          c.copyWith(unreadCount: 1)
+        else
+          c,
+    ];
   }
 
   /// Load profile card for peers missing images → user photo or admin avatar pool.
@@ -722,7 +726,11 @@ class _ConversationsPageState extends ConsumerState<ConversationsPage>
       if (!mounted) return;
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text('Could not like back: $e')));
+      ).showSnackBar(
+        SnackBar(
+          content: Text('Could not like back. ${ApiException.describe(e)}'),
+        ),
+      );
     }
   }
 
@@ -1690,15 +1698,27 @@ class ChatThreadPage extends ConsumerStatefulWidget {
   ConsumerState<ChatThreadPage> createState() => _ChatThreadPageState();
 }
 
-class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
+class _ChatThreadPageState extends ConsumerState<ChatThreadPage>
+    with WidgetsBindingObserver {
   final _textCtrl = TextEditingController();
   final _inputFocus = FocusNode();
   final _scrollCtrl = ScrollController();
   final _picker = ImagePicker();
   List<ChatMessage> messages = [];
   bool loading = true;
-  bool sending = false;
+  bool _loadFailed = false;
   bool uploadingMedia = false;
+
+  /// Set when the chat was closed (blocked, unmatched) while it is open.
+  bool _chatClosed = false;
+
+  /// Messages go out one after the other so they arrive in the same order.
+  Future<void> _sendQueue = Future<void>.value();
+
+  /// Local ids that are being sent right now.
+  final Set<String> _inFlight = {};
+  bool _syncing = false;
+  bool _wsWasConnected = false;
   ChatMessage? _replyingTo;
   String? _highlightedMessageId;
   Timer? _highlightTimer;
@@ -1753,6 +1773,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
         unawaited(LocalPush.clearMessagesForConversation(widget.conversationId));
       }
     });
+    WidgetsBinding.instance.addObserver(this);
     _isOnline = widget.isOnline;
     _lastSeen = widget.lastSeen;
     _load();
@@ -1764,6 +1785,65 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
         setState(() {});
       }
     });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed || _disposed) return;
+    unawaited(_syncMessages());
+    if (_ws == null) unawaited(_connectChatWs());
+  }
+
+  /// Fetch what arrived while the socket was not connected.
+  Future<void> _syncMessages() async {
+    if (_syncing || _disposed || loading) return;
+    _syncing = true;
+    try {
+      final myId = ref.read(authControllerProvider).user?.id;
+      final remote = await ref
+          .read(chatRepositoryProvider)
+          .getMessages(widget.conversationId, myId: myId);
+      if (!mounted) return;
+      final merged = await ChatLocalStore.instance.mergeAndSave(
+        conversationId: widget.conversationId,
+        local: messages,
+        remote: remote,
+        myId: myId,
+      );
+      if (!mounted) return;
+      final before = messages.length;
+      final atBottom = _isNearBottom;
+      setState(() => messages = _keepNewer(merged));
+      if (merged.length > before && atBottom) _jumpBottom();
+      _markThreadOpened(merged);
+      unawaited(_markIncomingSeen(merged));
+    } catch (_) {
+      // The next reconnect or a pull down tries again.
+    } finally {
+      _syncing = false;
+    }
+  }
+
+  /// [merged] was built from a moment ago: keep what arrived since then.
+  List<ChatMessage> _keepNewer(List<ChatMessage> merged) {
+    final ids = {for (final m in merged) m.id};
+    final clientIds = {
+      for (final m in merged)
+        if (m.clientMessageId != null) m.clientMessageId!,
+    };
+    final cutoff = DateTime.now().subtract(const Duration(minutes: 1));
+    final extra = messages.where(
+      (m) =>
+          m.id.isNotEmpty &&
+          !ids.contains(m.id) &&
+          !clientIds.contains(m.id) &&
+          (m.id.startsWith('local-') ||
+              (m.createdAt?.isAfter(cutoff) ?? false)) &&
+          !m.id.startsWith('local-confession-note-') &&
+          !m.isCallLog,
+    );
+    if (extra.isEmpty) return merged;
+    return [...merged, ...extra];
   }
 
   bool _wsConnecting = false;
@@ -1802,6 +1882,8 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
           _scheduleWsReconnect();
         },
       );
+      if (_wsWasConnected) unawaited(_syncMessages());
+      _wsWasConnected = true;
       _wsHeartbeat?.cancel();
       _wsHeartbeat = Timer.periodic(const Duration(seconds: 25), (_) {
         try {
@@ -1875,7 +1957,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
             ChatLocalStore.instance.save(widget.conversationId, messages),
           );
           _markThreadOpened(messages);
-          if (!hadSameId) _jumpBottom();
+          if (!hadSameId) _jumpBottom(onlyIfNear: true);
         }());
         return;
       }
@@ -1891,7 +1973,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
       unawaited(ChatLocalStore.instance.save(widget.conversationId, messages));
       _markThreadOpened(messages);
       if (!hadSameId) {
-        _jumpBottom();
+        _jumpBottom(onlyIfNear: !incoming.isMe);
       }
       if (!incoming.isMe && !incoming.isMedia) {
         unawaited(_markIncomingSeen([incoming]));
@@ -1919,6 +2001,28 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
         messages = next;
       });
       unawaited(ChatLocalStore.instance.save(widget.conversationId, messages));
+    } else if (type == 'messages_read') {
+      final myId = ref.read(authControllerProvider).user?.id;
+      if (data['reader_id']?.toString() == myId) return;
+      final ids = data['message_ids'];
+      if (ids is! List) return;
+      var next = messages;
+      for (final id in ids) {
+        next = applyMessageSeenUpdate(
+          next,
+          messageId: id.toString(),
+          isSeen: true,
+        );
+      }
+      if (identical(next, messages)) return;
+      setState(() => messages = next);
+      unawaited(ChatLocalStore.instance.save(widget.conversationId, messages));
+    } else if (type == 'partner_left' || type == 'conversation_restricted') {
+      setState(() {
+        _chatClosed = true;
+        _peerTyping = false;
+      });
+      ref.read(chatListRefreshProvider.notifier).state++;
     } else if (type == 'typing') {
       final senderId = data['user_id']?.toString();
       final myId = ref.read(authControllerProvider).user?.id;
@@ -2016,6 +2120,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
   @override
   void dispose() {
     _disposed = true;
+    WidgetsBinding.instance.removeObserver(this);
     if (_activeChatCtrl?.state == widget.conversationId) {
       _activeChatCtrl?.state = null;
     }
@@ -2044,7 +2149,14 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
     final store = ChatLocalStore.instance;
 
     // 1) Show the locally cached history immediately while the server loads.
-    final cached = await store.load(widget.conversationId, myId: myId);
+    // A message still marked "sending" here was cut off when the app closed:
+    // show it as failed so it can be sent again.
+    final cached = [
+      for (final m in await store.load(widget.conversationId, myId: myId))
+        m.localStatus == ChatSendStatus.sending && !_inFlight.contains(m.id)
+            ? m.copyWith(localStatus: ChatSendStatus.failed)
+            : m,
+    ];
     if (mounted && cached.isNotEmpty) {
       for (final message in cached) {
         _debugLogMessage('CACHE', message, myId);
@@ -2072,8 +2184,9 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
         _debugLogMessage('MERGED', message, myId);
       }
       setState(() {
-        messages = merged;
+        messages = _keepNewer(merged);
         loading = false;
+        _loadFailed = false;
       });
       _jumpBottom();
       _markThreadOpened(merged);
@@ -2084,24 +2197,16 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
       if (e.isSubscriptionRequired) {
         _showSubscriptionSnackBar(context);
       }
-      if (cached.isEmpty) {
-        setState(() {
-          messages = [];
-          loading = false;
-        });
-      } else {
-        setState(() => loading = false);
-      }
+      setState(() {
+        loading = false;
+        _loadFailed = true;
+      });
     } catch (_) {
       if (!mounted) return;
-      if (cached.isEmpty) {
-        setState(() {
-          messages = [];
-          loading = false;
-        });
-      } else {
-        setState(() => loading = false);
-      }
+      setState(() {
+        loading = false;
+        _loadFailed = true;
+      });
     }
   }
 
@@ -2174,122 +2279,32 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
     }
   }
 
-  /// Verify against the live confessions feed whether any active confession
-  /// reply banners belong to confessions that have since been deleted (either
-  /// by us or by the other user).
+  /// Close the banner of replies to MY confessions that I deleted elsewhere.
+  /// Nothing can be said about somebody else's confession: it is missing from
+  /// the feed for many reasons (distance, blocks, filters).
   Future<void> _verifyActiveConfessionReplies(List<ChatMessage> list) async {
     final now = DateTime.now();
-    final activeReplies = list
-        .where(
-          (m) =>
-              m.confessionReply != null &&
-              !m.confessionReply!.isExpiredAt(
-                now,
-                messageCreatedAt: m.createdAt,
-              ),
-        )
-        .toList();
-    if (activeReplies.isEmpty) return;
-
+    final ids = <String>{
+      for (final m in list)
+        if (!m.isMe &&
+            m.confessionReply != null &&
+            !m.confessionReply!.isDeleted &&
+            m.confessionReply!.confessionId.trim().isNotEmpty &&
+            !m.confessionReply!.isExpiredAt(now, messageCreatedAt: m.createdAt))
+          m.confessionReply!.confessionId.trim(),
+    };
+    if (ids.isEmpty) return;
     try {
-      final coords =
-          await resolveCurrentCoords(ref.read(profileRepositoryProvider));
-      if (!mounted) return;
-      final feed = await ref
-          .read(socialRepositoryProvider)
-          .getFeed(lat: coords?.$1 ?? 19.076, lon: coords?.$2 ?? 72.877);
-      if (!mounted) return;
-
-      final activeAllIds = <String>{};
-      final activeAllTexts = <String>{};
-      final activeMineIds = <String>{};
-      final activeMineTexts = <String>{};
-      final serverDeletedIds = <String>{};
-
-      for (final p in feed) {
-        final ids = <String>[
-          if (p.id.isNotEmpty) p.id,
-          if (p.parentId != null && p.parentId!.isNotEmpty) p.parentId!,
-          if (p.original != null && p.original!.id.isNotEmpty) p.original!.id,
-        ];
-        if (p.isDeleted || p.isExpired) {
-          serverDeletedIds.addAll(ids);
-          continue;
-        }
-        activeAllIds.addAll(ids);
-        final text = p.displayText.trim();
-        if (text.isNotEmpty) activeAllTexts.add(text);
-        if (p.isAuthor) {
-          activeMineIds.addAll(ids);
-          if (text.isNotEmpty) activeMineTexts.add(text);
-        }
-      }
-
-      final deletedIds = <String>{};
-      final deletedTexts = <String>{};
-      for (final m in activeReplies) {
-        final reply = m.confessionReply!;
-        final id = reply.confessionId.trim();
-        final text = reply.confessionText.trim();
-
-        // 1) Server explicitly flagged this confession as deleted or expired.
-        if (id.isNotEmpty && serverDeletedIds.contains(id)) {
-          deletedIds.add(id);
-          if (text.isNotEmpty) deletedTexts.add(text);
-          continue;
-        }
-
-        // 2) GET /social/feed/ (with the app's fixed feed coords) returns all
-        //    active confessions — both ours ("Mine") and others' ("Feed").
-        //    If the referenced confession is absent, it was deleted or expired.
-        final foundById =
-            id.isNotEmpty &&
-            (m.isMe
-                ? activeAllIds.contains(id)
-                : (activeMineIds.contains(id) || activeAllIds.contains(id)));
-        final foundByText =
-            text.isNotEmpty &&
-            (m.isMe
-                ? activeAllTexts.contains(text)
-                : activeMineTexts.contains(text));
-        if (!foundById && !foundByText) {
-          if (id.isNotEmpty) deletedIds.add(id);
-          if (text.isNotEmpty) deletedTexts.add(text);
-        }
-      }
-
-      if (deletedIds.isEmpty && deletedTexts.isEmpty) return;
-
-      final store = ChatLocalStore.instance;
-      if (deletedIds.isNotEmpty) {
-        await store.markConfessionDeleted(confessionIds: deletedIds);
-      }
-      for (final text in deletedTexts) {
-        await store.markConfessionDeleted(confessionText: text);
-      }
-      if (!mounted) return;
-
-      var changed = false;
-      final next = messages.map((m) {
-        final r = m.confessionReply;
-        if (r == null || r.isDeleted) return m;
-        final idMatch =
-            r.confessionId.isNotEmpty &&
-            deletedIds.contains(r.confessionId.trim());
-        final textMatch =
-            r.confessionText.trim().isNotEmpty &&
-            deletedTexts.contains(r.confessionText.trim());
-        if (!idMatch && !textMatch) return m;
-        changed = true;
-        return m.copyWith(confessionReply: r.markDeleted());
-      }).toList();
-
-      if (changed) {
-        setState(() => messages = next);
-        unawaited(store.save(widget.conversationId, next));
-      }
+      final mine = await ref.read(socialRepositoryProvider).getMine();
+      final live = <String>{for (final p in mine) p.id};
+      // The list holds the newest 50; older ones cannot be judged.
+      if (mine.length >= 50) return;
+      final gone = ids.difference(live);
+      if (gone.isEmpty) return;
+      await ChatLocalStore.instance.markConfessionDeleted(confessionIds: gone);
+      await _reapplyDeletedConfessions();
     } catch (_) {
-      // Network/API error — keep existing banners untouched.
+      // Keep the banners when the server cannot be asked.
     }
   }
 
@@ -2352,9 +2367,15 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
     );
   }
 
-  void _jumpBottom() {
+  bool get _isNearBottom =>
+      !_scrollCtrl.hasClients ||
+      _scrollCtrl.position.maxScrollExtent - _scrollCtrl.position.pixels < 160;
+
+  /// With [onlyIfNear] somebody reading older messages is not pulled down.
+  void _jumpBottom({bool onlyIfNear = false}) {
+    if (onlyIfNear && !_isNearBottom) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_scrollCtrl.hasClients) {
+      if (!_disposed && _scrollCtrl.hasClients) {
         _scrollCtrl.jumpTo(_scrollCtrl.position.maxScrollExtent);
       }
     });
@@ -2466,11 +2487,42 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
     return null;
   }
 
-  void _jumpToMessage(String messageId) {
+  /// Only messages near the screen are built. Scroll towards the wanted one
+  /// until it exists.
+  Future<bool> _bringIntoView(String messageId) async {
+    final target = messages.indexWhere((m) => m.id == messageId);
+    if (target < 0 || !_scrollCtrl.hasClients) return false;
+    for (var step = 0; step < 40; step++) {
+      if (_disposed || !_scrollCtrl.hasClients) return false;
+      if (_messageKeys[messageId]?.currentContext != null) return true;
+      final firstBuilt = messages.indexWhere(
+        (m) => _messageKeys[m.id]?.currentContext != null,
+      );
+      final pos = _scrollCtrl.position;
+      final by = pos.viewportDimension * 0.9;
+      final next = (target < firstBuilt ? pos.pixels - by : pos.pixels + by)
+          .clamp(pos.minScrollExtent, pos.maxScrollExtent)
+          .toDouble();
+      if (next == pos.pixels) return false;
+      _scrollCtrl.jumpTo(next);
+      await WidgetsBinding.instance.endOfFrame;
+    }
+    return false;
+  }
+
+  Future<void> _jumpToMessage(String messageId) async {
     if (messageId.isEmpty) return;
+    final found = await _bringIntoView(messageId);
+    if (!mounted) return;
+    if (!found) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('This message is no longer available.')),
+      );
+      return;
+    }
     final key = _messageKeys[messageId];
     final ctx = key?.currentContext;
-    if (ctx != null) {
+    if (ctx != null && ctx.mounted) {
       Scrollable.ensureVisible(
         ctx,
         duration: const Duration(milliseconds: 280),
@@ -2500,7 +2552,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
   Future<void> _send() async {
     if (_myProfilePaused) return;
     final text = _textCtrl.text.trim();
-    if (text.isEmpty || sending) return;
+    if (text.isEmpty || _chatClosed) return;
     _myTypingStopTimer?.cancel();
     _myTypingStopTimer = null;
     if (_lastTypingSentAt != null) {
@@ -2526,13 +2578,95 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
     _debugLogMessage('SEND_OPTIMISTIC', optimistic, myId);
     setState(() {
       messages = [...messages, optimistic];
-      sending = true;
       _replyingTo = null;
       _textCtrl.clear();
     });
     _jumpBottom();
     // Persist optimistic immediately (device-first like WhatsApp)
+    _inFlight.add(optimistic.id);
     await ChatLocalStore.instance.append(widget.conversationId, optimistic);
+    _enqueue(optimistic);
+  }
+
+  void _enqueue(ChatMessage message) {
+    _inFlight.add(message.id);
+    _sendQueue = _sendQueue
+        .then((_) => _disposed ? null : _deliver(message))
+        .catchError((_) {})
+        .whenComplete(() => _inFlight.remove(message.id));
+  }
+
+  /// Send a failed message again. The server knows its client id, so it can
+  /// never arrive twice.
+  Future<void> _retryMessage(ChatMessage m) async {
+    if (_inFlight.contains(m.id) || _chatClosed) return;
+    if (m.isMedia) {
+      final path = m.mediaUrl;
+      if (path == null || !_isLocalMedia(path) || !await File(path).exists()) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'The file is no longer on this phone. Please choose it again.',
+            ),
+          ),
+        );
+        return;
+      }
+      if (!mounted || uploadingMedia) return;
+      await _uploadMedia(path, m.messageType, retry: m);
+      return;
+    }
+    final again = m.copyWith(localStatus: ChatSendStatus.sending);
+    setState(() {
+      messages = [for (final x in messages) x.id == m.id ? again : x];
+    });
+    _enqueue(again);
+  }
+
+  Future<void> _discardMessage(ChatMessage m) async {
+    setState(() => messages = messages.where((x) => x.id != m.id).toList());
+    await ChatLocalStore.instance.save(widget.conversationId, messages);
+  }
+
+  Future<void> _showFailedOptions(ChatMessage m) async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: SpyceColors.dark800,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 16, 16, 4),
+              child: Text(
+                'This message was not sent.',
+                style: TextStyle(color: SpyceColors.dark100),
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.refresh, color: SpyceColors.chatFlame),
+              title: const Text('Try again'),
+              onTap: () => Navigator.pop(ctx, 'retry'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.delete_outline),
+              title: const Text('Delete'),
+              onTap: () => Navigator.pop(ctx, 'delete'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (choice == 'retry') await _retryMessage(m);
+    if (choice == 'delete') await _discardMessage(m);
+  }
+
+  Future<void> _deliver(ChatMessage optimistic) async {
+    final text = optimistic.text;
+    final replyPreview = optimistic.replyTo;
+    final myId = optimistic.senderId;
     try {
       final sent = await ref
           .read(chatRepositoryProvider)
@@ -2540,7 +2674,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
             widget.conversationId,
             text,
             myId: myId,
-            clientMessageId: optimistic.clientMessageId,
+            clientMessageId: optimistic.id,
             replyTo: replyPreview,
           );
       _debugLogMessage('POST_RESPONSE', sent, myId);
@@ -2557,16 +2691,12 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
           optimisticId: optimistic.id,
           confirmed: confirmed,
         );
-        sending = false;
       });
       await ChatLocalStore.instance.save(widget.conversationId, messages);
     } catch (e) {
       if (!mounted) return;
       final stillPending = messages.any((m) => m.id == optimistic.id);
-      if (!stillPending) {
-        setState(() => sending = false);
-        return;
-      }
+      if (!stillPending) return;
       setState(() {
         messages = messages
             .map(
@@ -2575,7 +2705,6 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
                   : m,
             )
             .toList();
-        sending = false;
       });
       await ChatLocalStore.instance.save(widget.conversationId, messages);
       if (!mounted) return;
@@ -2620,24 +2749,12 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
       }
       return true;
     }
-    // Gallery — photos/videos
-    var status = await Permission.photos.request();
-    if (status.isGranted || status.isLimited) return true;
-    status = await Permission.storage.request();
-    if (status.isGranted) return true;
-    // Android 13+ video bucket
-    final video = await Permission.videos.request();
-    if (video.isGranted) return true;
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Media library permission is required')),
-      );
-    }
-    return false;
+    // The system photo picker needs no permission.
+    return true;
   }
 
   Future<void> _pickAndSendMedia() async {
-    if (uploadingMedia || sending) return;
+    if (uploadingMedia || _chatClosed) return;
     final choice = await showModalBottomSheet<String>(
       context: context,
       backgroundColor: SpyceColors.dark800,
@@ -2722,7 +2839,15 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
       if (mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text('Could not open picker: $e')));
+        ).showSnackBar(
+          SnackBar(
+            content: Text(
+              source == ImageSource.camera
+                  ? 'Could not open the camera.'
+                  : 'Could not open your photos.',
+            ),
+          ),
+        );
       }
       return;
     }
@@ -2801,247 +2926,128 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
       return path;
     }
   }
-  Future<void> _uploadMedia(String path, String messageType) async {
-    final isVideo =
-        messageType == 'video' || messageType == 'view_once_video';
+
+  /// Upload one photo or video. The bubble keeps its own id, which the server
+  /// sends back, so two uploads at the same time never get mixed up.
+  Future<void> _uploadMedia(
+    String path,
+    String messageType, {
+    ChatMessage? retry,
+  }) async {
+    final isVideo = messageType.contains('video');
     final myId = ref.read(authControllerProvider).user?.id ?? 'me';
-    final localId = 'local-media-${DateTime.now().millisecondsSinceEpoch}';
-    final preExistingIds = messages
-        .map((m) => m.id)
-        .where((id) => id.isNotEmpty)
-        .toSet();
-    // Keep local path so sender always sees media until server replaces it
+    final localId = retry?.id ?? 'local-media-${const Uuid().v4()}';
     final optimistic = ChatMessage(
       id: localId,
       conversationId: widget.conversationId,
       senderId: myId,
-      text: isVideo ? '🎥 Sending video…' : '📷 Sending photo…',
+      text: isVideo ? '🎥 Video' : '📷 Photo',
       messageType: messageType,
       mediaUrl: path,
-      createdAt: DateTime.now(),
+      createdAt: retry?.createdAt ?? DateTime.now(),
       isMe: true,
+      clientMessageId: localId,
       localStatus: ChatSendStatus.sending,
     );
+    _inFlight.add(localId);
     setState(() {
-      messages = [...messages, optimistic];
+      messages = [...messages.where((m) => m.id != localId), optimistic];
       uploadingMedia = true;
     });
     _jumpBottom();
     await ChatLocalStore.instance.append(widget.conversationId, optimistic);
 
     try {
-      final uploadRes = await ref
-          .read(chatRepositoryProvider)
-          .uploadMedia(widget.conversationId, path, messageType: messageType);
-      debugPrint(
-        '[ChatMedia] upload_media ($messageType) response=$uploadRes',
+      final chat = ref.read(chatRepositoryProvider);
+      final res = await chat.uploadMedia(
+        widget.conversationId,
+        path,
+        messageType: messageType,
+        clientMessageId: localId,
       );
-      final uploadedMsgId =
-          (uploadRes['message_id'] ??
-                  (uploadRes['message'] is Map
-                      ? (uploadRes['message'] as Map)['id']
-                      : null) ??
-                  uploadRes['id'])
-              ?.toString()
-              .trim();
-      // Media is async (202 → Celery). Poll until the new remote media appears.
-      // Videos need a longer window than photos for upload + server processing.
-      final myId2 = ref.read(authControllerProvider).user?.id;
-      final maxAttempts = isVideo ? 24 : 12;
-      var list = messages;
-      var foundMedia = false;
-      ChatMessage? remoteMedia;
-      for (var attempt = 0; attempt < maxAttempts; attempt++) {
-        await Future.delayed(
-          Duration(milliseconds: attempt == 0 ? 900 : 1500),
+      // The next file can go out while the server still checks this one.
+      if (mounted) setState(() => uploadingMedia = false);
+      final messageId = res['message_id']?.toString();
+
+      // Normally the socket brings the finished message and removes the local
+      // bubble. Look for it now and then in case the socket is down.
+      for (var attempt = 0; attempt < (isVideo ? 20 : 10); attempt++) {
+        await Future<void>.delayed(
+          Duration(seconds: attempt == 0 ? 2 : 4),
         );
         if (!mounted) return;
-        try {
-          final remote = await ref
-              .read(chatRepositoryProvider)
-              .getMessages(widget.conversationId, myId: myId2);
-          // Prefer keeping optimistic until we find the new real media with URL
-          final merged = await ChatLocalStore.instance.mergeAndSave(
-            conversationId: widget.conversationId,
-            local: messages,
-            remote: remote,
-            myId: myId2,
-          );
-          remoteMedia = null;
-          for (final m in merged.reversed) {
-            if (!m.isMedia || !m.isMe) continue;
-            if (m.id == localId || m.id.startsWith('local-')) continue;
-            if (preExistingIds.contains(m.id)) continue;
-            if (uploadedMsgId != null &&
-                uploadedMsgId.isNotEmpty &&
-                m.id == uploadedMsgId) {
-              if (m.mediaUrl != null && m.mediaUrl!.isNotEmpty) {
-                remoteMedia = m;
-                break;
-              }
-            }
-            if (m.isVideo != isVideo) continue;
-            final mu = m.mediaUrl;
-            if (mu == null || mu.isEmpty || mu == path) continue;
-            if (m.createdAt == null) continue;
-            if (DateTime.now().difference(m.createdAt!).inMinutes >= 10) {
-              continue;
-            }
-            remoteMedia = m;
-            break;
-          }
-          final confirmedMedia = remoteMedia;
-          foundMedia = confirmedMedia != null;
-          if (confirmedMedia != null) {
-            debugPrint(
-              '[ChatMedia] Server media ready ($messageType) id=${confirmedMedia.id} url=${confirmedMedia.mediaUrl}',
-            );
-            // Drop optimistic local once server media is ready
-            list = merged.where((m) => m.id != localId).toList();
-            await ChatLocalStore.instance.save(widget.conversationId, list);
-          } else {
-            final alreadyReplacedByServer = merged.any(
-              (m) =>
-                  m.isMedia &&
-                  m.isMe &&
-                  m.isVideo == isVideo &&
-                  !m.id.startsWith('local-') &&
-                  !preExistingIds.contains(m.id),
-            );
-            if (alreadyReplacedByServer) {
-              foundMedia = true;
-              list = merged.where((m) => m.id != localId).toList();
-              await ChatLocalStore.instance.save(widget.conversationId, list);
-            } else {
-              // Keep optimistic in sending state (never a fake single tick)
-              list = merged
-                  .map(
-                    (m) => m.id == localId
-                        ? m.copyWith(
-                            localStatus: ChatSendStatus.sending,
-                            text: isVideo
-                                ? '🎥 Processing video…'
-                                : '📷 Processing photo…',
-                          )
-                        : m,
-                  )
-                  .toList();
-              if (!list.any((m) => m.id == localId)) {
-                list = [
-                  ...list,
-                  optimistic.copyWith(
-                    localStatus: ChatSendStatus.sending,
-                    text: isVideo
-                        ? '🎥 Processing video…'
-                        : '📷 Processing photo…',
-                  ),
-                ];
-              }
-            }
-          }
-          if (mounted) {
-            setState(() {
-              messages = list;
-              if (foundMedia) uploadingMedia = false;
-            });
-            _jumpBottom();
-          }
-          if (foundMedia) break;
-        } catch (e) {
-          // surface last poll error only if never found
-          if (attempt == maxAttempts - 1 && mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(
-                  'Poll error while waiting for media: ${ApiException.describe(e)}',
-                ),
-                duration: const Duration(seconds: 6),
-              ),
-            );
-          }
+        if (!_isStillSending(localId)) {
+          _deleteTempUpload(path);
+          return;
         }
+        if (_ws != null && attempt.isEven) continue;
+        try {
+          final remote = await chat.getMessages(
+            widget.conversationId,
+            myId: myId,
+          );
+          if (!mounted) return;
+          final done = remote.where(
+            (m) =>
+                m.clientMessageId == localId ||
+                (messageId != null && m.id == messageId),
+          );
+          if (done.isNotEmpty) {
+            setState(() {
+              messages = reconcileSentMessage(
+                messages,
+                optimisticId: localId,
+                confirmed: done.first.copyWith(
+                  isMe: true,
+                  localStatus: ChatSendStatus.sent,
+                ),
+              );
+            });
+            await ChatLocalStore.instance.save(widget.conversationId, messages);
+            _deleteTempUpload(path);
+            return;
+          }
+        } catch (_) {}
       }
-      if (!mounted) return;
-      if (foundMedia) {
-        setState(() {
-          messages = list;
-          uploadingMedia = false;
-        });
-        _jumpBottom();
-        _markIncomingSeen(list);
-      } else {
-        // Upload accepted but processing never produced a message
-        final status = uploadRes['status']?.toString() ?? 'unknown';
-        setState(() {
-          messages = messages
-              .map(
-                (m) => m.id == localId
-                    ? m.copyWith(
-                        localStatus: ChatSendStatus.failed,
-                        text:
-                            'Media stuck processing (status=$status). Pull to refresh. Server may not have finished Celery/storage.',
-                      )
-                    : m,
-              )
-              .toList();
-          uploadingMedia = false;
-        });
-        await ChatLocalStore.instance.save(widget.conversationId, messages);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Upload response: $uploadRes — media not in chat yet. '
-              'Check Celery worker (slow queue) / storage. Pull to refresh.',
-            ),
-            duration: const Duration(seconds: 8),
-          ),
-        );
-      }
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      setState(() {
-        messages = messages
-            .map(
-              (m) => m.id == localId
-                  ? m.copyWith(
-                      localStatus: ChatSendStatus.failed,
-                      text: 'Failed: ${e.userMessage}',
-                    )
-                  : m,
-            )
-            .toList();
-        uploadingMedia = false;
-      });
-      await ChatLocalStore.instance.save(widget.conversationId, messages);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(e.fullDetail),
-          duration: const Duration(seconds: 8),
-        ),
-      );
+      _markUploadFailed(localId, 'This could not be sent. Please try again.');
     } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        messages = messages
-            .map(
-              (m) => m.id == localId
-                  ? m.copyWith(
-                      localStatus: ChatSendStatus.failed,
-                      text: 'Failed: ${e.toString()}',
-                    )
-                  : m,
-            )
-            .toList();
-        uploadingMedia = false;
-      });
-      await ChatLocalStore.instance.save(widget.conversationId, messages);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(ApiException.describe(e)),
-          duration: const Duration(seconds: 8),
-        ),
-      );
+      _markUploadFailed(localId, ApiException.describe(e));
+    } finally {
+      _inFlight.remove(localId);
+      if (mounted) setState(() => uploadingMedia = false);
     }
+  }
+
+  bool _isStillSending(String localId) => messages.any(
+    (m) => m.id == localId && m.localStatus == ChatSendStatus.sending,
+  );
+
+  void _onMediaFailed(
+    ({String conversationId, String? messageId, String? clientId, String text})
+    failure,
+  ) {
+    final id = failure.clientId;
+    if (id != null) _markUploadFailed(id, failure.text);
+  }
+
+  void _markUploadFailed(String localId, String text) {
+    if (!mounted || !_isStillSending(localId)) return;
+    setState(() {
+      messages = [
+        for (final m in messages)
+          m.id == localId
+              ? m.copyWith(localStatus: ChatSendStatus.failed)
+              : m,
+      ];
+    });
+    unawaited(ChatLocalStore.instance.save(widget.conversationId, messages));
+    _snack(text);
+  }
+
+  /// Copies made for the upload; the original stays where it is.
+  void _deleteTempUpload(String path) {
+    if (!path.startsWith(Directory.systemTemp.path)) return;
+    unawaited(File(path).delete().then((_) {}, onError: (_) {}));
   }
 
   bool _isNetworkMedia(String? url) {
@@ -3127,7 +3133,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
     if (url == null || url.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Media not available yet — pull to refresh'),
+          content: Text('Not available yet. Pull down to refresh.'),
         ),
       );
       return;
@@ -3144,6 +3150,11 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
     var didView = false;
 
     if (!mounted) return;
+    await ScreenGuard.block();
+    if (!mounted) {
+      await ScreenGuard.allow();
+      return;
+    }
     await showDialog<void>(
       context: context,
       barrierColor: Colors.black87,
@@ -3157,7 +3168,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
         viewerUsername: stampName,
         onViewed: () => didView = true,
       ),
-    );
+    ).whenComplete(ScreenGuard.allow);
 
     // Receiver only: mark opened after close ONLY when media actually loaded/played.
     if (didView && !target.isMe && !target.id.startsWith('local-')) {
@@ -3183,18 +3194,16 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
       });
       await ChatLocalStore.instance.save(widget.conversationId, messages);
     }
-    try {
-      await ref.read(chatRepositoryProvider).markSeen(m.id);
-      _markedSeen.add(m.id);
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Could not finalize one-time view: ${ApiException.describe(e)}',
-            ),
-          ),
-        );
+    // The server deletes the file on this call, so do not give up at once.
+    final chat = ref.read(chatRepositoryProvider);
+    _markedSeen.add(m.id);
+    for (var attempt = 0; attempt < 4; attempt++) {
+      try {
+        await chat.markSeen(m.id);
+        return;
+      } catch (e) {
+        if (e is ApiException && e.statusCode == 404) return; // already gone
+        await Future<void>.delayed(Duration(seconds: 2 << attempt));
       }
     }
   }
@@ -3204,7 +3213,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
     if (peerId == null || peerId.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Peer id unavailable for call on this conversation'),
+          content: Text('You cannot call this person right now.'),
         ),
       );
       return;
@@ -3218,6 +3227,38 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
           conversationId: widget.conversationId,
         );
   }
+
+  void _snack(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  /// After a block the chat is closed anyway; this only clears the inbox.
+  Future<void> _leaveQuietly(ChatRepository chat) async {
+    try {
+      await chat.leaveConversation(widget.conversationId);
+    } catch (_) {}
+  }
+
+  void _closeAfterLeaving(String? peerId) {
+    if (!mounted) return;
+    final prevSeq = ref.read(unmatchedPeerEventProvider)?.seq ?? 0;
+    ref.read(unmatchedPeerEventProvider.notifier).state = (
+      userId: peerId,
+      username: _peerTitle,
+      seq: prevSeq + 1,
+    );
+    ref.read(chatListRefreshProvider.notifier).state++;
+    context.pop();
+  }
+
+  Future<({String reason, String details})?> _askReportReason({
+    required String title,
+    required String submitLabel,
+  }) => showDialog<({String reason, String details})>(
+    context: context,
+    builder: (_) => _ReportDialog(title: title, submitLabel: submitLabel),
+  );
 
   Future<void> _onMenu(String value) async {
     final peerId = _peerUserId;
@@ -3251,15 +3292,11 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
         if (ok != true) return;
         try {
           await chat.leaveConversation(widget.conversationId);
-        } catch (_) {}
-        final prevSeq = ref.read(unmatchedPeerEventProvider)?.seq ?? 0;
-        ref.read(unmatchedPeerEventProvider.notifier).state = (
-          userId: peerId,
-          username: _peerTitle,
-          seq: prevSeq + 1,
-        );
-        ref.read(chatListRefreshProvider.notifier).state++;
-        if (mounted) context.pop();
+        } catch (e) {
+          _snack('Could not leave the chat. ${ApiException.describe(e)}');
+          return;
+        }
+        _closeAfterLeaving(peerId);
       case 'block':
         if (peerId == null) return;
         final ok = await showDialog<bool>(
@@ -3287,138 +3324,57 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
         if (ok != true) return;
         try {
           await mod.blockUser(peerId);
-          await chat.leaveConversation(widget.conversationId);
-          if (mounted) {
-            ScaffoldMessenger.of(
-              context,
-            ).showSnackBar(const SnackBar(content: Text('User blocked')));
-            context.pop();
-          }
-        } on ApiException catch (e) {
-          if (mounted) {
-            ScaffoldMessenger.of(
-              context,
-            ).showSnackBar(SnackBar(content: Text(e.message)));
-          }
+        } catch (e) {
+          _snack('Could not block. ${ApiException.describe(e)}');
+          return;
         }
+        await _leaveQuietly(chat);
+        _snack('User blocked');
+        _closeAfterLeaving(peerId);
       case 'report':
         if (peerId == null) return;
-        final reasonCtrl = TextEditingController();
-        String reason = 'SPAM';
-        final ok = await showDialog<bool>(
-          context: context,
-          builder: (ctx) => StatefulBuilder(
-            builder: (ctx, setLocal) {
-              return AlertDialog(
-                title: const Text('Report user'),
-                content: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    DropdownButtonFormField<String>(
-                      // ignore: deprecated_member_use
-                      value: reason,
-                      items: const [
-                        DropdownMenuItem(value: 'SPAM', child: Text('Spam')),
-                        DropdownMenuItem(
-                          value: 'HARASSMENT',
-                          child: Text('Harassment'),
-                        ),
-                        DropdownMenuItem(
-                          value: 'INAPPROPRIATE_CONTENT',
-                          child: Text('Inappropriate'),
-                        ),
-                        DropdownMenuItem(
-                          value: 'FAKE_PROFILE',
-                          child: Text('Fake profile'),
-                        ),
-                        DropdownMenuItem(
-                          value: 'UNDERAGE_CSE',
-                          child: Text('Underage sexual exploitation'),
-                        ),
-                        DropdownMenuItem(value: 'OTHER', child: Text('Other')),
-                      ],
-                      onChanged: (v) => setLocal(() => reason = v ?? 'SPAM'),
-                      decoration: const InputDecoration(labelText: 'Reason'),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: reasonCtrl,
-                      maxLines: 3,
-                      decoration: const InputDecoration(
-                        labelText: 'Details (optional)',
-                      ),
-                    ),
-                  ],
-                ),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(ctx, false),
-                    child: const Text('Cancel'),
-                  ),
-                  TextButton(
-                    onPressed: () => Navigator.pop(ctx, true),
-                    child: const Text('Submit'),
-                  ),
-                ],
-              );
-            },
-          ),
+        final report = await _askReportReason(
+          title: 'Report user',
+          submitLabel: 'Submit',
         );
-        if (ok != true) return;
+        if (report == null) return;
         try {
           await mod.reportUser(
             reportedUserId: peerId,
-            reason: reason,
-            description: reasonCtrl.text.trim(),
+            reason: report.reason,
+            description: report.details,
             targetType: 'USER_PROFILE',
             targetId: peerId,
           );
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Report submitted. Thank you.')),
-            );
-          }
-        } on ApiException catch (e) {
-          if (mounted) {
-            ScaffoldMessenger.of(
-              context,
-            ).showSnackBar(SnackBar(content: Text(e.message)));
-          }
-        } catch (_) {
-          if (mounted) {
-            ScaffoldMessenger.of(
-              context,
-            ).showSnackBar(
-              const SnackBar(
-                content: Text('Report could not be sent. Please try again.'),
-              ),
-            );
-          }
-        } finally {
-          reasonCtrl.dispose();
+          _snack('Report submitted. Thank you.');
+        } catch (e) {
+          _snack('Report could not be sent. ${ApiException.describe(e)}');
         }
       case 'report_block':
         if (peerId == null) return;
+        final report = await _askReportReason(
+          title: 'Report and block',
+          submitLabel: 'Report & block',
+        );
+        if (report == null) return;
+        final bool reported;
         try {
-          await mod.reportAndBlock(
+          reported = await mod.reportAndBlock(
             reportedUserId: peerId,
-            reason: 'HARASSMENT',
-            description: 'Reported and blocked from chat',
+            reason: report.reason,
+            description: report.details,
           );
-          await chat.leaveConversation(widget.conversationId);
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Reported and blocked')),
-            );
-            context.pop();
-          }
         } catch (e) {
-          if (mounted) {
-            ScaffoldMessenger.of(
-              context,
-            ).showSnackBar(SnackBar(content: Text(e.toString())));
-          }
+          _snack('Could not block. ${ApiException.describe(e)}');
+          return;
         }
+        await _leaveQuietly(chat);
+        _snack(
+          reported
+              ? 'Reported and blocked'
+              : 'Blocked. The report could not be sent.',
+        );
+        _closeAfterLeaving(peerId);
     }
   }
 
@@ -3443,6 +3399,11 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
               ? 'Online'
               : (sharedPresence.lastSeen ?? _lastSeen))
         : _lastSeen;
+    ref.listen(mediaFailureProvider, (prev, next) {
+      if (next != null && next.conversationId == widget.conversationId) {
+        _onMediaFailed(next);
+      }
+    });
     return Scaffold(
       appBar: AppBar(
         titleSpacing: 0,
@@ -3593,8 +3554,30 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
           Expanded(
             child: loading
                 ? const SpyceChatLoader(message: 'Loading conversation…')
-                : ListView.builder(
+                : _loadFailed && messages.isEmpty
+                ? Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text(
+                          'Could not load this chat.',
+                          style: TextStyle(color: SpyceColors.dark100),
+                        ),
+                        TextButton(
+                          onPressed: () {
+                            setState(() => loading = true);
+                            _load();
+                          },
+                          child: const Text('Try again'),
+                        ),
+                      ],
+                    ),
+                  )
+                : RefreshIndicator(
+                  onRefresh: _syncMessages,
+                  child: ListView.builder(
                     controller: _scrollCtrl,
+                    physics: const AlwaysScrollableScrollPhysics(),
                     padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
                     itemCount: messages.length,
                     itemBuilder: (context, i) {
@@ -3623,6 +3606,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
                                     ? () => _jumpToMessage(reply.messageId)
                                     : null,
                                 onOpenMedia: () => _openMedia(m),
+                                onTapFailed: () => _showFailedOptions(m),
                               ),
                             );
                       final rowKey = ValueKey('chat-message-${m.id}');
@@ -3655,6 +3639,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
                       );
                     },
                   ),
+                ),
           ),
           SafeArea(
             top: false,
@@ -3695,7 +3680,16 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
                           onCancel: _cancelReply,
                         ),
                 ),
-                if (_myProfilePaused)
+                if (_chatClosed)
+                  const Padding(
+                    padding: EdgeInsets.all(16),
+                    child: Text(
+                      'This chat is closed. You can no longer send messages.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: SpyceColors.dark100),
+                    ),
+                  )
+                else if (_myProfilePaused)
                   Container(
                     width: double.infinity,
                     margin: const EdgeInsets.fromLTRB(12, 8, 12, 12),
@@ -3739,9 +3733,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
                       children: [
                         IconButton(
                           tooltip: 'Send photo or video',
-                          onPressed: (sending || uploadingMedia)
-                              ? null
-                              : _pickAndSendMedia,
+                          onPressed: uploadingMedia ? null : _pickAndSendMedia,
                           icon: const Icon(
                             Icons.attach_file_rounded,
                             color: SpyceColors.chatFlame,
@@ -3767,7 +3759,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage> {
                         ),
                         const SizedBox(width: 4),
                         IconButton.filled(
-                          onPressed: sending ? null : _send,
+                          onPressed: _send,
                           style: IconButton.styleFrom(
                             backgroundColor: SpyceColors.chatFlame,
                             foregroundColor: SpyceColors.white,
@@ -4149,6 +4141,7 @@ class _MessageBubble extends StatelessWidget {
   const _MessageBubble({
     required this.message,
     required this.onOpenMedia,
+    required this.onTapFailed,
     this.highlighted = false,
     this.replyHeader,
     this.replyText,
@@ -4157,6 +4150,7 @@ class _MessageBubble extends StatelessWidget {
 
   final ChatMessage message;
   final VoidCallback onOpenMedia;
+  final VoidCallback onTapFailed;
   final bool highlighted;
   final String? replyHeader;
   final String? replyText;
@@ -4276,7 +4270,9 @@ class _MessageBubble extends StatelessWidget {
               ],
               GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onTap: isMediaIcon ? onOpenMedia : null,
+                onTap: m.isMe && m.localStatus == ChatSendStatus.failed
+                    ? onTapFailed
+                    : (isMediaIcon ? onOpenMedia : null),
                 child: Container(
                   padding: isMediaIcon
                       ? const EdgeInsets.symmetric(horizontal: 14, vertical: 10)
@@ -4288,7 +4284,18 @@ class _MessageBubble extends StatelessWidget {
                   child: _buildBody(context),
                 ),
               ),
-              if (time.isNotEmpty || m.isMe)
+              if (m.isMe && m.localStatus == ChatSendStatus.failed)
+                GestureDetector(
+                  onTap: onTapFailed,
+                  child: const Padding(
+                    padding: EdgeInsets.only(top: 4, left: 4, right: 4),
+                    child: Text(
+                      'Not sent. Tap to try again.',
+                      style: TextStyle(color: SpyceColors.error, fontSize: 11.5),
+                    ),
+                  ),
+                )
+              else if (time.isNotEmpty || m.isMe)
                 Padding(
                   padding: const EdgeInsets.only(top: 3, left: 4, right: 4),
                   child: Row(
@@ -4322,7 +4329,9 @@ class _MessageBubble extends StatelessWidget {
     // Opened / vanished (receiver or after server soft-delete)
     if (m.isDeleted && m.isMedia) {
       return Text(
-        m.isVideo ? '🔒 Video opened' : '🔒 Photo opened',
+        m.text == '[Message Expired]'
+            ? (m.isVideo ? '🔒 Video expired' : '🔒 Photo expired')
+            : (m.isVideo ? '🔒 Video opened' : '🔒 Photo opened'),
         style: GoogleFonts.dmSans(
           color: SpyceColors.white.withValues(alpha: 0.7),
           fontStyle: FontStyle.italic,
@@ -4380,6 +4389,8 @@ class _MessageBubble extends StatelessWidget {
                   Text(
                     sending
                         ? 'Uploading…'
+                        : m.localStatus == ChatSendStatus.failed
+                        ? 'Not sent'
                         : (m.isMe
                               ? 'Sent · one-time'
                               : 'Tap once to view'),
@@ -4429,7 +4440,6 @@ class _OneTimeMediaDialog extends StatefulWidget {
 
 class _OneTimeMediaDialogState extends State<_OneTimeMediaDialog> {
   late bool _useAuth;
-  bool _retriedAlternateAuth = false;
 
   @override
   void initState() {
@@ -4439,15 +4449,6 @@ class _OneTimeMediaDialogState extends State<_OneTimeMediaDialog> {
 
   Map<String, String> get _activeHeaders =>
       _useAuth ? widget.authHeaders : const <String, String>{};
-
-  void _retryWithAlternateAuth() {
-    if (_retriedAlternateAuth || widget.authHeaders.isEmpty) return;
-    _retriedAlternateAuth = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      setState(() => _useAuth = !_useAuth);
-    });
-  }
 
   Widget _buildLoadError({
     required IconData icon,
@@ -4537,49 +4538,22 @@ class _OneTimeMediaDialogState extends State<_OneTimeMediaDialog> {
                                       'This local photo could not be opened.',
                                 ),
                               )
-                            : CachedNetworkImage(
-                                key: ValueKey('img_$_useAuth'),
-                                imageUrl: widget.url,
-                                httpHeaders: headers.isEmpty ? null : headers,
-                                fit: BoxFit.contain,
-                                imageBuilder: (ctx, provider) {
-                                  widget.onViewed();
-                                  return Image(
-                                    image: provider,
-                                    fit: BoxFit.contain,
-                                  );
-                                },
-                                placeholder: (_, _) => const SizedBox(
-                                  height: 240,
-                                  child: Center(
-                                    child: CircularProgressIndicator(
-                                      color: SpyceColors.chatFlame,
-                                    ),
-                                  ),
+                            : _OneTimePhoto(
+                                url: widget.url,
+                                headerSets: [
+                                  headers,
+                                  if (widget.authHeaders.isNotEmpty)
+                                    _useAuth
+                                        ? const <String, String>{}
+                                        : widget.authHeaders,
+                                ],
+                                onViewed: widget.onViewed,
+                                error: _buildLoadError(
+                                  icon: Icons.broken_image_outlined,
+                                  title: 'Unable to load photo',
+                                  subtitle:
+                                      'Could not fetch this photo right now. It was not deleted. Close and try again.',
                                 ),
-                                errorWidget: (_, _, err) {
-                                  debugPrint(
-                                    '[ChatMedia] Photo load failed url=${widget.url} auth=$_useAuth retried=$_retriedAlternateAuth err=$err',
-                                  );
-                                  if (!_retriedAlternateAuth &&
-                                      widget.authHeaders.isNotEmpty) {
-                                    _retryWithAlternateAuth();
-                                    return const SizedBox(
-                                      height: 240,
-                                      child: Center(
-                                        child: CircularProgressIndicator(
-                                          color: SpyceColors.chatFlame,
-                                        ),
-                                      ),
-                                    );
-                                  }
-                                  return _buildLoadError(
-                                    icon: Icons.broken_image_outlined,
-                                    title: 'Unable to load photo',
-                                    subtitle:
-                                        'Could not fetch this photo right now. It was not deleted — close and try again.',
-                                  );
-                                },
                               ),
                       ),
               ),
@@ -4610,6 +4584,149 @@ class _OneTimeMediaDialogState extends State<_OneTimeMediaDialog> {
       ),
     );
   }
+}
+
+/// Loads a one-time photo into memory only. An image cache would leave a copy
+/// on the phone after the photo was "deleted".
+class _OneTimePhoto extends StatefulWidget {
+  const _OneTimePhoto({
+    required this.url,
+    required this.headerSets,
+    required this.onViewed,
+    required this.error,
+  });
+
+  final String url;
+  final List<Map<String, String>> headerSets;
+  final VoidCallback onViewed;
+  final Widget error;
+
+  @override
+  State<_OneTimePhoto> createState() => _OneTimePhotoState();
+}
+
+class _OneTimePhotoState extends State<_OneTimePhoto> {
+  late final Future<Uint8List> _bytes = _download();
+
+  Future<Uint8List> _download() async {
+    final dio = Dio(
+      BaseOptions(
+        connectTimeout: const Duration(seconds: 20),
+        receiveTimeout: const Duration(seconds: 60),
+      ),
+    );
+    Object? last;
+    for (final headers in widget.headerSets) {
+      try {
+        final res = await dio.get<List<int>>(
+          widget.url,
+          options: Options(responseType: ResponseType.bytes, headers: headers),
+        );
+        final data = res.data;
+        if (data != null && data.isNotEmpty) return Uint8List.fromList(data);
+      } catch (e) {
+        last = e;
+      }
+    }
+    throw last ?? Exception('empty photo');
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<Uint8List>(
+    future: _bytes,
+    builder: (context, snap) {
+      if (snap.hasError) return widget.error;
+      if (!snap.hasData) {
+        return const SizedBox(
+          height: 240,
+          child: Center(
+            child: CircularProgressIndicator(color: SpyceColors.chatFlame),
+          ),
+        );
+      }
+      return Image.memory(
+        snap.data!,
+        fit: BoxFit.contain,
+        frameBuilder: (_, child, frame, _) {
+          if (frame != null) widget.onViewed();
+          return child;
+        },
+        errorBuilder: (_, _, _) => widget.error,
+      );
+    },
+  );
+}
+
+class _ReportDialog extends StatefulWidget {
+  const _ReportDialog({required this.title, required this.submitLabel});
+
+  final String title;
+  final String submitLabel;
+
+  @override
+  State<_ReportDialog> createState() => _ReportDialogState();
+}
+
+class _ReportDialogState extends State<_ReportDialog> {
+  static const _reasons = {
+    'SPAM': 'Spam',
+    'HARASSMENT': 'Harassment',
+    'INAPPROPRIATE_CONTENT': 'Inappropriate',
+    'FAKE_PROFILE': 'Fake profile',
+    'UNDERAGE_CSE': 'Underage sexual exploitation',
+    'OTHER': 'Other',
+  };
+
+  final _details = TextEditingController();
+  String _reason = 'SPAM';
+
+  @override
+  void dispose() {
+    _details.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(widget.title),
+    content: SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          DropdownButtonFormField<String>(
+            initialValue: _reason,
+            isExpanded: true,
+            items: [
+              for (final r in _reasons.entries)
+                DropdownMenuItem(value: r.key, child: Text(r.value)),
+            ],
+            onChanged: (v) => setState(() => _reason = v ?? 'SPAM'),
+            decoration: const InputDecoration(labelText: 'Reason'),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _details,
+            maxLines: 3,
+            maxLength: 500,
+            decoration: const InputDecoration(labelText: 'Details (optional)'),
+          ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      TextButton(
+        onPressed: () => Navigator.pop(context, (
+          reason: _reason,
+          details: _details.text.trim(),
+        )),
+        child: Text(widget.submitLabel),
+      ),
+    ],
+  );
 }
 
 /// In-app video player inside the one-time dialog (never leaves the app).

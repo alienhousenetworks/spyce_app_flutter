@@ -83,7 +83,7 @@ class IncomingDmWatcher with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     unawaited(_poll());
     _timer = Timer.periodic(
-      const Duration(seconds: 6),
+      const Duration(seconds: 25),
       (_) => unawaited(_poll()),
     );
   }

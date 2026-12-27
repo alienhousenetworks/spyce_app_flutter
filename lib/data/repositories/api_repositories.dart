@@ -747,6 +747,7 @@ class ChatRepository {
     String conversationId,
     String filePath, {
     required String messageType,
+    String? clientMessageId,
   }) async {
     final isVideo = messageType.contains('video');
     final name = filePath.split(RegExp(r'[/\\]')).last;
@@ -788,6 +789,7 @@ class ChatRepository {
         contentType: DioMediaType.parse(contentType),
       ),
       'message_type': messageType,
+      if (clientMessageId != null) 'client_message_id': clientMessageId,
     });
     final data = await _api.postMultipart(
       '/conversations/$conversationId/upload_media/',
@@ -924,6 +926,15 @@ class SocialRepository {
     );
     final list = _extractList(data);
     return list
+        .whereType<Map>()
+        .map((e) => ConfessionPost.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  /// My own live confessions, newest first (at most 50).
+  Future<List<ConfessionPost>> getMine() async {
+    final data = await _api.get<dynamic>('/social/mine/');
+    return _extractList(data)
         .whereType<Map>()
         .map((e) => ConfessionPost.fromJson(Map<String, dynamic>.from(e)))
         .toList();
@@ -1234,21 +1245,27 @@ class ModerationRepository {
     );
   }
 
-  Future<void> reportAndBlock({
+  /// Blocks in any case, also when the report is refused (for example because
+  /// this person was already reported). Returns whether the report was sent;
+  /// throws only when the block failed.
+  Future<bool> reportAndBlock({
     required String reportedUserId,
     required String reason,
     String? description,
   }) async {
-    await _api.post(
-      '/moderation/moderation/report_and_block/',
-      data: {
-        'reported_user_id': reportedUserId,
-        'reason': reason,
-        'description': description ?? '',
-        'target_type': 'USER_PROFILE',
-        'target_id': reportedUserId,
-      },
-    );
+    var reported = true;
+    try {
+      await reportUser(
+        reportedUserId: reportedUserId,
+        reason: reason,
+        description: description,
+        targetId: reportedUserId,
+      );
+    } catch (_) {
+      reported = false;
+    }
+    await blockUser(reportedUserId);
+    return reported;
   }
 }
 

@@ -180,8 +180,10 @@ List<ChatMessage> upsertIncomingWsMessage(
       );
     }
 
-    // Match optimistic media upload of the same kind (photo/video).
-    if (matchIdx < 0 && incoming.isMedia) {
+    // Older servers do not send the client id back: match by kind.
+    if (matchIdx < 0 &&
+        incoming.isMedia &&
+        (incoming.clientMessageId?.isEmpty ?? true)) {
       matchIdx = updated.indexWhere(
         (m) =>
             m.id.startsWith('local-media-') && m.isVideo == incoming.isVideo,

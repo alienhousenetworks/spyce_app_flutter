@@ -314,6 +314,8 @@ class ChatLocalStore {
         byId[id] = m;
       } else if (m.isMedia && id.isNotEmpty) {
         localMediaById[id] = m;
+      } else if (id.isNotEmpty && _isFresh(m)) {
+        byId[id] = m; // replaced below when the server returned it as well
       }
     }
     final remoteIds = <String>{};
@@ -373,9 +375,17 @@ class ChatLocalStore {
     for (final entry in localMediaById.entries) {
       if (remoteIds.contains(entry.key)) continue;
       final m = entry.value;
+      if (_isFresh(m)) {
+        // Arrived while the list was being loaded.
+        byId[entry.key] = m;
+        continue;
+      }
+      final opened = m.isSeen || m.isDeleted;
       byId[entry.key] = m.copyWith(
         isDeleted: true,
-        isSeen: true,
+        isSeen: opened,
+        // Nobody opened it: the server removed it because of its age.
+        text: opened ? null : '[Message Expired]',
         clearMediaUrl: true,
         localStatus: ChatSendStatus.sent,
       );
@@ -393,6 +403,10 @@ class ChatLocalStore {
     await save(conversationId, merged);
     return load(conversationId, myId: myId);
   }
+
+  static bool _isFresh(ChatMessage m) =>
+      m.createdAt != null &&
+      DateTime.now().difference(m.createdAt!) < const Duration(seconds: 30);
 
   /// Returns true for the legacy backend system placeholder inserted when a
   /// confession chat request is accepted.

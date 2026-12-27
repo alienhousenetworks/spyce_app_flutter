@@ -333,8 +333,9 @@ void main() {
         text: '🎥 Video',
         messageType: 'video',
         mediaUrl: 'https://cdn.spycenow.com/chat/vid.mp4',
-        createdAt: DateTime.now(),
+        createdAt: DateTime.now().subtract(const Duration(hours: 1)),
         isMe: false,
+        isSeen: true,
       );
 
       // Server stops returning both after viewing; local merge must keep both as opened banners
