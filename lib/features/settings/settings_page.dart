@@ -20,6 +20,8 @@ class SettingsPage extends ConsumerStatefulWidget {
 class _SettingsPageState extends ConsumerState<SettingsPage> {
   String version = '';
   bool? identityVerified;
+  bool isPaused = false;
+  bool _pauseSaving = false;
 
   @override
   void initState() {
@@ -30,6 +32,52 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       }
     });
     _loadVerification();
+    _loadPauseState();
+  }
+
+  Future<void> _loadPauseState() async {
+    try {
+      final me = await ref.read(profileRepoProvider).getMyProfile();
+      if (!mounted) return;
+      setState(() => isPaused = me.isPaused);
+    } catch (_) {}
+  }
+
+  Future<void> _togglePauseProfile(bool next) async {
+    if (_pauseSaving) return;
+    if (next) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Pause Profile?'),
+          content: const Text(
+            'Your profile will be hidden from Discover and chat messaging will be paused until you unpause. Your existing matches are kept.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Pause', style: TextStyle(color: SpyceColors.pink)),
+            ),
+          ],
+        ),
+      );
+      if (ok != true) return;
+    }
+    setState(() {
+      _pauseSaving = true;
+      isPaused = next;
+    });
+    try {
+      await ref.read(profileRepoProvider).updateProfile(isPaused: next);
+    } catch (_) {
+      if (mounted) setState(() => isPaused = !next);
+    } finally {
+      if (mounted) setState(() => _pauseSaving = false);
+    }
   }
 
   Future<void> _loadVerification() async {
@@ -147,6 +195,44 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               title: 'Privacy consent (DPDP)',
               subtitle: 'Matchmaking, location, sensitive data',
               onTap: () => context.push('/app/settings/consent'),
+            ),
+          ]),
+          const SizedBox(height: 20),
+          _section('Account Control', [
+            SwitchListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+              secondary: Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: SpyceColors.flameDim,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Icon(
+                  Icons.pause_circle_outline,
+                  color: SpyceColors.flameSoft,
+                  size: 20,
+                ),
+              ),
+              title: Text(
+                'Pause Profile',
+                style: GoogleFonts.dmSans(
+                  color: SpyceColors.white,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              subtitle: Text(
+                isPaused
+                    ? 'Paused — hidden from Discover & chats paused'
+                    : 'Free · Take a break without losing matches',
+                style: GoogleFonts.dmSans(
+                  color: SpyceColors.dark200,
+                  fontSize: 12,
+                ),
+              ),
+              value: isPaused,
+              activeTrackColor: SpyceColors.flame,
+              onChanged: _pauseSaving ? null : _togglePauseProfile,
             ),
           ]),
           const SizedBox(height: 28),

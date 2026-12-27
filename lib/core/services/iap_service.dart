@@ -133,6 +133,9 @@ class IAPService {
   static bool _isPass(String productId) =>
       productId.contains('pass') || productId.contains('pkg');
 
+  static bool _isPrivacyPass(String productId) =>
+      productId.startsWith('privacy_pass_');
+
   /// Tell the store the purchase was delivered.
   Future<void> _finish(PurchaseDetails purchase) async {
     try {
@@ -234,10 +237,14 @@ class IAPService {
       };
 
       // Determine endpoint based on product prefix or default
-      final isPackage = _isPass(purchase.productID);
-      final endpoint = isPackage
-          ? '/call-time/verify-package-purchase/'
-          : '/subscription/verify-purchase/';
+      final String endpoint;
+      if (_isPrivacyPass(purchase.productID)) {
+        endpoint = '/privacy-pass/verify-purchase/';
+      } else if (_isPass(purchase.productID)) {
+        endpoint = '/call-time/verify-package-purchase/';
+      } else {
+        endpoint = '/subscription/verify-purchase/';
+      }
 
       // Apple receipts list every purchase on the account; tell the server
       // which transaction this is so it verifies exactly this one.

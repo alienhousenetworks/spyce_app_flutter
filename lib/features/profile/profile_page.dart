@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:cached_network_image/cached_network_image.dart';
@@ -13,7 +14,9 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import '../../core/network/api_client.dart';
 import '../../core/network/api_exception.dart';
+import '../../core/services/iap_service.dart';
 import '../../core/theme/feed_backgrounds.dart';
 import '../../core/theme/spyce_colors.dart';
 import '../../core/utils/bio_title.dart';
@@ -313,6 +316,180 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
   Future<void> _openPremium() async {
     await context.push('/app/premium');
     if (mounted) _loadPremiumStatus();
+  }
+
+  Future<void> _openPrivacyPassSheet() async {
+    final api = ref.read(apiClientProvider);
+    final iap = ref.read(iapServiceProvider);
+
+    List<Map<String, dynamic>> packages = [];
+    try {
+      final res = await api.get<dynamic>('/privacy-pass/packages/');
+      if (res is Map && res['packages'] is List) {
+        packages = (res['packages'] as List)
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+      }
+    } catch (_) {}
+
+    if (!mounted) return;
+    if (packages.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Privacy Pass packs are currently unavailable.')),
+      );
+      return;
+    }
+
+    final productIds = <String>{};
+    for (final pkg in packages) {
+      final pid = Platform.isIOS
+          ? pkg['apple_product_id']?.toString()
+          : pkg['google_product_id']?.toString();
+      if (pid != null && pid.isNotEmpty) productIds.add(pid);
+    }
+
+    final storeProducts = await iap.loadProducts(productIds);
+    final storeById = {for (final sp in storeProducts) sp.id: sp};
+    if (!mounted) return;
+
+    String? purchasingId;
+    StreamSubscription<IAPVerificationResult>? sub;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: SpyceColors.dark800,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetCtx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          sub ??= iap.verificationStream.listen((result) {
+            if (!productIds.contains(result.productId)) return;
+            if (!ctx.mounted) return;
+            setSheetState(() => purchasingId = null);
+            if (result.success) {
+              Navigator.of(ctx).pop();
+              _load();
+              if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Privacy Pass active! You can now toggle Incognito & Hide Age.'),
+                  ),
+                );
+              }
+            } else {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(
+                    result.usedByOtherAccount
+                        ? 'This purchase was already used on another account.'
+                        : 'Purchase could not be verified. Please try again.',
+                  ),
+                ),
+              );
+            }
+          });
+
+          return SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Privacy Pass',
+                    style: GoogleFonts.syne(
+                      color: Colors.white,
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Unlock both Incognito Mode & Hide Age with an hourly pass via Google Play / App Store.',
+                    style: TextStyle(color: Colors.white70, fontSize: 13),
+                  ),
+                  const SizedBox(height: 16),
+                  for (final pkg in packages) ...[
+                    Builder(builder: (_) {
+                      final pid = (Platform.isIOS
+                              ? pkg['apple_product_id']
+                              : pkg['google_product_id'])
+                          ?.toString() ?? '';
+                      final storeProd = storeById[pid];
+                      final hours = pkg['duration_hours'] ?? 1;
+                      final priceText = storeProd?.price ??
+                          '${pkg['currency'] ?? 'INR'} ${pkg['price'] ?? ''}';
+                      final isBusy = purchasingId == pid;
+
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: ListTile(
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            side: BorderSide(
+                              color: Colors.white.withValues(alpha: 0.14),
+                            ),
+                          ),
+                          tileColor: SpyceColors.dark700,
+                          title: Text(
+                            pkg['name']?.toString() ?? '$hours Hour Privacy Pass',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          subtitle: const Text(
+                            'Incognito Mode + Hide Age',
+                            style: TextStyle(color: Colors.white54, fontSize: 12),
+                          ),
+                          trailing: isBusy
+                              ? const SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                )
+                              : Text(
+                                  priceText,
+                                  style: const TextStyle(
+                                    color: SpyceColors.gold,
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 15,
+                                  ),
+                                ),
+                          onTap: purchasingId != null
+                              ? null
+                              : () async {
+                                  if (storeProd == null) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text(
+                                          'Store product not yet available on this device.',
+                                        ),
+                                      ),
+                                    );
+                                    return;
+                                  }
+                                  setSheetState(() => purchasingId = pid);
+                                  final started = await iap.buyPass(storeProd);
+                                  if (!started && ctx.mounted) {
+                                    setSheetState(() => purchasingId = null);
+                                  }
+                                },
+                        ),
+                      );
+                    }),
+                  ],
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    await sub?.cancel();
   }
 
   /// Request device location permission, read GPS, reverse-geocode, PATCH profile.
@@ -2841,25 +3018,24 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                         onTap: _editAgePrefs,
                       ),
                       _ToggleTile(
-                        label: 'Pause Profile',
-                        subtitle: 'Hide from discovery while keeping matches',
-                        value: p?.isPaused ?? false,
-                        onChanged: (v) => _toggleFlag('is_paused', v),
-                      ),
-                      _ToggleTile(
                         label: 'Incognito Mode',
-                        subtitle: 'Hide profile completely',
+                        subtitle: p?.hasActivePrivacyPass == true
+                            ? 'Privacy Pass · ${p!.privacyPassRemainingLabel}'
+                            : 'Hourly Privacy Pass · Hide profile from Discover',
                         value: p?.isHidden ?? false,
                         onChanged: (v) => _toggleFlag('is_hidden', v),
-                        locked: !ref.watch(subscriptionAccessProvider).canUseIncognito,
-                        onLockedTap: _openPremium,
+                        locked: !(p?.hasActivePrivacyPass ?? false),
+                        onLockedTap: _openPrivacyPassSheet,
                       ),
                       _ToggleTile(
                         label: 'Hide Age',
+                        subtitle: p?.hasActivePrivacyPass == true
+                            ? 'Privacy Pass · ${p!.privacyPassRemainingLabel}'
+                            : 'Hourly Privacy Pass · Hide your age on profile',
                         value: p?.hideAge ?? false,
                         onChanged: (v) => _toggleFlag('hide_age', v),
-                        locked: !ref.watch(subscriptionAccessProvider).canHideAge,
-                        onLockedTap: _openPremium,
+                        locked: !(p?.hasActivePrivacyPass ?? false),
+                        onLockedTap: _openPrivacyPassSheet,
                       ),
                     ],
                   ),

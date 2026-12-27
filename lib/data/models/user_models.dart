@@ -2816,6 +2816,7 @@ class UserProfile {
     this.hideAge = false,
     this.hideOnlineStatus = false,
     this.hideDistance = false,
+    this.privacyPassExpiresAt,
     this.isDiscoverable = false,
     this.hasAcceptedUgcEula = false,
     this.images = const [],
@@ -2878,7 +2879,22 @@ class UserProfile {
   final String? bgId;
   final String? bgVariantId;
   final bool canSeeIncomingLikes;
+  final DateTime? privacyPassExpiresAt;
   final String? avatarUrl;
+
+  bool get hasActivePrivacyPass =>
+      privacyPassExpiresAt != null &&
+      privacyPassExpiresAt!.isAfter(DateTime.now());
+
+  String? get privacyPassRemainingLabel {
+    if (!hasActivePrivacyPass) return null;
+    final diff = privacyPassExpiresAt!.difference(DateTime.now());
+    if (diff.inHours >= 1) {
+      final mins = diff.inMinutes % 60;
+      return mins > 0 ? '${diff.inHours}h ${mins}m left' : '${diff.inHours}h left';
+    }
+    return '${diff.inMinutes.clamp(1, 59)}m left';
+  }
   final String? photoStatus;
 
   /// Active mood labels (empty when TTL expired).
@@ -3179,6 +3195,9 @@ class UserProfile {
       hideAge: json['hide_age'] == true,
       hideOnlineStatus: json['hide_online_status'] == true,
       hideDistance: json['hide_distance'] == true,
+      privacyPassExpiresAt: json['privacy_pass_expires_at'] != null
+          ? DateTime.tryParse(json['privacy_pass_expires_at'].toString())
+          : null,
       isDiscoverable: json['is_discoverable'] == true,
       hasAcceptedUgcEula: json['has_accepted_ugc_eula'] == true,
       images: images,

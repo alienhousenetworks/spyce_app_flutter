@@ -457,7 +457,7 @@ class _SubscriptionPaywallState extends ConsumerState<SubscriptionPaywall> {
               ),
               const SizedBox(height: 24),
               const _Benefit('Unlimited scroll discovery & matches'),
-              const _Benefit('Incognito Mode & Hide Age unlocked'),
+              const _Benefit('Priority placement in Discover'),
               const _Benefit('Voice & video call access'),
               const Spacer(),
               if (widget.allowClose)
