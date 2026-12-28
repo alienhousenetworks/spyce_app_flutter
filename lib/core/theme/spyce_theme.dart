@@ -11,6 +11,7 @@ abstract final class SpyceTheme {
       useMaterial3: true,
       brightness: Brightness.dark,
       scaffoldBackgroundColor: SpyceColors.dark950,
+      canvasColor: SpyceColors.dark950,
       colorScheme: const ColorScheme.dark(
         primary: SpyceColors.pink,
         secondary: SpyceColors.teal,
@@ -158,7 +159,10 @@ abstract final class SpyceTheme {
       splashFactory: InkSparkle.splashFactory,
       pageTransitionsTheme: const PageTransitionsTheme(
         builders: {
-          TargetPlatform.android: ZoomPageTransitionsBuilder(),
+          TargetPlatform.android: ZoomPageTransitionsBuilder(
+            allowSnapshotting: false,
+            backgroundColor: SpyceColors.dark950,
+          ),
           TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
         },
       ),

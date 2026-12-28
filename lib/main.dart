@@ -110,11 +110,16 @@ class SpyceApp extends ConsumerWidget {
         GlobalCupertinoLocalizations.delegate,
       ],
       builder: (context, child) {
-        return PushDeepLinkListener(
-          child: AppControlGate(
-            child: ConnectivityBannerHost(
-              child: DmBannerHost(
-                child: CallOverlayHost(child: child ?? const SizedBox.shrink()),
+        return ColoredBox(
+          color: SpyceColors.dark950,
+          child: PushDeepLinkListener(
+            child: AppControlGate(
+              child: ConnectivityBannerHost(
+                child: DmBannerHost(
+                  child: CallOverlayHost(
+                    child: child ?? const SizedBox.shrink(),
+                  ),
+                ),
               ),
             ),
           ),
