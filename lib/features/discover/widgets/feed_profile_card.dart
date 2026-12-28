@@ -316,8 +316,9 @@ class _HeroPageState extends State<_HeroPage>
     reverseCurve: Curves.easeInOutCubic,
   );
   bool _bioExpanded = false;
-  bool _showAlreadyLiked = false;
-  Timer? _alreadyLikedTimer;
+  /// `null` = hidden, `false` = first-time "Liked", `true` = "Already liked".
+  bool? _likePillAlreadyLiked;
+  Timer? _likePillTimer;
 
   void _setBioExpanded(bool expanded) {
     if (_bioExpanded == expanded) return;
@@ -333,28 +334,28 @@ class _HeroPageState extends State<_HeroPage>
   void didUpdateWidget(covariant _HeroPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.profile.id != widget.profile.id) {
-      _alreadyLikedTimer?.cancel();
-      _showAlreadyLiked = false;
+      _likePillTimer?.cancel();
+      _likePillAlreadyLiked = null;
       _bioExpanded = false;
       _bioCtrl.value = 0;
       if (_scrollCtrl.hasClients) _scrollCtrl.jumpTo(0);
     } else if (!oldWidget.liked && widget.liked) {
-      _flashAlreadyLiked();
+      _flashLikePill(alreadyLiked: false);
     }
   }
 
-  void _flashAlreadyLiked() {
-    _alreadyLikedTimer?.cancel();
+  void _flashLikePill({required bool alreadyLiked}) {
+    _likePillTimer?.cancel();
     if (!mounted) return;
-    setState(() => _showAlreadyLiked = true);
-    _alreadyLikedTimer = Timer(const Duration(milliseconds: 2500), () {
-      if (mounted) setState(() => _showAlreadyLiked = false);
+    setState(() => _likePillAlreadyLiked = alreadyLiked);
+    _likePillTimer = Timer(const Duration(milliseconds: 2500), () {
+      if (mounted) setState(() => _likePillAlreadyLiked = null);
     });
   }
 
   @override
   void dispose() {
-    _alreadyLikedTimer?.cancel();
+    _likePillTimer?.cancel();
     _bioCtrl.dispose();
     _scrollCtrl.dispose();
     super.dispose();
@@ -620,7 +621,7 @@ class _HeroPageState extends State<_HeroPage>
                   20,
                   10,
                   20,
-                  _showAlreadyLiked ? 132 : 108,
+                  _likePillAlreadyLiked != null ? 132 : 108,
                 ),
                 child: ConstrainedBox(
                   constraints: BoxConstraints(
@@ -721,11 +722,31 @@ class _HeroPageState extends State<_HeroPage>
               children: [
                 AnimatedSwitcher(
                   duration: const Duration(milliseconds: 220),
-                  child: widget.showLikeButton && _showAlreadyLiked
-                      ? const Padding(
-                          key: ValueKey('already-liked-pill'),
-                          padding: EdgeInsets.only(bottom: 8),
-                          child: IgnorePointer(child: _AlreadyLikedPill()),
+                  transitionBuilder: (child, animation) => FadeTransition(
+                    opacity: animation,
+                    child: ScaleTransition(
+                      scale: Tween<double>(begin: 0.9, end: 1.0).animate(
+                        CurvedAnimation(
+                          parent: animation,
+                          curve: Curves.easeOutBack,
+                        ),
+                      ),
+                      child: child,
+                    ),
+                  ),
+                  child: widget.showLikeButton && _likePillAlreadyLiked != null
+                      ? Padding(
+                          key: ValueKey(
+                            _likePillAlreadyLiked!
+                                ? 'already-liked-pill'
+                                : 'liked-pill',
+                          ),
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: IgnorePointer(
+                            child: _LikeStatusPill(
+                              alreadyLiked: _likePillAlreadyLiked!,
+                            ),
+                          ),
                         )
                       : const SizedBox.shrink(key: ValueKey('no-pill')),
                 ),
@@ -746,7 +767,7 @@ class _HeroPageState extends State<_HeroPage>
                         onTap: () {
                           widget.onLike();
                           if (widget.liked) {
-                            _flashAlreadyLiked();
+                            _flashLikePill(alreadyLiked: true);
                           }
                         },
                       ),
@@ -847,27 +868,71 @@ class _GlassBox extends StatelessWidget {
   }
 }
 
-class _AlreadyLikedPill extends StatelessWidget {
-  const _AlreadyLikedPill();
+class _LikeStatusPill extends StatelessWidget {
+  const _LikeStatusPill({required this.alreadyLiked});
+
+  final bool alreadyLiked;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-      decoration: BoxDecoration(
-        color: SpyceColors.feedFlame.withValues(alpha: 0.35),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: SpyceColors.feedFlameSoft.withValues(alpha: 0.6),
-        ),
-      ),
-      child: Text(
-        'Already liked',
-        style: GoogleFonts.dmSans(
-          color: Colors.white,
-          fontSize: 12,
-          fontWeight: FontWeight.w700,
-          letterSpacing: 0.2,
+    final gradientColors = alreadyLiked
+        ? [
+            SpyceColors.feedFlame.withValues(alpha: 0.34),
+            Colors.black.withValues(alpha: 0.62),
+          ]
+        : [
+            SpyceColors.pink.withValues(alpha: 0.88),
+            SpyceColors.feedFlame.withValues(alpha: 0.9),
+          ];
+    final borderColor = alreadyLiked
+        ? SpyceColors.feedFlameSoft.withValues(alpha: 0.55)
+        : Colors.white.withValues(alpha: 0.35);
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(999),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(999),
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: gradientColors,
+            ),
+            border: Border.all(color: borderColor, width: 1.1),
+            boxShadow: [
+              BoxShadow(
+                color: (alreadyLiked ? SpyceColors.feedFlame : SpyceColors.pink)
+                    .withValues(alpha: alreadyLiked ? 0.22 : 0.4),
+                blurRadius: 12,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                alreadyLiked
+                    ? Icons.check_circle_outline_rounded
+                    : Icons.favorite_rounded,
+                size: 14,
+                color: Colors.white,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                alreadyLiked ? 'Already liked' : 'Liked',
+                style: GoogleFonts.dmSans(
+                  color: Colors.white,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.3,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

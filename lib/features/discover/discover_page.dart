@@ -876,15 +876,10 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
       } else if (status == 'cooldown' || status == 'already_liked') {
         _safeSetState(() => _rememberLiked(p, retryAfterSeconds: retryAfter));
         unawaited(_persistLiked());
-        _showToast(
-          res['message']?.toString() ?? 'Already liked ${p.shortName}',
-        );
       } else if (status == 'error') {
         _safeSetState(() => _forgetLiked(p));
         unawaited(_persistLiked());
         _showToast(res['message']?.toString() ?? 'Could not like. Try again.');
-      } else {
-        _showToast('Liked ${p.shortName}');
       }
     } on ApiException catch (e) {
       final status = e.data?['status']?.toString() ?? '';
@@ -903,12 +898,6 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
       } else if (isCooldown) {
         _safeSetState(() => _rememberLiked(p, retryAfterSeconds: retryAfter));
         unawaited(_persistLiked());
-        _showToast(
-          e.data?['message']?.toString() ??
-              (e.message == 'Something went wrong'
-                  ? 'Already liked ${p.shortName}'
-                  : e.message),
-        );
       } else {
         _safeSetState(() => _forgetLiked(p));
         unawaited(_persistLiked());
