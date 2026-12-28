@@ -611,9 +611,16 @@ class _HeroPageState extends State<_HeroPage>
         // Inner scroll is driven exclusively by the centre drag zone below so
         // left & right side lanes always swipe vertically to the next profile.
         Positioned.fill(
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              return SingleChildScrollView(
+          child: GestureDetector(
+            behavior: _bioExpanded && hasBio
+                ? HitTestBehavior.opaque
+                : HitTestBehavior.deferToChild,
+            onTap: _bioExpanded && hasBio
+                ? () => _setBioExpanded(false)
+                : null,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                return SingleChildScrollView(
                 controller: _scrollCtrl,
                 physics: const NeverScrollableScrollPhysics(),
                 primary: false,
@@ -708,6 +715,7 @@ class _HeroPageState extends State<_HeroPage>
                 ),
               );
             },
+            ),
           ),
         ),
         // Pinned action footer: sits below short bios, overlaps cleanly over long bios.
