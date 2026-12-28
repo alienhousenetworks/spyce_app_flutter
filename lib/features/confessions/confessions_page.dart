@@ -43,6 +43,7 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
   List<ConfessionPost> mine = [];
   bool loading = true;
   bool showMine = false;
+  late final PageController _pageController = PageController();
   String? feedError;
   String? mineError;
   // Unknown until the device or the profile gives a position.
@@ -195,6 +196,7 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
   @override
   void dispose() {
     _expiryTimer?.cancel();
+    _pageController.dispose();
     super.dispose();
   }
 
@@ -222,8 +224,29 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
   }
 
   void _setShowMine(bool value) {
+    if (showMine == value &&
+        (!_pageController.hasClients ||
+            _pageController.page?.round() == (value ? 1 : 0))) {
+      return;
+    }
     setState(() => showMine = value);
+    final targetPage = value ? 1 : 0;
+    if (_pageController.hasClients &&
+        _pageController.page?.round() != targetPage) {
+      _pageController.animateToPage(
+        targetPage,
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOutCubic,
+      );
+    }
     if (value) unawaited(_load());
+  }
+
+  void _onPageChanged(int index) {
+    final nextShowMine = index == 1;
+    if (showMine == nextShowMine) return;
+    setState(() => showMine = nextShowMine);
+    if (nextShowMine) unawaited(_load());
   }
 
   Future<void> _openNotesInbox() async {
@@ -1098,6 +1121,9 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
         ];
         showMine = true;
       });
+      if (_pageController.hasClients) {
+        _pageController.jumpToPage(1);
+      }
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Confession posted successfully!'),
@@ -1134,6 +1160,9 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
           ];
           showMine = true;
         });
+        if (_pageController.hasClients) {
+          _pageController.jumpToPage(1);
+        }
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('Confession posted successfully!'),
@@ -1180,27 +1209,36 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
               Expanded(
                 child: loading
                     ? const SpyceConfessionLoader()
-                    : RefreshIndicator(
-                        color: SpyceColors.pink,
-                        onRefresh: _load,
-                        child: showMine
-                            ? _MyConfessionsList(
-                                posts: mine,
-                                error: mineError,
-                                onRetry: _load,
-                                onDelete: _deleteConfession,
-                              )
-                            : _FeedList(
-                                posts: feed,
-                                error: feedError,
-                                onRetry: _load,
-                                reportingIds: _reportingIds,
-                                relatingIds: _relatingIds,
-                                onRelate: _toggleRelated,
-                                onRepost: _repost,
-                                onNote: _sendNote,
-                                onReport: _reportConfession,
-                              ),
+                    : PageView(
+                        controller: _pageController,
+                        onPageChanged: _onPageChanged,
+                        children: [
+                          RefreshIndicator(
+                            color: SpyceColors.pink,
+                            onRefresh: _load,
+                            child: _FeedList(
+                              posts: feed,
+                              error: feedError,
+                              onRetry: _load,
+                              reportingIds: _reportingIds,
+                              relatingIds: _relatingIds,
+                              onRelate: _toggleRelated,
+                              onRepost: _repost,
+                              onNote: _sendNote,
+                              onReport: _reportConfession,
+                            ),
+                          ),
+                          RefreshIndicator(
+                            color: SpyceColors.pink,
+                            onRefresh: _load,
+                            child: _MyConfessionsList(
+                              posts: mine,
+                              error: mineError,
+                              onRetry: _load,
+                              onDelete: _deleteConfession,
+                            ),
+                          ),
+                        ],
                       ),
               ),
             ],
