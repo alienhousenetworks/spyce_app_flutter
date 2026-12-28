@@ -33,6 +33,9 @@ const _turnOnCategories = <_TurnOnCategory>[
       'Teasing',
       'Whispering',
       'Chemistry First',
+      'Cosplay',
+      'Spanking',
+      'Late nights',
     ],
   ),
   _TurnOnCategory(
@@ -52,14 +55,15 @@ const _turnOnCategories = <_TurnOnCategory>[
     icon: Icons.explore_rounded,
     accent: Color(0xFF4ECDC4),
     members: [
-      'Confidence',
-      'Intelligence',
       'Adventure Buddy',
       'Foodie',
       'Sense of Humor',
       'Animal Lover',
       'Coffee',
       'Big Brain',
+      'Empathy',
+      'Fitness',
+      'Deep Talks',
     ],
   ),
   _TurnOnCategory(
@@ -72,9 +76,19 @@ const _turnOnCategories = <_TurnOnCategory>[
       'Artistic Mind',
       'Dark Academia',
       'Soft Girl-Boy',
+      'Music Taste',
     ],
   ),
 ];
+
+/// Turn-ons hidden from the picker (and excluded from "Other").
+bool _isHiddenTurnOn(String name) {
+  final n = _norm(name);
+  return n == 'confidence' ||
+      n == 'intelligence' ||
+      n == 'travel' ||
+      n == 'cooking';
+}
 
 String _norm(String label) => label
     .trim()
@@ -464,7 +478,7 @@ class TurnOnStickerPicker extends StatelessWidget {
 
     // Any remaining backend options go into the "Other" category.
     final otherEntries = options
-        .where((o) => !usedOptionIds.contains(o.id))
+        .where((o) => !usedOptionIds.contains(o.id) && !_isHiddenTurnOn(o.name))
         .map((o) => (item: o.toTurnOnItem(), optionId: o.id as String?))
         .toList();
     if (otherEntries.isNotEmpty) {
