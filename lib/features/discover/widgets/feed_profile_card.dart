@@ -1381,6 +1381,7 @@ class _DetailsPage extends StatelessWidget {
     final hotTakes = p.hotTakes.take(3).toList();
 
     return ListView(
+      physics: const ClampingScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(20, 28, 20, 44),
       children: [
         // Top row: Gender (pronouns) + Sexuality
@@ -1603,6 +1604,7 @@ class _TurnOnsPage extends StatelessWidget {
         : p.turnOns.map((n) => TurnOnItem(id: n, name: n)).toList();
 
     return ListView(
+      physics: const ClampingScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(20, 28, 20, 44),
       children: [
         _WhiteBox(

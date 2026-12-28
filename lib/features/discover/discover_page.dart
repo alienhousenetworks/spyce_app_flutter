@@ -69,7 +69,8 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
 
   /// One thin interstitial page (2 playful lines) before variety profiles.
   bool _showVarietyBridge = false;
-  bool _isOnHeroSlide = true;
+  double _subpageOverscroll = 0.0;
+  bool _subpageDidSwitch = false;
 
   /// PageView index where the bridge sits (profiles after it are offset by 1).
   int _bridgePageIndex = 0;
@@ -1832,22 +1833,51 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                                 'pages=$_pageCount',
                               );
                             }
+                            if (n.depth > 0 &&
+                                n.metrics.axis == Axis.vertical) {
+                              if (n is ScrollStartNotification ||
+                                  n is ScrollEndNotification) {
+                                _subpageOverscroll = 0.0;
+                                _subpageDidSwitch = false;
+                              } else if (n is OverscrollNotification &&
+                                  n.dragDetails != null &&
+                                  !_subpageDidSwitch &&
+                                  _pageCtrl.hasClients) {
+                                _subpageOverscroll += n.overscroll;
+                                final current = _pageCtrl.page?.round() ?? 0;
+                                if (_subpageOverscroll >= 42 &&
+                                    current < _pageCount - 1) {
+                                  _subpageDidSwitch = true;
+                                  _subpageOverscroll = 0.0;
+                                  _pageCtrl.nextPage(
+                                    duration: const Duration(milliseconds: 280),
+                                    curve: Curves.easeOutCubic,
+                                  );
+                                } else if (_subpageOverscroll <= -42 &&
+                                    current > 0) {
+                                  _subpageDidSwitch = true;
+                                  _subpageOverscroll = 0.0;
+                                  _pageCtrl.previousPage(
+                                    duration: const Duration(milliseconds: 280),
+                                    curve: Curves.easeOutCubic,
+                                  );
+                                }
+                              }
+                            }
                             return false;
                           },
                           child: PageView.builder(
                             controller: _pageCtrl,
                             scrollDirection: Axis.vertical,
                             // Let a deliberate short swipe move on to the next
-                            // profile instead of needing to cross half the screen.
-                            physics: _isOnHeroSlide
-                                ? const _DiscoveryPageScrollPhysics()
-                                : const NeverScrollableScrollPhysics(),
+                            // profile from any sub-page (hero, photos, details,
+                            // or turn-ons).
+                            physics: const _DiscoveryPageScrollPhysics(),
                             dragStartBehavior: DragStartBehavior.down,
                             itemCount: _pageCount,
                             onPageChanged: (i) {
-                              if (!_isOnHeroSlide) {
-                                _safeSetState(() => _isOnHeroSlide = true);
-                              }
+                              _subpageOverscroll = 0.0;
+                              _subpageDidSwitch = false;
                               final profIdx = _profileIndexForPage(i);
                               debugPrint(
                                 '[DiscoverSwipe] onPageChanged index=$i '
@@ -1891,14 +1921,6 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                                 child: FeedProfileCard(
                                   profile: p,
                                   liked: _isLiked(p),
-                                  onSubPageChanged: (sub) {
-                                    final onHero = sub == 0;
-                                    if (_isOnHeroSlide != onHero) {
-                                      _safeSetState(
-                                        () => _isOnHeroSlide = onHero,
-                                      );
-                                    }
-                                  },
                                   messaged:
                                       _messaged.contains(p.id) ||
                                       (p.userId != null &&
