@@ -59,6 +59,7 @@ const _turnOnCategories = <_TurnOnCategory>[
       'Sense of Humor',
       'Animal Lover',
       'Coffee',
+      'Big Brain',
     ],
   ),
   _TurnOnCategory(
@@ -115,6 +116,9 @@ String? _localSvgForTurnOn(String name) {
   }
   if (n.contains('coffee')) {
     return 'assets/icons/turn_ons/Coffee & Conversations.svg';
+  }
+  if (n.contains('big brain')) {
+    return 'assets/icons/turn_ons/Big Brain.svg';
   }
   // Aesthetic
   if (n.contains('film camera')) {
