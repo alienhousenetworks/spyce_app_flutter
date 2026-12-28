@@ -2034,7 +2034,18 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage>
       _peerTypingTimer?.cancel();
       if (status == 'start') {
         if (!_peerTyping) {
+          final shouldScroll = _isNearBottom;
           setState(() => _peerTyping = true);
+          if (shouldScroll) {
+            _jumpBottom();
+            // Follow the AnimatedSize expansion so the last message stays
+            // clearly visible above the typing bubble.
+            Future.delayed(const Duration(milliseconds: 240), () {
+              if (!_disposed && mounted && _peerTyping && _isNearBottom) {
+                _jumpBottom();
+              }
+            });
+          }
         }
         _peerTypingTimer = Timer(const Duration(seconds: 5), () {
           if (mounted && _peerTyping) {
@@ -3632,7 +3643,12 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage>
                       : ListView.builder(
                     controller: _scrollCtrl,
                     physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                    padding: EdgeInsets.fromLTRB(
+                      16,
+                      12,
+                      16,
+                      _peerTyping ? 18 : 12,
+                    ),
                     itemCount: messages.length,
                     itemBuilder: (context, i) {
                       final m = messages[i];
@@ -3705,8 +3721,10 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage>
                   curve: Curves.easeOutCubic,
                   alignment: Alignment.bottomLeft,
                   child: _peerTyping
-                      ? Padding(
-                          padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
+                      ? Container(
+                          width: double.infinity,
+                          color: SpyceColors.dark950,
+                          padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
                           child: Align(
                             alignment: Alignment.centerLeft,
                             child: _TypingIndicatorBubble(
