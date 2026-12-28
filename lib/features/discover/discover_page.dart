@@ -71,6 +71,9 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
   bool _showVarietyBridge = false;
   double _subpageOverscroll = 0.0;
   bool _subpageDidSwitch = false;
+  bool _subpageStartedAtTop = false;
+  bool _subpageStartedAtBottom = false;
+  static const double _subpageSwipeThreshold = 85.0;
 
   /// PageView index where the bridge sits (profiles after it are offset by 1).
   int _bridgePageIndex = 0;
@@ -1835,17 +1838,32 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                             }
                             if (n.depth > 0 &&
                                 n.metrics.axis == Axis.vertical) {
-                              if (n is ScrollStartNotification ||
-                                  n is ScrollEndNotification) {
+                              if (n is ScrollStartNotification) {
                                 _subpageOverscroll = 0.0;
                                 _subpageDidSwitch = false;
+                                // Only allow profile switch if this gesture
+                                // started already at the edge — scrolling to
+                                // the end of details/hot takes stops cleanly.
+                                _subpageStartedAtTop =
+                                    n.metrics.pixels <=
+                                    n.metrics.minScrollExtent + 1.0;
+                                _subpageStartedAtBottom =
+                                    n.metrics.pixels >=
+                                    n.metrics.maxScrollExtent - 1.0;
+                              } else if (n is ScrollEndNotification) {
+                                _subpageOverscroll = 0.0;
+                                _subpageDidSwitch = false;
+                                _subpageStartedAtTop = false;
+                                _subpageStartedAtBottom = false;
                               } else if (n is OverscrollNotification &&
                                   n.dragDetails != null &&
                                   !_subpageDidSwitch &&
                                   _pageCtrl.hasClients) {
                                 _subpageOverscroll += n.overscroll;
                                 final current = _pageCtrl.page?.round() ?? 0;
-                                if (_subpageOverscroll >= 42 &&
+                                if (_subpageStartedAtBottom &&
+                                    _subpageOverscroll >=
+                                        _subpageSwipeThreshold &&
                                     current < _pageCount - 1) {
                                   _subpageDidSwitch = true;
                                   _subpageOverscroll = 0.0;
@@ -1853,7 +1871,9 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                                     duration: const Duration(milliseconds: 280),
                                     curve: Curves.easeOutCubic,
                                   );
-                                } else if (_subpageOverscroll <= -42 &&
+                                } else if (_subpageStartedAtTop &&
+                                    _subpageOverscroll <=
+                                        -_subpageSwipeThreshold &&
                                     current > 0) {
                                   _subpageDidSwitch = true;
                                   _subpageOverscroll = 0.0;
@@ -1878,6 +1898,8 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                             onPageChanged: (i) {
                               _subpageOverscroll = 0.0;
                               _subpageDidSwitch = false;
+                              _subpageStartedAtTop = false;
+                              _subpageStartedAtBottom = false;
                               final profIdx = _profileIndexForPage(i);
                               debugPrint(
                                 '[DiscoverSwipe] onPageChanged index=$i '
