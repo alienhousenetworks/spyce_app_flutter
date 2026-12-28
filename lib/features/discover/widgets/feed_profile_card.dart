@@ -844,15 +844,15 @@ class _GlassBox extends StatelessWidget {
               decoration: BoxDecoration(
                 borderRadius: borderRadius,
                 gradient: LinearGradient(
-                  begin: Alignment.centerLeft,
-                  end: Alignment.centerRight,
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
                   colors: [
-                    Colors.white.withValues(alpha: 0.14),
+                    Colors.white.withValues(alpha: 0.16),
                     Colors.black.withValues(alpha: 0.68),
                     Colors.black.withValues(alpha: 0.68),
-                    Colors.white.withValues(alpha: 0.14),
+                    Colors.white.withValues(alpha: 0.16),
                   ],
-                  stops: const [0.0, 0.22, 0.78, 1.0],
+                  stops: const [0.0, 0.26, 0.74, 1.0],
                 ),
                 border: Border.all(
                   color: const Color(0xFF615A56),
