@@ -2933,7 +2933,7 @@ class UserProfile {
       list.add('Face Verification');
     }
     if (isPaused) {
-      list.add('Profile is paused (unpause in Profile → Discovery Settings)');
+      list.add('Profile is paused (unpause in Settings → Account Control)');
     }
     if (isHidden) {
       list.add(
