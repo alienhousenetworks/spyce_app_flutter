@@ -62,6 +62,7 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
   }
   int _loadSeq = 0;
   int incomingNotes = 0;
+  bool _isProfilePaused = false;
   Timer? _expiryTimer;
   Set<String> _deletedIds = {};
   final Set<String> _reportingIds = {};
@@ -254,6 +255,7 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
     if (!mounted) return;
     await Future.wait([
       _loadIncomingCount(),
+      _refreshProfilePaused(),
       ref
           .read(confessionNotesWatcherProvider)
           .refresh(notifyIfIncreased: false),
@@ -864,8 +866,35 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
     }
   }
 
+  Future<bool> _refreshProfilePaused() async {
+    try {
+      final me = await ref.read(profileRepositoryProvider).getMyProfile();
+      _isProfilePaused = me.isPaused;
+      return me.isPaused;
+    } catch (_) {
+      return _isProfilePaused;
+    }
+  }
+
+  Future<bool> _blockIfPaused(String action) async {
+    final paused = await _refreshProfilePaused();
+    if (!paused || !mounted) return paused;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            'Your profile is paused. Resume it in Settings → Account Control to $action.',
+          ),
+        ),
+      );
+    return true;
+  }
+
   Future<void> _sendNote(ConfessionPost p) async {
     if (p.isAuthor) return;
+    if (await _blockIfPaused('send a note')) return;
+    if (!mounted) return;
     if (p.hasRequestedChat) {
       ScaffoldMessenger.of(
         context,
@@ -1038,10 +1067,13 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
   }
 
   Future<void> _compose() async {
+    if (await _blockIfPaused('post a confession')) return;
+    if (!mounted) return;
     await ConfessionComposeSheet.show(context, onSubmit: _submitComposedConfession);
   }
 
   Future<bool> _submitComposedConfession(ConfessionComposeResult result) async {
+    if (await _blockIfPaused('post a confession')) return false;
     await _resolveCoords();
     if (!mounted) return false;
     try {
