@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -133,7 +135,7 @@ void main() {
                 for (final id in ['a', 'b'])
                   FeedProfileCard(
                     profile: FeedProfile(id: id, gender: 'Woman'),
-                    onLike: () {},
+                    onLike: () async => null,
                     inProfileFeed: true,
                   ),
               ],
@@ -157,4 +159,68 @@ void main() {
     expect(profiles.page, 1);
     await tester.pump(const Duration(seconds: 3));
   });
+
+  testWidgets('like feedback follows the response, not the optimistic state', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    var liked = false;
+    var calls = 0;
+    var response = Completer<FeedLikeFeedback?>();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [viewerUsernameProvider.overrideWithValue('me')],
+        child: MaterialApp(
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) => FeedProfileCard(
+                profile: const FeedProfile(id: 'profile-a', gender: 'Woman'),
+                liked: liked,
+                onLike: () {
+                  calls++;
+                  setState(() => liked = true);
+                  return response.future;
+                },
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    final heart = find.byKey(const ValueKey('feed-like-button'));
+    await tester.tap(heart);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Already liked'), findsNothing);
+    expect(find.text('Liked'), findsNothing);
+
+    await tester.tap(heart);
+    await tester.pump();
+    expect(calls, 1); // Rapid taps during an in-flight like are ignored.
+    response.complete(FeedLikeFeedback.liked);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('Liked'), findsOneWidget);
+    expect(find.text('Already liked'), findsNothing);
+
+    response = Completer<FeedLikeFeedback?>();
+    await tester.tap(heart);
+    await tester.pump(const Duration(milliseconds: 250));
+    response.complete(FeedLikeFeedback.alreadyLiked);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('Already liked'), findsOneWidget);
+    expect(find.text('Liked'), findsNothing);
+
+    response = Completer<FeedLikeFeedback?>();
+    await tester.tap(heart);
+    await tester.pump(const Duration(milliseconds: 250));
+    response.complete(null);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('Already liked'), findsNothing);
+    expect(find.text('Liked'), findsNothing);
+    await tester.pump(const Duration(seconds: 3));
+  });
+
 }

@@ -834,12 +834,12 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     }
   }
 
-  Future<void> _like(FeedProfile p) async {
+  Future<FeedLikeFeedback?> _like(FeedProfile p) async {
     final id = p.id;
     final uid = p.userId ?? p.id;
-    if (uid.isEmpty) return;
+    if (uid.isEmpty) return null;
 
-    if (_likingInProgress.contains(uid)) return;
+    if (_likingInProgress.contains(uid)) return null;
     _likingInProgress.add(uid);
 
     _safeSetState(() {
@@ -872,18 +872,21 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
           );
         }
         _showToast("It's a match! 💖");
+        return null;
       } else if (status == 'cooldown' || status == 'already_liked') {
         _safeSetState(() => _rememberLiked(p, retryAfterSeconds: retryAfter));
         unawaited(_persistLiked());
         _showToast(
           res['message']?.toString() ?? 'Already liked ${p.shortName}',
         );
-      } else if (status == 'error') {
+        return FeedLikeFeedback.alreadyLiked;
+      } else if (status != 'liked') {
         _safeSetState(() => _forgetLiked(p));
         unawaited(_persistLiked());
         _showToast(res['message']?.toString() ?? 'Could not like. Try again.');
       } else {
         _showToast('Liked ${p.shortName}');
+        return FeedLikeFeedback.liked;
       }
     } on ApiException catch (e) {
       final status = e.data?['status']?.toString() ?? '';
@@ -894,7 +897,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
       final isCooldown =
           status == 'cooldown' ||
           status == 'already_liked' ||
-          msg.contains('already') ||
+          msg.contains('already liked') ||
           msg.contains('cooldown');
       if (e.isSubscriptionRequired) {
         _safeSetState(() => _forgetLiked(p));
@@ -908,6 +911,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                   ? 'Already liked ${p.shortName}'
                   : e.message),
         );
+        return FeedLikeFeedback.alreadyLiked;
       } else {
         _safeSetState(() => _forgetLiked(p));
         unawaited(_persistLiked());
@@ -924,6 +928,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     } finally {
       _likingInProgress.remove(uid);
     }
+    return null;
   }
 
   void _showToast(String msg) {
