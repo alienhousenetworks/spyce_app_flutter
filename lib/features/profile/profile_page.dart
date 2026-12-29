@@ -268,8 +268,14 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
 
   /// Flip discovery toggles immediately so the switch animates; then persist.
   Future<void> _toggleFlag(String field, bool value) async {
-    if (!isPremium && (field == 'is_hidden' || field == 'hide_age')) {
-      _openPremium();
+    final access = ref.read(subscriptionAccessProvider);
+    final hasPrivacyAccess =
+        (field == 'is_hidden' && access.canUseIncognito) ||
+        (field == 'hide_age' && access.canHideAge) ||
+        isPremium ||
+        (profile?.hasActivePrivacyPass ?? false);
+    if (!hasPrivacyAccess && (field == 'is_hidden' || field == 'hide_age')) {
+      _openPrivacyPassSheet();
       return;
     }
     final prev = profile;
@@ -3019,22 +3025,44 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                       ),
                       _ToggleTile(
                         label: 'Incognito Mode',
-                        subtitle: p?.hasActivePrivacyPass == true
-                            ? 'Privacy Pass · ${p!.privacyPassRemainingLabel}'
-                            : 'Hourly Privacy Pass · Hide profile from Discover',
+                        subtitle:
+                            (isPremium ||
+                                ref
+                                    .watch(subscriptionAccessProvider)
+                                    .canUseIncognito)
+                            ? 'Hide profile from Discover'
+                            : (p?.hasActivePrivacyPass == true
+                                  ? 'Privacy Pass · ${p!.privacyPassRemainingLabel}'
+                                  : 'Hourly Privacy Pass · Hide profile from Discover'),
                         value: p?.isHidden ?? false,
                         onChanged: (v) => _toggleFlag('is_hidden', v),
-                        locked: !(p?.hasActivePrivacyPass ?? false),
+                        locked:
+                            !(isPremium ||
+                                ref
+                                    .watch(subscriptionAccessProvider)
+                                    .canUseIncognito ||
+                                (p?.hasActivePrivacyPass ?? false)),
                         onLockedTap: _openPrivacyPassSheet,
                       ),
                       _ToggleTile(
                         label: 'Hide Age',
-                        subtitle: p?.hasActivePrivacyPass == true
-                            ? 'Privacy Pass · ${p!.privacyPassRemainingLabel}'
-                            : 'Hourly Privacy Pass · Hide your age on profile',
+                        subtitle:
+                            (isPremium ||
+                                ref
+                                    .watch(subscriptionAccessProvider)
+                                    .canHideAge)
+                            ? 'Hide your age on profile'
+                            : (p?.hasActivePrivacyPass == true
+                                  ? 'Privacy Pass · ${p!.privacyPassRemainingLabel}'
+                                  : 'Hourly Privacy Pass · Hide your age on profile'),
                         value: p?.hideAge ?? false,
                         onChanged: (v) => _toggleFlag('hide_age', v),
-                        locked: !(p?.hasActivePrivacyPass ?? false),
+                        locked:
+                            !(isPremium ||
+                                ref
+                                    .watch(subscriptionAccessProvider)
+                                    .canHideAge ||
+                                (p?.hasActivePrivacyPass ?? false)),
                         onLockedTap: _openPrivacyPassSheet,
                       ),
                     ],

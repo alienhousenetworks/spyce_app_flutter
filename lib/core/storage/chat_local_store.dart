@@ -314,7 +314,7 @@ class ChatLocalStore {
         byId[id] = m;
       } else if (m.isMedia && id.isNotEmpty) {
         localMediaById[id] = m;
-      } else if (id.isNotEmpty && _isFresh(m)) {
+      } else if (id.isNotEmpty) {
         byId[id] = m; // replaced below when the server returned it as well
       }
     }

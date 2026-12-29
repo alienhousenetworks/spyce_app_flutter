@@ -33,6 +33,10 @@ const _turnOnCategories = <_TurnOnCategory>[
       'Teasing',
       'Whispering',
       'Chemistry First',
+      'Cosplay',
+      'Spanking',
+      'Late nights',
+      'Slow Burn',
     ],
   ),
   _TurnOnCategory(
@@ -48,17 +52,19 @@ const _turnOnCategories = <_TurnOnCategory>[
     ],
   ),
   _TurnOnCategory(
-    name: 'Lifestyle',
+    name: 'Personality',
     icon: Icons.explore_rounded,
     accent: Color(0xFF4ECDC4),
     members: [
-      'Confidence',
-      'Intelligence',
       'Adventure Buddy',
       'Foodie',
       'Sense of Humor',
       'Animal Lover',
       'Coffee',
+      'Big Brain',
+      'Empathy',
+      'Fitness',
+      'Deep Talks',
     ],
   ),
   _TurnOnCategory(
@@ -69,9 +75,21 @@ const _turnOnCategories = <_TurnOnCategory>[
       'Film Camera Energy',
       'Vintage Soul',
       'Artistic Mind',
+      'Dark Academia',
+      'Soft Girl-Boy',
+      'Music Taste',
     ],
   ),
 ];
+
+/// Turn-ons hidden from the picker (and excluded from "Other").
+bool _isHiddenTurnOn(String name) {
+  final n = _norm(name);
+  return n == 'confidence' ||
+      n == 'intelligence' ||
+      n == 'travel' ||
+      n == 'cooking';
+}
 
 String _norm(String label) => label
     .trim()
@@ -82,10 +100,60 @@ String _norm(String label) => label
 /// Local bundled SVG assets for turn-ons designed so far.
 String? _localSvgForTurnOn(String name) {
   final n = _norm(name);
+  // Intimate
+  if (n.contains('boss energy') || n == 'boss') {
+    return 'assets/icons/turn_ons/Boss energy.svg';
+  }
+  if (n.contains('mysterious') || n.contains('mystery')) {
+    return 'assets/icons/turn_ons/mysterious mode.svg';
+  }
+  if (n.contains('teas')) return 'assets/icons/turn_ons/teasing.svg';
+  if (n.contains('whisper')) return 'assets/icons/turn_ons/whispering.svg';
+  if (n.contains('chemistry')) {
+    return 'assets/icons/turn_ons/chemistry first.svg';
+  }
+  if (n.contains('slow burn')) {
+    return 'assets/icons/turn_ons/slow burn.svg';
+  }
+  // Romantic
   if (n.contains('eye contact')) return 'assets/icons/turn_ons/eye_contact.svg';
   if (n.contains('cuddle')) return 'assets/icons/turn_ons/cuddles.svg';
   if (n.contains('kiss')) return 'assets/icons/turn_ons/kissing.svg';
   if (n.contains('love note')) return 'assets/icons/turn_ons/love_notes.svg';
+  if (n.contains('date night')) return 'assets/icons/turn_ons/date night.svg';
+  // Lifestyle
+  if (n.contains('adventure')) {
+    return 'assets/icons/turn_ons/Adventure Buddy.svg';
+  }
+  if (n.contains('foodie')) return 'assets/icons/turn_ons/Foodie.svg';
+  if (n.contains('humor') || n.contains('make me laugh')) {
+    return 'assets/icons/turn_ons/Make me laugh humor.svg';
+  }
+  if (n.contains('animal lover')) {
+    return 'assets/icons/turn_ons/Animal Lover.svg';
+  }
+  if (n.contains('coffee')) {
+    return 'assets/icons/turn_ons/Coffee & Conversations.svg';
+  }
+  if (n.contains('big brain')) {
+    return 'assets/icons/turn_ons/Big Brain.svg';
+  }
+  // Aesthetic
+  if (n.contains('film camera')) {
+    return 'assets/icons/turn_ons/film camera energy.svg';
+  }
+  if (n.contains('vintage')) {
+    return 'assets/icons/turn_ons/vintage soul.svg';
+  }
+  if (n.contains('artistic')) {
+    return 'assets/icons/turn_ons/artistic mind.svg';
+  }
+  if (n.contains('dark academia')) {
+    return 'assets/icons/turn_ons/dark academia.svg';
+  }
+  if (n.contains('soft girl') || n.contains('soft boy')) {
+    return 'assets/icons/turn_ons/soft girl - boy.svg';
+  }
   return null;
 }
 
@@ -414,7 +482,7 @@ class TurnOnStickerPicker extends StatelessWidget {
 
     // Any remaining backend options go into the "Other" category.
     final otherEntries = options
-        .where((o) => !usedOptionIds.contains(o.id))
+        .where((o) => !usedOptionIds.contains(o.id) && !_isHiddenTurnOn(o.name))
         .map((o) => (item: o.toTurnOnItem(), optionId: o.id as String?))
         .toList();
     if (otherEntries.isNotEmpty) {

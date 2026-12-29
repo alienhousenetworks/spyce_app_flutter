@@ -328,146 +328,189 @@ class _SubscriptionPaywallState extends ConsumerState<SubscriptionPaywall> {
         : 'SPYCE Premium';
 
     return Scaffold(
-      backgroundColor: SpyceColors.dark950.withValues(alpha: 0.96),
+      backgroundColor: SpyceColors.dark950,
+      appBar: AppBar(
+        backgroundColor: SpyceColors.dark950,
+        title: Text(
+          'SPYCE Premium',
+          style: GoogleFonts.cookie(
+            fontSize: 26,
+            fontWeight: FontWeight.w700,
+            color: SpyceColors.white,
+          ),
+        ),
+        leading: widget.allowClose
+            ? IconButton(
+                icon: const Icon(Icons.arrow_back_ios_new, size: 18),
+                onPressed: () => Navigator.of(context).maybePop(),
+              )
+            : null,
+        automaticallyImplyLeading: widget.allowClose,
+      ),
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            children: [
-              if (widget.allowClose)
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: IconButton(
-                    onPressed: () => Navigator.of(context).maybePop(),
-                    icon: const Icon(Icons.close),
-                  ),
-                ),
-              const SizedBox(height: 16),
-              Container(
-                width: 76,
-                height: 76,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: const LinearGradient(
-                    colors: [SpyceColors.pink, SpyceColors.gold],
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: SpyceColors.gold.withValues(alpha: 0.35),
-                      blurRadius: 28,
-                    ),
-                  ],
-                ),
-                child: const Icon(Icons.workspace_premium, size: 38),
-              ),
-              const SizedBox(height: 20),
-              Text(
-                'SPYCE Premium Active',
-                textAlign: TextAlign.center,
-                style: GoogleFonts.dmSans(
-                  fontSize: 24,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'Your premium membership is active and all benefits are unlocked.',
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: SpyceColors.dark100,
-                  fontSize: 13,
-                  height: 1.4,
-                ),
-              ),
-              const SizedBox(height: 24),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: SpyceColors.dark800,
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(
-                    color: SpyceColors.gold.withValues(alpha: 0.45),
-                  ),
-                ),
-                child: Column(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+          children: [
+            _buildPremiumCard(
+              title: 'Membership',
+              children: [
+                Row(
                   children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          planLabel,
-                          style: GoogleFonts.dmSans(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            color: SpyceColors.white,
-                          ),
+                    Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        color: SpyceColors.flameDim,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: SpyceColors.flame.withValues(alpha: 0.35),
                         ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: SpyceColors.teal.withValues(alpha: 0.16),
-                            borderRadius: BorderRadius.circular(999),
-                            border: Border.all(
-                              color: SpyceColors.teal.withValues(alpha: 0.6),
-                            ),
-                          ),
-                          child: const Text(
-                            'ACTIVE',
-                            style: TextStyle(
-                              color: SpyceColors.teal,
-                              fontSize: 10,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 0.6,
-                            ),
-                          ),
-                        ),
-                      ],
+                      ),
+                      child: const Icon(
+                        Icons.workspace_premium_rounded,
+                        color: SpyceColors.flameSoft,
+                        size: 24,
+                      ),
                     ),
-                    if (formattedExpiry != null) ...[
-                      const SizedBox(height: 12),
-                      const Divider(color: SpyceColors.dark600, height: 1),
-                      const SizedBox(height: 12),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
-                            'Valid until',
-                            style: TextStyle(
-                              color: SpyceColors.dark100,
-                              fontSize: 13,
+                          Text(
+                            planLabel,
+                            style: GoogleFonts.dmSans(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                              color: SpyceColors.white,
                             ),
                           ),
+                          const SizedBox(height: 2),
                           Text(
-                            formattedExpiry,
+                            'All premium benefits are unlocked',
                             style: GoogleFonts.dmSans(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w700,
-                              color: SpyceColors.gold,
+                              fontSize: 12,
+                              color: SpyceColors.dark100,
                             ),
                           ),
                         ],
                       ),
-                    ],
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: SpyceColors.teal.withValues(alpha: 0.16),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: SpyceColors.teal.withValues(alpha: 0.6),
+                        ),
+                      ),
+                      child: const Text(
+                        'ACTIVE',
+                        style: TextStyle(
+                          color: SpyceColors.teal,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.6,
+                        ),
+                      ),
+                    ),
                   ],
                 ),
+                if (formattedExpiry != null) ...[
+                  const SizedBox(height: 14),
+                  const Divider(color: SpyceColors.dark600, height: 1),
+                  const SizedBox(height: 12),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'Valid until',
+                        style: GoogleFonts.dmSans(
+                          color: SpyceColors.dark100,
+                          fontSize: 13,
+                        ),
+                      ),
+                      Text(
+                        formattedExpiry,
+                        style: GoogleFonts.dmSans(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: SpyceColors.flameSoft,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: 4),
+            _buildPremiumCard(
+              title: 'Included Benefits',
+              children: const [
+                _Benefit('Unlimited scroll discovery & matches'),
+                _Benefit('Priority placement in Discover'),
+                _Benefit('Voice & video call access'),
+                _Benefit('Incognito Mode & Hide Age'),
+              ],
+            ),
+            if (widget.allowClose) ...[
+              const SizedBox(height: 12),
+              SpycePrimaryButton(
+                label: 'Done',
+                onPressed: () => Navigator.of(context).maybePop(),
               ),
-              const SizedBox(height: 24),
-              const _Benefit('Unlimited scroll discovery & matches'),
-              const _Benefit('Priority placement in Discover'),
-              const _Benefit('Voice & video call access'),
-              const Spacer(),
-              if (widget.allowClose)
-                SpycePrimaryButton(
-                  label: 'Done',
-                  onPressed: () => Navigator.of(context).maybePop(),
-                ),
             ],
-          ),
+          ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildPremiumCard({
+    required String title,
+    required List<Widget> children,
+  }) {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF131316), Color(0xFF09090B)],
+        ),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.18),
+          width: 1.0,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: SpyceColors.flame.withValues(alpha: 0.26),
+            blurRadius: 16,
+            spreadRadius: 1,
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: GoogleFonts.cookie(
+              fontWeight: FontWeight.w700,
+              fontSize: 22,
+              color: SpyceColors.pinkSoft,
+            ),
+          ),
+          const SizedBox(height: 12),
+          ...children,
+        ],
       ),
     );
   }

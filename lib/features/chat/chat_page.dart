@@ -2034,7 +2034,18 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage>
       _peerTypingTimer?.cancel();
       if (status == 'start') {
         if (!_peerTyping) {
+          final shouldScroll = _isNearBottom;
           setState(() => _peerTyping = true);
+          if (shouldScroll) {
+            _jumpBottom();
+            // Follow the AnimatedSize expansion so the last message stays
+            // clearly visible above the typing bubble.
+            Future.delayed(const Duration(milliseconds: 240), () {
+              if (!_disposed && mounted && _peerTyping && _isNearBottom) {
+                _jumpBottom();
+              }
+            });
+          }
         }
         _peerTypingTimer = Timer(const Duration(seconds: 5), () {
           if (mounted && _peerTyping) {
@@ -3575,10 +3586,69 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage>
                   )
                 : RefreshIndicator(
                   onRefresh: _syncMessages,
-                  child: ListView.builder(
+                  child: messages.isEmpty
+                      ? ListView(
+                          controller: _scrollCtrl,
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: const EdgeInsets.symmetric(horizontal: 28),
+                          children: [
+                            const SizedBox(height: 140),
+                            Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  width: 56,
+                                  height: 56,
+                                  decoration: BoxDecoration(
+                                    color: SpyceColors.chatFlame.withValues(
+                                      alpha: 0.12,
+                                    ),
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: SpyceColors.chatFlame.withValues(
+                                        alpha: 0.3,
+                                      ),
+                                    ),
+                                  ),
+                                  child: const Icon(
+                                    Icons.chat_bubble_outline_rounded,
+                                    color: SpyceColors.chatFlame,
+                                    size: 26,
+                                  ),
+                                ),
+                                const SizedBox(height: 16),
+                                Text(
+                                  'No messages yet',
+                                  textAlign: TextAlign.center,
+                                  style: GoogleFonts.dmSans(
+                                    color: SpyceColors.white,
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  'Send a message to start or continue the conversation.',
+                                  textAlign: TextAlign.center,
+                                  style: GoogleFonts.dmSans(
+                                    color: SpyceColors.dark100,
+                                    fontSize: 13,
+                                    height: 1.4,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        )
+                      : ListView.builder(
                     controller: _scrollCtrl,
                     physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                    padding: EdgeInsets.fromLTRB(
+                      16,
+                      12,
+                      16,
+                      _peerTyping ? 18 : 12,
+                    ),
                     itemCount: messages.length,
                     itemBuilder: (context, i) {
                       final m = messages[i];
@@ -3651,8 +3721,10 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage>
                   curve: Curves.easeOutCubic,
                   alignment: Alignment.bottomLeft,
                   child: _peerTyping
-                      ? Padding(
-                          padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
+                      ? Container(
+                          width: double.infinity,
+                          color: SpyceColors.dark950,
+                          padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
                           child: Align(
                             alignment: Alignment.centerLeft,
                             child: _TypingIndicatorBubble(
