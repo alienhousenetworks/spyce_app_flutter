@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import '../../core/theme/onboarding_theme.dart';
 import 'auth_controller.dart';
 import 'widgets/email_step.dart';
@@ -59,10 +60,10 @@ class AuthPage extends ConsumerWidget {
           Positioned.fill(
             child: AnimatedSwitcher(
               duration: const Duration(milliseconds: 240),
-              child: Image.asset(
+              child: SvgPicture.asset(
                 step == AuthStep.welcome
-                    ? 'assets/backgrounds/spyce_welcome_bg.jpg'
-                    : 'assets/backgrounds/spyce_onboarding_bg.jpg',
+                    ? 'assets/backgrounds/OnboardingWelcomeBg.svg'
+                    : 'assets/backgrounds/OnboardingFlowBg.svg',
                 key: ValueKey(step == AuthStep.welcome),
                 width: double.infinity,
                 height: double.infinity,
