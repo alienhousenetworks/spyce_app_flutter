@@ -36,6 +36,7 @@ const _turnOnCategories = <_TurnOnCategory>[
       'Cosplay',
       'Spanking',
       'Late nights',
+      'Slow Burn',
     ],
   ),
   _TurnOnCategory(
@@ -51,7 +52,7 @@ const _turnOnCategories = <_TurnOnCategory>[
     ],
   ),
   _TurnOnCategory(
-    name: 'Lifestyle',
+    name: 'Personality',
     icon: Icons.explore_rounded,
     accent: Color(0xFF4ECDC4),
     members: [
@@ -110,6 +111,9 @@ String? _localSvgForTurnOn(String name) {
   if (n.contains('whisper')) return 'assets/icons/turn_ons/whispering.svg';
   if (n.contains('chemistry')) {
     return 'assets/icons/turn_ons/chemistry first.svg';
+  }
+  if (n.contains('slow burn')) {
+    return 'assets/icons/turn_ons/slow burn.svg';
   }
   // Romantic
   if (n.contains('eye contact')) return 'assets/icons/turn_ons/eye_contact.svg';
