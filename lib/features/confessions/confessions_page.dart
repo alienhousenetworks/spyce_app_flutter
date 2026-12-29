@@ -1418,7 +1418,7 @@ class _FeedList extends StatelessWidget {
             (headerGender?.isNotEmpty == true ? headerGender![0] : '?')
                 .toUpperCase();
 
-        final theme = ConfessionThemeConfig.fromId(p.effectiveBgTheme);
+        final theme = ConfessionThemeConfig.obsidian;
         final styleType = ConfessionStyleTypeExt.fromCode(
           p.effectiveStylePreset,
         );
@@ -1747,7 +1747,7 @@ class _MyConfessionsList extends ConsumerWidget {
             : '';
         final isRepost = p.isRepost;
 
-        final theme = ConfessionThemeConfig.fromId(p.effectiveBgTheme);
+        final theme = ConfessionThemeConfig.obsidian;
         final styleType = ConfessionStyleTypeExt.fromCode(
           p.effectiveStylePreset,
         );

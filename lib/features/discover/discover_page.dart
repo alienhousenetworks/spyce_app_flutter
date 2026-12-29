@@ -69,7 +69,6 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
 
   /// One thin interstitial page (2 playful lines) before variety profiles.
   bool _showVarietyBridge = false;
-  bool _isOnHeroSlide = true;
 
   /// PageView index where the bridge sits (profiles after it are offset by 1).
   int _bridgePageIndex = 0;
@@ -1850,15 +1849,12 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                             scrollDirection: Axis.vertical,
                             // Let a deliberate short swipe move on to the next
                             // profile instead of needing to cross half the screen.
-                            physics: _isOnHeroSlide
-                                ? const _DiscoveryPageScrollPhysics()
-                                : const NeverScrollableScrollPhysics(),
+                            // Works on every page of a profile; a long page
+                            // scrolls first (see FeedSwipeZones).
+                            physics: const _DiscoveryPageScrollPhysics(),
                             dragStartBehavior: DragStartBehavior.down,
                             itemCount: _pageCount,
                             onPageChanged: (i) {
-                              if (!_isOnHeroSlide) {
-                                _safeSetState(() => _isOnHeroSlide = true);
-                              }
                               final profIdx = _profileIndexForPage(i);
                               debugPrint(
                                 '[DiscoverSwipe] onPageChanged index=$i '
@@ -1902,14 +1898,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                                 child: FeedProfileCard(
                                   profile: p,
                                   liked: _isLiked(p),
-                                  onSubPageChanged: (sub) {
-                                    final onHero = sub == 0;
-                                    if (_isOnHeroSlide != onHero) {
-                                      _safeSetState(
-                                        () => _isOnHeroSlide = onHero,
-                                      );
-                                    }
-                                  },
+                                  inProfileFeed: true,
                                   messaged:
                                       _messaged.contains(p.id) ||
                                       (p.userId != null &&

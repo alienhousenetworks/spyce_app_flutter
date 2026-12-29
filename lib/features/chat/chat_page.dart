@@ -5109,7 +5109,7 @@ class _ConfessionReplyBanner extends StatelessWidget {
       );
     }
 
-    final theme = ConfessionThemeConfig.fromId(reply.bgTheme);
+    final theme = ConfessionThemeConfig.obsidian;
     final label = isMe
         ? 'Replied to their confession'
         : 'Replied to your confession';

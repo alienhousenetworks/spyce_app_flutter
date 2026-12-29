@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/theme/feed_backgrounds.dart';
 import '../../../core/theme/spyce_colors.dart';
@@ -17,6 +18,7 @@ import '../../../core/utils/media_url.dart';
 import '../../../core/utils/presence_labels.dart';
 import '../../../data/models/user_models.dart';
 import 'discovery_page_physics.dart';
+import 'feed_swipe_zones.dart';
 import '../../../shared/widgets/media_user_id_watermark.dart';
 import '../../../shared/widgets/feed_vignette.dart';
 import '../../../shared/widgets/spyce_widgets.dart';
@@ -35,7 +37,7 @@ class FeedProfileCard extends ConsumerStatefulWidget {
     this.liked = false,
     this.messaged = false,
     this.showLikeButton = true,
-    this.onSubPageChanged,
+    this.inProfileFeed = false,
   });
 
   final FeedProfile profile;
@@ -47,7 +49,10 @@ class FeedProfileCard extends ConsumerStatefulWidget {
   final bool liked;
   final bool messaged;
   final bool showLikeButton;
-  final ValueChanged<int>? onSubPageChanged;
+
+  /// True inside Discover, where up / down swipes open other profiles. The
+  /// side lanes then belong to the feed and the middle scrolls the page.
+  final bool inProfileFeed;
 
   @override
   ConsumerState<FeedProfileCard> createState() => _FeedProfileCardState();
@@ -58,14 +63,40 @@ class _FeedProfileCardState extends ConsumerState<FeedProfileCard> {
   int _page = 0;
   int _photoIdx = 0;
 
+  static const _hintPrefsKey = 'discover_next_profile_hint_count';
+  static const _hintMaxTimes = 3;
+  bool _hintVisible = false;
+  bool _hintAsked = false;
+  Timer? _hintTimer;
+
   @override
   void initState() {
     super.initState();
     _pageCtrl = PageController();
   }
 
+  /// Explains the swipe at the end of a page, only the first few times.
+  Future<void> _showNextHint() async {
+    if (!widget.inProfileFeed || _hintAsked) return;
+    _hintAsked = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final shown = prefs.getInt(_hintPrefsKey) ?? 0;
+      if (shown >= _hintMaxTimes || !mounted) return;
+      await prefs.setInt(_hintPrefsKey, shown + 1);
+    } catch (_) {
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _hintVisible = true);
+    _hintTimer = Timer(const Duration(milliseconds: 2500), () {
+      if (mounted) setState(() => _hintVisible = false);
+    });
+  }
+
   @override
   void dispose() {
+    _hintTimer?.cancel();
     _pageCtrl.dispose();
     super.dispose();
   }
@@ -115,10 +146,7 @@ class _FeedProfileCardState extends ConsumerState<FeedProfileCard> {
                   physics: const _FastHorizontalPagePhysics(),
                   dragStartBehavior: DragStartBehavior.down,
                   itemCount: pages.length,
-                  onPageChanged: (i) {
-                    setState(() => _page = i);
-                    widget.onSubPageChanged?.call(i);
-                  },
+                  onPageChanged: (i) => setState(() => _page = i),
                   itemBuilder: (context, index) {
                     return RepaintBoundary(
                       child: switch (pages[index]) {
@@ -138,8 +166,16 @@ class _FeedProfileCardState extends ConsumerState<FeedProfileCard> {
                           username: viewerUsername,
                           intent: p.intent,
                         ),
-                        _FeedPage.details => _DetailsPage(profile: p),
-                        _FeedPage.turnOns => _TurnOnsPage(profile: p),
+                        _FeedPage.details => _DetailsPage(
+                          profile: p,
+                          inProfileFeed: widget.inProfileFeed,
+                          onReachedEnd: _showNextHint,
+                        ),
+                        _FeedPage.turnOns => _TurnOnsPage(
+                          profile: p,
+                          inProfileFeed: widget.inProfileFeed,
+                          onReachedEnd: _showNextHint,
+                        ),
                       },
                     );
                   },
@@ -153,6 +189,13 @@ class _FeedProfileCardState extends ConsumerState<FeedProfileCard> {
                   child: _PageDots(count: pages.length, index: _page),
                 ),
               ),
+              if (widget.inProfileFeed)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 32,
+                  child: NextProfileHint(visible: _hintVisible),
+                ),
             ],
           ),
         ),
@@ -244,6 +287,23 @@ class _MoodChips extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Details and turn-ons content: with swipe zones in the feed, a plain list on
+/// a single profile, where the whole width scrolls.
+Widget _pageList({
+  required bool inProfileFeed,
+  required VoidCallback onReachedEnd,
+  required List<Widget> children,
+}) {
+  const padding = EdgeInsets.fromLTRB(20, 28, 20, 44);
+  return inProfileFeed
+      ? FeedSwipeZones(
+          padding: padding,
+          onReachedEnd: onReachedEnd,
+          children: children,
+        )
+      : ListView(padding: padding, children: children);
 }
 
 class _PageDots extends StatelessWidget {
@@ -607,8 +667,7 @@ class _HeroPageState extends State<_HeroPage>
 
     return Stack(
       children: [
-        // Inner scroll is driven exclusively by the centre drag zone below so
-        // left & right side lanes always swipe vertically to the next profile.
+        // This page does not scroll: a swipe anywhere opens the next profile.
         Positioned.fill(
           child: LayoutBuilder(
             builder: (context, constraints) {
@@ -1305,9 +1364,15 @@ class _PhotosPage extends StatelessWidget {
 // ── Second-last page: Details + hot takes ────────────────────
 
 class _DetailsPage extends StatelessWidget {
-  const _DetailsPage({required this.profile});
+  const _DetailsPage({
+    required this.profile,
+    required this.inProfileFeed,
+    required this.onReachedEnd,
+  });
 
   final FeedProfile profile;
+  final bool inProfileFeed;
+  final VoidCallback onReachedEnd;
 
   @override
   Widget build(BuildContext context) {
@@ -1315,8 +1380,9 @@ class _DetailsPage extends StatelessWidget {
     // Cap at 3 (backend max); empty = no hot-take section
     final hotTakes = p.hotTakes.take(3).toList();
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 28, 20, 44),
+    return _pageList(
+      inProfileFeed: inProfileFeed,
+      onReachedEnd: onReachedEnd,
       children: [
         // Top row: Gender (pronouns) + Sexuality
         _GenderOrientationBox(
@@ -1525,9 +1591,15 @@ class _DetailsPage extends StatelessWidget {
 // ── Last page: Turn-on stickers only ─────────────────────────
 
 class _TurnOnsPage extends StatelessWidget {
-  const _TurnOnsPage({required this.profile});
+  const _TurnOnsPage({
+    required this.profile,
+    required this.inProfileFeed,
+    required this.onReachedEnd,
+  });
 
   final FeedProfile profile;
+  final bool inProfileFeed;
+  final VoidCallback onReachedEnd;
 
   @override
   Widget build(BuildContext context) {
@@ -1537,8 +1609,9 @@ class _TurnOnsPage extends StatelessWidget {
         ? p.turnOnItems
         : p.turnOns.map((n) => TurnOnItem(id: n, name: n)).toList();
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 28, 20, 44),
+    return _pageList(
+      inProfileFeed: inProfileFeed,
+      onReachedEnd: onReachedEnd,
       children: [
         _WhiteBox(
           radius: 28,

@@ -44,12 +44,10 @@ class ConfessionComposePage extends StatefulWidget {
     super.key,
     required this.onSubmit,
     this.initialStyle = ConfessionStyleType.standard,
-    this.initialTheme = 'OBSIDIAN',
   });
 
   final Future<bool> Function(ConfessionComposeResult result) onSubmit;
   final ConfessionStyleType initialStyle;
-  final String initialTheme;
 
   @override
   State<ConfessionComposePage> createState() => _ConfessionComposePageState();
@@ -60,7 +58,8 @@ class _ConfessionComposePageState extends State<ConfessionComposePage> {
   late final FocusNode _focusNode;
 
   late ConfessionStyleType _selectedStyle;
-  late ConfessionThemeConfig _selectedTheme;
+  /// Every confession card is black, so there is no colour to choose.
+  final _theme = ConfessionThemeConfig.obsidian;
   String? _selectedMood;
   bool _showPreview = false;
   bool _isSubmitting = false;
@@ -89,7 +88,6 @@ class _ConfessionComposePageState extends State<ConfessionComposePage> {
   void initState() {
     super.initState();
     _selectedStyle = widget.initialStyle;
-    _selectedTheme = ConfessionThemeConfig.fromId(widget.initialTheme);
     _textCtrl = TextEditingController();
     _focusNode = FocusNode();
   }
@@ -287,7 +285,7 @@ class _ConfessionComposePageState extends State<ConfessionComposePage> {
     final result = ConfessionComposeResult(
       text: text,
       stylePreset: _selectedStyle.code,
-      bgTheme: _selectedTheme.id,
+      bgTheme: _theme.id,
       moodTag: _selectedMood,
     );
     setState(() {
@@ -415,52 +413,6 @@ class _ConfessionComposePageState extends State<ConfessionComposePage> {
               ),
             ),
 
-            const SizedBox(height: 8),
-            // Card colour
-            SizedBox(
-              height: 34,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                children: [
-                  for (final t in ConfessionThemeConfig.allThemes)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 10),
-                      child: Tooltip(
-                        message: t.name,
-                        child: Semantics(
-                          button: true,
-                          selected: t.id == _selectedTheme.id,
-                          label: '${t.name} card colour',
-                          child: InkWell(
-                            customBorder: const CircleBorder(),
-                            onTap: () => setState(() => _selectedTheme = t),
-                            child: Container(
-                              width: 34,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                gradient: t.gradient,
-                                border: Border.all(
-                                  color: t.id == _selectedTheme.id
-                                      ? SpyceColors.pink
-                                      : t.borderColor,
-                                  width: t.id == _selectedTheme.id ? 2 : 1,
-                                ),
-                              ),
-                              child: Icon(
-                                t.icon,
-                                size: 14,
-                                color: t.accentColor,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-
             const SizedBox(height: 10),
 
             // Main Editor or Live Preview
@@ -576,15 +528,15 @@ class _ConfessionComposePageState extends State<ConfessionComposePage> {
       margin: const EdgeInsets.fromLTRB(14, 4, 14, 8),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        gradient: _selectedTheme.gradient,
+        gradient: _theme.gradient,
         borderRadius: BorderRadius.circular(18),
         border: Border.all(
-          color: _selectedTheme.borderColor,
+          color: _theme.borderColor,
           width: 1.2,
         ),
         boxShadow: [
           BoxShadow(
-            color: _selectedTheme.glowColor,
+            color: _theme.glowColor,
             blurRadius: 16,
             spreadRadius: 1,
           ),
@@ -599,10 +551,10 @@ class _ConfessionComposePageState extends State<ConfessionComposePage> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
-                  color: _selectedTheme.badgeColor,
+                  color: _theme.badgeColor,
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(
-                    color: _selectedTheme.accentColor.withValues(alpha: 0.3),
+                    color: _theme.accentColor.withValues(alpha: 0.3),
                   ),
                 ),
                 child: Row(
@@ -611,7 +563,7 @@ class _ConfessionComposePageState extends State<ConfessionComposePage> {
                     Icon(
                       _selectedStyle.icon,
                       size: 12,
-                      color: _selectedTheme.accentColor,
+                      color: _theme.accentColor,
                     ),
                     const SizedBox(width: 4),
                     Text(
@@ -619,7 +571,7 @@ class _ConfessionComposePageState extends State<ConfessionComposePage> {
                       style: GoogleFonts.cookie(
                         fontSize: 17,
                         fontWeight: FontWeight.w700,
-                        color: _selectedTheme.accentColor,
+                        color: _theme.accentColor,
                       ),
                     ),
                   ],
@@ -691,12 +643,12 @@ class _ConfessionComposePageState extends State<ConfessionComposePage> {
                       fontWeight: FontWeight.w600,
                       fontStyle: FontStyle.italic,
                       height: 1.55,
-                      color: _selectedTheme.textColor,
+                      color: _theme.textColor,
                     )
                   : GoogleFonts.dmSans(
                       fontSize: 16,
                       height: 1.55,
-                      color: _selectedTheme.textColor,
+                      color: _theme.textColor,
                     ),
               decoration: InputDecoration(
                 border: InputBorder.none,
@@ -704,7 +656,7 @@ class _ConfessionComposePageState extends State<ConfessionComposePage> {
                 focusedBorder: InputBorder.none,
                 hintText: _selectedStyle.defaultPrompt,
                 hintStyle: TextStyle(
-                  color: _selectedTheme.metaColor.withValues(alpha: 0.6),
+                  color: _theme.metaColor.withValues(alpha: 0.6),
                   fontSize: _selectedStyle == ConfessionStyleType.poetry
                       ? 17
                       : 15,
@@ -753,15 +705,15 @@ class _ConfessionComposePageState extends State<ConfessionComposePage> {
             width: double.infinity,
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(
-              gradient: _selectedTheme.gradient,
+              gradient: _theme.gradient,
               borderRadius: BorderRadius.circular(18),
               border: Border.all(
-                color: _selectedTheme.borderColor,
+                color: _theme.borderColor,
                 width: 1.2,
               ),
               boxShadow: [
                 BoxShadow(
-                  color: _selectedTheme.glowColor,
+                  color: _theme.glowColor,
                   blurRadius: 18,
                   spreadRadius: 1,
                 ),
@@ -774,11 +726,11 @@ class _ConfessionComposePageState extends State<ConfessionComposePage> {
                   children: [
                     CircleAvatar(
                       radius: 16,
-                      backgroundColor: _selectedTheme.badgeColor,
+                      backgroundColor: _theme.badgeColor,
                       child: Icon(
                         _selectedStyle.icon,
                         size: 15,
-                        color: _selectedTheme.accentColor,
+                        color: _theme.accentColor,
                       ),
                     ),
                     const SizedBox(width: 10),
@@ -797,7 +749,7 @@ class _ConfessionComposePageState extends State<ConfessionComposePage> {
                           'Just now · anonymous',
                           style: TextStyle(
                             fontSize: 11,
-                            color: _selectedTheme.metaColor,
+                            color: _theme.metaColor,
                           ),
                         ),
                       ],
@@ -810,10 +762,10 @@ class _ConfessionComposePageState extends State<ConfessionComposePage> {
                           vertical: 3,
                         ),
                         decoration: BoxDecoration(
-                          color: _selectedTheme.badgeColor,
+                          color: _theme.badgeColor,
                           borderRadius: BorderRadius.circular(10),
                           border: Border.all(
-                            color: _selectedTheme.accentColor
+                            color: _theme.accentColor
                                 .withValues(alpha: 0.3),
                           ),
                         ),
@@ -822,7 +774,7 @@ class _ConfessionComposePageState extends State<ConfessionComposePage> {
                           style: TextStyle(
                             fontSize: 10,
                             fontWeight: FontWeight.w700,
-                            color: _selectedTheme.accentColor,
+                            color: _theme.accentColor,
                           ),
                         ),
                       ),
@@ -834,7 +786,7 @@ class _ConfessionComposePageState extends State<ConfessionComposePage> {
                     'Your formatted confession will appear here with styled numbered badges, glowing dividers, and poetic typography…',
                     style: TextStyle(
                       fontStyle: FontStyle.italic,
-                      color: _selectedTheme.metaColor,
+                      color: _theme.metaColor,
                       fontSize: 14,
                     ),
                   )
@@ -842,7 +794,7 @@ class _ConfessionComposePageState extends State<ConfessionComposePage> {
                   ConfessionFormattedBody(
                     text: text,
                     styleType: _selectedStyle,
-                    theme: _selectedTheme,
+                    theme: _theme,
                   ),
                 const SizedBox(height: 16),
                 Row(
@@ -850,42 +802,42 @@ class _ConfessionComposePageState extends State<ConfessionComposePage> {
                     Icon(
                       Icons.favorite_border_rounded,
                       size: 18,
-                      color: _selectedTheme.metaColor,
+                      color: _theme.metaColor,
                     ),
                     const SizedBox(width: 4),
                     Text(
                       '0',
                       style: TextStyle(
                         fontSize: 12,
-                        color: _selectedTheme.metaColor,
+                        color: _theme.metaColor,
                       ),
                     ),
                     const SizedBox(width: 18),
                     Icon(
                       Icons.repeat_rounded,
                       size: 18,
-                      color: _selectedTheme.metaColor,
+                      color: _theme.metaColor,
                     ),
                     const SizedBox(width: 4),
                     Text(
                       '0',
                       style: TextStyle(
                         fontSize: 12,
-                        color: _selectedTheme.metaColor,
+                        color: _theme.metaColor,
                       ),
                     ),
                     const SizedBox(width: 18),
                     Icon(
                       Icons.mail_outline_rounded,
                       size: 18,
-                      color: _selectedTheme.metaColor,
+                      color: _theme.metaColor,
                     ),
                     const SizedBox(width: 4),
                     Text(
                       'Note',
                       style: TextStyle(
                         fontSize: 12,
-                        color: _selectedTheme.metaColor,
+                        color: _theme.metaColor,
                       ),
                     ),
                   ],

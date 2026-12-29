@@ -37,7 +37,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
   Future<void> _loadPauseState() async {
     try {
-      final me = await ref.read(profileRepoProvider).getMyProfile();
+      final me = await ref.read(profileRepositoryProvider).getMyProfile();
       if (!mounted) return;
       setState(() => isPaused = me.isPaused);
     } catch (_) {}
@@ -72,7 +72,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       isPaused = next;
     });
     try {
-      await ref.read(profileRepoProvider).updateProfile(isPaused: next);
+      await ref.read(profileRepositoryProvider).updateMyProfile({
+        'is_paused': next,
+      });
     } catch (_) {
       if (mounted) setState(() => isPaused = !next);
     } finally {

@@ -154,7 +154,8 @@ class ConfessionDividerPreset {
   ];
 }
 
-/// Dark Aesthetic Themes for Confession Cards
+/// Colours of a confession card. All cards use [obsidian] (black), also those
+/// saved with another `bg_theme` on the server.
 class ConfessionThemeConfig {
   const ConfessionThemeConfig({
     required this.id,
@@ -196,124 +197,4 @@ class ConfessionThemeConfig {
     badgeColor: const Color(0xFF1C1C22),
     icon: Icons.dark_mode_outlined,
   );
-
-  static final ConfessionThemeConfig crimson = ConfessionThemeConfig(
-    id: 'CRIMSON',
-    name: 'Crimson Velvet',
-    gradient: const LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: [Color(0xFF1C080E), Color(0xFF0D0306)],
-    ),
-    borderColor: const Color(0xFF4A1422),
-    accentColor: const Color(0xFFFF3366),
-    glowColor: const Color(0xFFFF3366).withValues(alpha: 0.2),
-    textColor: const Color(0xFFFFF0F2),
-    metaColor: const Color(0xFFA67C85),
-    badgeColor: const Color(0xFF2E0C16),
-    icon: Icons.favorite_border_rounded,
-  );
-
-  static final ConfessionThemeConfig midnight = ConfessionThemeConfig(
-    id: 'MIDNIGHT_ABYSS',
-    name: 'Midnight Abyss',
-    gradient: const LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: [Color(0xFF0A1124), Color(0xFF040710)],
-    ),
-    borderColor: const Color(0xFF1A2B52),
-    accentColor: const Color(0xFF5B92E5),
-    glowColor: const Color(0xFF5B92E5).withValues(alpha: 0.2),
-    textColor: const Color(0xFFEAF2FF),
-    metaColor: const Color(0xFF7A8EAF),
-    badgeColor: const Color(0xFF101B36),
-    icon: Icons.nights_stay_outlined,
-  );
-
-  static final ConfessionThemeConfig cyber = ConfessionThemeConfig(
-    id: 'CYBER_NEON',
-    name: 'Cyber Neon',
-    gradient: const LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: [Color(0xFF091717), Color(0xFF020909)],
-    ),
-    borderColor: const Color(0xFF0E3D38),
-    accentColor: const Color(0xFF00F5D4),
-    glowColor: const Color(0xFF00F5D4).withValues(alpha: 0.2),
-    textColor: const Color(0xFFE8FFF9),
-    metaColor: const Color(0xFF6B9C95),
-    badgeColor: const Color(0xFF0B2421),
-    icon: Icons.bolt_outlined,
-  );
-
-  static final ConfessionThemeConfig charcoal = ConfessionThemeConfig(
-    id: 'SMOKY_PARCHMENT',
-    name: 'Smoky Charcoal',
-    gradient: const LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: [Color(0xFF181512), Color(0xFF0B0A08)],
-    ),
-    borderColor: const Color(0xFF383027),
-    accentColor: const Color(0xFFE0A96D),
-    glowColor: const Color(0xFFE0A96D).withValues(alpha: 0.18),
-    textColor: const Color(0xFFF7EFE6),
-    metaColor: const Color(0xFFA39688),
-    badgeColor: const Color(0xFF26201A),
-    icon: Icons.history_edu_outlined,
-  );
-
-  static final ConfessionThemeConfig amethyst = ConfessionThemeConfig(
-    id: 'AMETHYST',
-    name: 'Amethyst Haze',
-    gradient: const LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: [Color(0xFF1B0C24), Color(0xFF0A040F)],
-    ),
-    borderColor: const Color(0xFF451952),
-    accentColor: const Color(0xFFB5179E),
-    glowColor: const Color(0xFFB5179E).withValues(alpha: 0.2),
-    textColor: const Color(0xFFFBEFFF),
-    metaColor: const Color(0xFF9E7C9D),
-    badgeColor: const Color(0xFF2D123B),
-    icon: Icons.lens_blur_rounded,
-  );
-
-  static final ConfessionThemeConfig voidBlack = ConfessionThemeConfig(
-    id: 'VOID',
-    name: 'Void Black',
-    gradient: const LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: [Color(0xFF050505), Color(0xFF000000)],
-    ),
-    borderColor: const Color(0xFF202020),
-    accentColor: Colors.white,
-    glowColor: Colors.white.withValues(alpha: 0.08),
-    textColor: const Color(0xFFFAFAFA),
-    metaColor: const Color(0xFF707070),
-    badgeColor: const Color(0xFF141414),
-    icon: Icons.circle_outlined,
-  );
-
-  static List<ConfessionThemeConfig> get allThemes => [
-        obsidian,
-        crimson,
-        midnight,
-        cyber,
-        charcoal,
-        amethyst,
-        voidBlack,
-      ];
-
-  static ConfessionThemeConfig fromId(String? id) {
-    final key = (id ?? '').toUpperCase();
-    for (final t in allThemes) {
-      if (t.id == key) return t;
-    }
-    return obsidian;
-  }
 }
