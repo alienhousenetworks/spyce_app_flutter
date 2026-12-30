@@ -20,16 +20,13 @@ class AuthPage extends ConsumerWidget {
     }
   }
 
-  Future<bool> _completeFirebase(
+  Future<bool> _completeApple(
     BuildContext context,
     WidgetRef ref,
     AuthController ctrl, {
     String? turnstileToken,
-    bool apple = false,
   }) async {
-    final ok = apple
-        ? await ctrl.signInWithApple(turnstileToken: turnstileToken)
-        : await ctrl.signInWithGoogle(turnstileToken: turnstileToken);
+    final ok = await ctrl.signInWithApple(turnstileToken: turnstileToken);
     if (!context.mounted || !ok) return false;
     _navigateToNext(context, ref);
     return true;
@@ -84,9 +81,7 @@ class AuthPage extends ConsumerWidget {
                     error: error,
                     onSignIn: ctrl.chooseSignIn,
                     onSignUp: ctrl.chooseSignUp,
-                    onGoogle: () => _completeFirebase(context, ref, ctrl),
-                    onApple: () =>
-                        _completeFirebase(context, ref, ctrl, apple: true),
+                    onApple: () => _completeApple(context, ref, ctrl),
                   ),
                   AuthStep.email => EmailStep(
                     key: const ValueKey('email'),
@@ -100,18 +95,11 @@ class AuthPage extends ConsumerWidget {
                     onSwitchMode: ctrl.switchMode,
                     onSendOtp: (value, turnstileToken) =>
                         ctrl.requestOtp(value, turnstileToken: turnstileToken),
-                    onGoogle: (turnstileToken) => _completeFirebase(
+                    onApple: (turnstileToken) => _completeApple(
                       context,
                       ref,
                       ctrl,
                       turnstileToken: turnstileToken,
-                    ),
-                    onApple: (turnstileToken) => _completeFirebase(
-                      context,
-                      ref,
-                      ctrl,
-                      turnstileToken: turnstileToken,
-                      apple: true,
                     ),
                     keyboardVisible: keyboardVisible,
                   ),

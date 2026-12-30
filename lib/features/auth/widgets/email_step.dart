@@ -21,7 +21,6 @@ class EmailStep extends StatefulWidget {
     required this.onBack,
     required this.onSwitchMode,
     required this.onSendOtp,
-    required this.onGoogle,
     this.onApple,
     this.keyboardVisible = false,
   });
@@ -40,7 +39,6 @@ class EmailStep extends StatefulWidget {
 
   /// [turnstileToken] is null unless [turnstileRequired].
   final Future<bool> Function(String email, String? turnstileToken) onSendOtp;
-  final Future<bool> Function(String? turnstileToken) onGoogle;
   final Future<bool> Function(String? turnstileToken)? onApple;
   final bool keyboardVisible;
 
@@ -54,7 +52,6 @@ class _EmailStepState extends State<EmailStep> {
   String? _captchaToken;
   int _turnstileReset = 0;
   String? _localError;
-  bool _googleBusy = false;
 
   String? get _turnstileSiteKey {
     final key = CaptchaService.instance.config.turnstileSiteKey.trim();
@@ -95,19 +92,6 @@ class _EmailStepState extends State<EmailStep> {
       _captchaToken = null;
       _turnstileReset++;
     });
-  }
-
-  Future<void> _handleGoogle() async {
-    setState(() {
-      _googleBusy = true;
-      _localError = null;
-    });
-    try {
-      await widget.onGoogle(_captchaToken);
-    } finally {
-      if (mounted) setState(() => _googleBusy = false);
-      _resetTurnstile();
-    }
   }
 
   Future<void> _handleApple() async {
@@ -160,8 +144,8 @@ class _EmailStepState extends State<EmailStep> {
               const SizedBox(height: 8),
               Text(
                 isSignUp
-                    ? "We'll email you a code. You can also continue with Google."
-                    : 'Sign in with an email code or Google.',
+                    ? "We'll email you a 6-digit verification code."
+                    : 'Sign in with an email code.',
                 style: GoogleFonts.dmSans(
                   fontSize: keyboardVisible ? 13 : 15,
                   height: keyboardVisible ? 1.2 : 1.4,
@@ -255,21 +239,16 @@ class _EmailStepState extends State<EmailStep> {
             children: [
               OnboardingPrimaryButton(
                 label: 'Get OTP',
-                loading: widget.loading && !_googleBusy,
+                loading: widget.loading,
                 onPressed:
                     (_emailCtrl.text.trim().isNotEmpty && !widget.loading)
                     ? _submit
                     : null,
               ),
               if (!keyboardVisible) ...[
-                const SizedBox(height: 12),
-                const AuthDivider(label: 'or'),
-                const SizedBox(height: 12),
-                GoogleSignInButton(
-                  loading: widget.loading && _googleBusy,
-                  onPressed: widget.loading ? null : _handleGoogle,
-                ),
                 if (showAppleSignIn && widget.onApple != null) ...[
+                  const SizedBox(height: 12),
+                  const AuthDivider(label: 'or'),
                   const SizedBox(height: 12),
                   AppleSignInButton(
                     onPressed: widget.loading ? null : _handleApple,
