@@ -536,6 +536,9 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     final activeCity = _hasExplicitCityFilter
         ? (filters['city']?.toString().trim().toLowerCase() ?? '')
         : '';
+    final activeState = _hasExplicitCityFilter
+        ? (filters['state']?.toString().trim().toLowerCase() ?? '')
+        : '';
     var resolved = _withResolvedLanguages(res.results)
         .where((p) => !_isMatchedProfile(p))
         .where(
@@ -547,7 +550,12 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
         .where((p) {
           if (activeCity.isEmpty) return true;
           final pc = p.city?.trim().toLowerCase() ?? '';
-          return pc == activeCity;
+          if (pc != activeCity) return false;
+          if (activeState.isNotEmpty) {
+            final ps = p.state?.trim().toLowerCase() ?? '';
+            if (ps.isNotEmpty && ps != activeState) return false;
+          }
+          return true;
         })
         .where((p) {
           if (activeIntentId.isEmpty && activeIntentName.isEmpty) return true;
