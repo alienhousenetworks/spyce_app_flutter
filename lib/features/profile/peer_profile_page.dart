@@ -339,54 +339,57 @@ class _PeerProfilePageState extends ConsumerState<PeerProfilePage> {
                       // Same multi-page card as Discover feed (hero → photos → details → turn-ons)
                       child: LayoutBuilder(
                         builder: (context, constraints) {
-                          return ListView(
+                          return SingleChildScrollView(
                             physics: const AlwaysScrollableScrollPhysics(),
-                            children: [
-                              SizedBox(
-                                height: (constraints.maxHeight - 8)
-                                    .clamp(480.0, 900.0),
-                                child: Padding(
-                                  padding: const EdgeInsets.fromLTRB(
-                                      12, 4, 12, 12),
-                                  child: FeedProfileCard(
-                                    profile: feed,
-                                    liked: liked,
-                                    showLikeButton: widget.showLikeButton,
-                                    inProfileFeed: true,
-                                    showNextProfileHint: false,
-                                    onLike: () async {
-                                      if (widget.allowLikeBack) {
-                                        await _likeBack();
-                                        return null;
-                                      }
-                                      ScaffoldMessenger.of(context)
-                                          .showSnackBar(
-                                        const SnackBar(
-                                          content: Text(
-                                            'Open Discover to like profiles',
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                SizedBox(
+                                  height: (constraints.maxHeight - 8)
+                                      .clamp(480.0, 900.0),
+                                  child: Padding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                        12, 4, 12, 12),
+                                    child: FeedProfileCard(
+                                      profile: feed,
+                                      liked: liked,
+                                      showLikeButton: widget.showLikeButton,
+                                      inProfileFeed: true,
+                                      showNextProfileHint: false,
+                                      onLike: () async {
+                                        if (widget.allowLikeBack) {
+                                          await _likeBack();
+                                          return null;
+                                        }
+                                        ScaffoldMessenger.of(context)
+                                            .showSnackBar(
+                                          const SnackBar(
+                                            content: Text(
+                                              'Open Discover to like profiles',
+                                            ),
+                                            duration: Duration(seconds: 2),
                                           ),
-                                          duration: Duration(seconds: 2),
-                                        ),
-                                      );
-                                      return null;
-                                    },
-                                    onMessage: feed.canDirectMessage
-                                        ? () => _message(feed)
-                                        : null,
+                                        );
+                                        return null;
+                                      },
+                                      onMessage: feed.canDirectMessage
+                                          ? () => _message(feed)
+                                          : null,
+                                    ),
                                   ),
                                 ),
-                              ),
-                              // Extra scroll sections for dense lists (same data as feed pages)
-                              Padding(
-                                padding:
-                                    const EdgeInsets.fromLTRB(20, 0, 20, 40),
-                                child: _PeerDetailExtras(
-                                  profile: p!,
-                                  feed: feed,
-                                  onOpenImage: _openImage,
+                                // Extra scroll sections for dense lists (same data as feed pages)
+                                Padding(
+                                  padding:
+                                      const EdgeInsets.fromLTRB(20, 0, 20, 40),
+                                  child: _PeerDetailExtras(
+                                    profile: p!,
+                                    feed: feed,
+                                    onOpenImage: _openImage,
+                                  ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           );
                         },
                       ),
