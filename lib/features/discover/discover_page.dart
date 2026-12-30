@@ -470,9 +470,14 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     return relaxed;
   }
 
+  bool get _hasExplicitCityFilter =>
+      filters['location_mode'] == 'region' &&
+      (filters['city']?.toString().trim().isNotEmpty ?? false);
+
   /// Enter variety mode once: short 2-line bridge page, then more profiles.
   Future<void> _enterVarietyAndContinue({bool keepProfiles = true}) async {
     if (filters['currently_online'] == true) return;
+    if (_hasExplicitCityFilter) return;
     if (_varietyMode || _enteringVariety) return;
     _enteringVariety = true;
     final keep = keepProfiles && profiles.isNotEmpty;
@@ -528,6 +533,9 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     final activeIntentName = _varietyMode
         ? ''
         : _selectedIntentName.trim().toLowerCase();
+    final activeCity = _hasExplicitCityFilter
+        ? (filters['city']?.toString().trim().toLowerCase() ?? '')
+        : '';
     var resolved = _withResolvedLanguages(res.results)
         .where((p) => !_isMatchedProfile(p))
         .where(
@@ -536,6 +544,11 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
               p.distanceKm == null ||
               p.distanceKm! <= maxDistanceKm,
         )
+        .where((p) {
+          if (activeCity.isEmpty) return true;
+          final pc = p.city?.trim().toLowerCase() ?? '';
+          return pc == activeCity;
+        })
         .where((p) {
           if (activeIntentId.isEmpty && activeIntentName.isEmpty) return true;
           final pi = p.intent?.trim().toLowerCase() ?? '';
@@ -569,7 +582,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     hasMore = res.nextCursor != null;
     loading = false;
     loadingMore = false;
-    locationBanner = res.locationMessage;
+    locationBanner = _hasExplicitCityFilter ? null : res.locationMessage;
     if (profiles.isEmpty && res.emptyReason != null) {
       error = res.emptyReason == 'warming'
           ? 'We are still looking for people for you. Try again in a moment.'
@@ -689,15 +702,21 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
       }
 
       // Empty under current filters → relax once and keep the feed going
-      if (profiles.isEmpty && !_varietyMode && !_enteringVariety) {
+      // (unless the user explicitly filtered by a city).
+      if (profiles.isEmpty &&
+          !_varietyMode &&
+          !_enteringVariety &&
+          !_hasExplicitCityFilter) {
         await _enterVarietyAndContinue(keepProfiles: false);
         return;
       }
       // Page exhausted → relax once, append more people (don't stop)
+      // (unless the user explicitly filtered by a city).
       if (!hasMore &&
           profiles.isNotEmpty &&
           !_varietyMode &&
-          !_enteringVariety) {
+          !_enteringVariety &&
+          !_hasExplicitCityFilter) {
         await _enterVarietyAndContinue(keepProfiles: true);
         return;
       }
