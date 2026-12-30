@@ -352,6 +352,8 @@ class _PeerProfilePageState extends ConsumerState<PeerProfilePage> {
                                     profile: feed,
                                     liked: liked,
                                     showLikeButton: widget.showLikeButton,
+                                    inProfileFeed: true,
+                                    showNextProfileHint: false,
                                     onLike: () async {
                                       if (widget.allowLikeBack) {
                                         await _likeBack();

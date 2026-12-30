@@ -40,6 +40,7 @@ class FeedProfileCard extends ConsumerStatefulWidget {
     this.messaged = false,
     this.showLikeButton = true,
     this.inProfileFeed = false,
+    this.showNextProfileHint = true,
   });
 
   final FeedProfile profile;
@@ -55,6 +56,10 @@ class FeedProfileCard extends ConsumerStatefulWidget {
   /// True inside Discover, where up / down swipes open other profiles. The
   /// side lanes then belong to the feed and the middle scrolls the page.
   final bool inProfileFeed;
+
+  /// When false (e.g. peer profile view), enables swipe zones without showing
+  /// the "Swipe up for next profile" hint.
+  final bool showNextProfileHint;
 
   @override
   ConsumerState<FeedProfileCard> createState() => _FeedProfileCardState();
@@ -79,7 +84,9 @@ class _FeedProfileCardState extends ConsumerState<FeedProfileCard> {
 
   /// Explains the swipe at the end of a page, only the first few times.
   Future<void> _showNextHint() async {
-    if (!widget.inProfileFeed || _hintAsked) return;
+    if (!widget.inProfileFeed || !widget.showNextProfileHint || _hintAsked) {
+      return;
+    }
     _hintAsked = true;
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -191,7 +198,7 @@ class _FeedProfileCardState extends ConsumerState<FeedProfileCard> {
                   child: _PageDots(count: pages.length, index: _page),
                 ),
               ),
-              if (widget.inProfileFeed)
+              if (widget.inProfileFeed && widget.showNextProfileHint)
                 Positioned(
                   left: 0,
                   right: 0,
