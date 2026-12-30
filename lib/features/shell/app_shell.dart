@@ -30,7 +30,7 @@ class AppShell extends ConsumerStatefulWidget {
 
 class _AppShellState extends ConsumerState<AppShell>
     with WidgetsBindingObserver {
-  final List<int> _tabHistory = [];
+  int? _previousTab;
   DateTime? _lastBackPressAt;
 
   @override
@@ -178,10 +178,7 @@ class _AppShellState extends ConsumerState<AppShell>
     HapticFeedback.selectionClick();
     final current = widget.navigationShell.currentIndex;
     if (index != current) {
-      if (_tabHistory.isEmpty || _tabHistory.last != current) {
-        _tabHistory.add(current);
-        if (_tabHistory.length > 20) _tabHistory.removeAt(0);
-      }
+      _previousTab = current;
       _lastBackPressAt = null;
     }
     if (index == 2) {
@@ -194,22 +191,36 @@ class _AppShellState extends ConsumerState<AppShell>
   }
 
   void _handleBackPressed() {
-    if (_tabHistory.isNotEmpty) {
-      final prev = _tabHistory.removeLast();
-      _lastBackPressAt = null;
+    final now = DateTime.now();
+    final isSecondTap =
+        _lastBackPressAt != null &&
+        now.difference(_lastBackPressAt!) < const Duration(seconds: 3);
+
+    if (isSecondTap) {
+      SystemNavigator.pop();
+      return;
+    }
+
+    final current = widget.navigationShell.currentIndex;
+    if (_previousTab != null && _previousTab != current) {
+      final prev = _previousTab!;
+      _previousTab = null;
+      _lastBackPressAt = now;
       if (prev == 2) {
         ref.read(chatListRefreshProvider.notifier).state++;
       }
       widget.navigationShell.goBranch(prev);
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('Press back again to exit'),
+            duration: Duration(seconds: 2),
+          ),
+        );
       return;
     }
 
-    final now = DateTime.now();
-    if (_lastBackPressAt != null &&
-        now.difference(_lastBackPressAt!) < const Duration(seconds: 2)) {
-      SystemNavigator.pop();
-      return;
-    }
     _lastBackPressAt = now;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
