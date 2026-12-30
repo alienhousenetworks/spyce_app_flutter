@@ -1291,7 +1291,7 @@ class _PhotosPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final current = images[selected.clamp(0, images.length - 1)];
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 24, 20, 8),
+      padding: const EdgeInsets.fromLTRB(20, 24, 20, 38),
       child: Column(
         children: [
           Expanded(

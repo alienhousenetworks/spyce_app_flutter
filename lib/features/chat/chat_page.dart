@@ -2765,6 +2765,10 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage>
   }
 
   Future<void> _pickAndSendMedia() async {
+    if (_myProfilePaused) {
+      _showPausedSnackBar('send media');
+      return;
+    }
     if (uploadingMedia || _chatClosed) return;
     final choice = await showModalBottomSheet<String>(
       context: context,
@@ -3219,7 +3223,23 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage>
     }
   }
 
+  void _showPausedSnackBar(String action) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            'Your profile is paused. Resume it in Settings → Account Control to $action.',
+          ),
+        ),
+      );
+  }
+
   Future<void> _startCall(CallKind kind) async {
+    if (_myProfilePaused) {
+      _showPausedSnackBar('make calls');
+      return;
+    }
     final peerId = _peerUserId;
     if (peerId == null || peerId.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -3506,14 +3526,20 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage>
         ),
         actions: [
           IconButton(
-            tooltip: 'Voice call',
+            tooltip: _myProfilePaused ? 'Profile paused' : 'Voice call',
             onPressed: () => _startCall(CallKind.voice),
-            icon: const Icon(Icons.call_outlined),
+            icon: Icon(
+              Icons.call_outlined,
+              color: _myProfilePaused ? SpyceColors.dark300 : null,
+            ),
           ),
           IconButton(
-            tooltip: 'Video call',
+            tooltip: _myProfilePaused ? 'Profile paused' : 'Video call',
             onPressed: () => _startCall(CallKind.video),
-            icon: const Icon(Icons.videocam_outlined),
+            icon: Icon(
+              Icons.videocam_outlined,
+              color: _myProfilePaused ? SpyceColors.dark300 : null,
+            ),
           ),
           PopupMenuButton<String>(
             icon: const Icon(Icons.more_vert),
@@ -3787,7 +3813,7 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage>
                         SizedBox(width: 10),
                         Expanded(
                           child: Text(
-                            'Your profile is paused. Resume it in Profile → Discovery Settings to send messages.',
+                            'Your profile is paused. Resume it in Settings → Account Control to send messages or make calls.',
                             style: TextStyle(
                               color: Colors.white70,
                               fontSize: 13,
