@@ -834,12 +834,12 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     }
   }
 
-  Future<void> _like(FeedProfile p) async {
+  Future<FeedLikeFeedback?> _like(FeedProfile p) async {
     final id = p.id;
     final uid = p.userId ?? p.id;
-    if (uid.isEmpty) return;
+    if (uid.isEmpty) return null;
 
-    if (_likingInProgress.contains(uid)) return;
+    if (_likingInProgress.contains(uid)) return null;
     _likingInProgress.add(uid);
 
     _safeSetState(() {
@@ -872,18 +872,21 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
           );
         }
         _showToast("It's a match! 💖");
+        return null;
       } else if (status == 'cooldown' || status == 'already_liked') {
         _safeSetState(() => _rememberLiked(p, retryAfterSeconds: retryAfter));
         unawaited(_persistLiked());
         _showToast(
           res['message']?.toString() ?? 'Already liked ${p.shortName}',
         );
-      } else if (status == 'error') {
+        return FeedLikeFeedback.alreadyLiked;
+      } else if (status != 'liked') {
         _safeSetState(() => _forgetLiked(p));
         unawaited(_persistLiked());
         _showToast(res['message']?.toString() ?? 'Could not like. Try again.');
       } else {
         _showToast('Liked ${p.shortName}');
+        return FeedLikeFeedback.liked;
       }
     } on ApiException catch (e) {
       final status = e.data?['status']?.toString() ?? '';
@@ -894,7 +897,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
       final isCooldown =
           status == 'cooldown' ||
           status == 'already_liked' ||
-          msg.contains('already') ||
+          msg.contains('already liked') ||
           msg.contains('cooldown');
       if (e.isSubscriptionRequired) {
         _safeSetState(() => _forgetLiked(p));
@@ -908,6 +911,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                   ? 'Already liked ${p.shortName}'
                   : e.message),
         );
+        return FeedLikeFeedback.alreadyLiked;
       } else {
         _safeSetState(() => _forgetLiked(p));
         unawaited(_persistLiked());
@@ -924,6 +928,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     } finally {
       _likingInProgress.remove(uid);
     }
+    return null;
   }
 
   void _showToast(String msg) {
@@ -1987,8 +1992,8 @@ class _DiscoveryPageScrollPhysics extends DiscoveryPageScrollPhysics {
   }
 }
 
-/// Dedicated profile incomplete warning showing required missing fields.
-class _ProfileIncompleteView extends StatelessWidget {
+/// Dedicated profile incomplete / paused warning.
+class _ProfileIncompleteView extends ConsumerStatefulWidget {
   const _ProfileIncompleteView({
     this.profile,
     this.message,
@@ -2005,11 +2010,15 @@ class _ProfileIncompleteView extends StatelessWidget {
     return raw
         .replaceAll(
           RegExp(r'Profile is Paused \(Unpause in settings\)', caseSensitive: false),
-          'Profile is paused (unpause in Profile → Discovery Settings)',
+          'Profile is paused (unpause in Settings → Account Control)',
         )
         .replaceAll(
           RegExp(r'\(Unpause in settings\)', caseSensitive: false),
-          '(unpause in Profile → Discovery Settings)',
+          '(unpause in Settings → Account Control)',
+        )
+        .replaceAll(
+          RegExp(r'\(unpause in Profile → Discovery Settings\)', caseSensitive: false),
+          '(unpause in Settings → Account Control)',
         )
         .replaceAll(
           RegExp(r'Profile is Hidden \(Unhide in settings\)', caseSensitive: false),
@@ -2022,11 +2031,48 @@ class _ProfileIncompleteView extends StatelessWidget {
   }
 
   @override
+  ConsumerState<_ProfileIncompleteView> createState() =>
+      _ProfileIncompleteViewState();
+}
+
+class _ProfileIncompleteViewState extends ConsumerState<_ProfileIncompleteView> {
+  bool _resuming = false;
+
+  Future<void> _resumeProfile() async {
+    if (_resuming) return;
+    setState(() => _resuming = true);
+    try {
+      await ref
+          .read(profileRepositoryProvider)
+          .updateMyProfile({'is_paused': false});
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Profile resumed! Loading your feed…')),
+      );
+      widget.onRefresh();
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(e.message)));
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not resume profile. Check your connection.'),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _resuming = false);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final rawMissing = missingFields.isNotEmpty
-        ? missingFields
-        : (profile?.missingFields.isNotEmpty == true
-              ? profile!.missingFields
+    final rawMissing = widget.missingFields.isNotEmpty
+        ? widget.missingFields
+        : (widget.profile?.missingFields.isNotEmpty == true
+              ? widget.profile!.missingFields
               : [
                   'Username',
                   'Date of Birth / Age (18+)',
@@ -2035,10 +2081,21 @@ class _ProfileIncompleteView extends StatelessWidget {
                   'Preferred Genders (Looking for)',
                   'Bio (at least 20 characters)',
                 ]);
-    final missing = rawMissing.map(_clarifySettingsCopy).toList();
-    final displayMessage = message != null
-        ? _clarifySettingsCopy(message!)
-        : 'Complete your profile setup to unlock the discovery feed and start matching.';
+    final missing = rawMissing
+        .map(_ProfileIncompleteView._clarifySettingsCopy)
+        .toList();
+    bool isPausedItem(String s) => s.toLowerCase().contains('paused');
+    final isPaused =
+        widget.profile?.isPaused == true ||
+        missing.any(isPausedItem) ||
+        (widget.message?.toLowerCase().contains('paused') ?? false);
+    final isOnlyPaused = isPaused && missing.every(isPausedItem);
+
+    final displayMessage = isOnlyPaused
+        ? 'Your profile is paused and hidden from Discover. Resume it anytime to start matching again.'
+        : (widget.message != null
+              ? _ProfileIncompleteView._clarifySettingsCopy(widget.message!)
+              : 'Complete your profile setup to unlock the discovery feed and start matching.');
 
     return Center(
       child: SingleChildScrollView(
@@ -2052,15 +2109,17 @@ class _ProfileIncompleteView extends StatelessWidget {
                 color: SpyceColors.feedFlame.withValues(alpha: 0.15),
                 shape: BoxShape.circle,
               ),
-              child: const Icon(
-                Icons.assignment_late_outlined,
+              child: Icon(
+                isOnlyPaused
+                    ? Icons.pause_circle_outline_rounded
+                    : Icons.assignment_late_outlined,
                 color: SpyceColors.feedFlameSoft,
                 size: 40,
               ),
             ),
             const SizedBox(height: 20),
             Text(
-              'Profile Incomplete',
+              isOnlyPaused ? 'Profile Paused' : 'Profile Incomplete',
               textAlign: TextAlign.center,
               style: GoogleFonts.cookie(
                 fontSize: 28,
@@ -2078,68 +2137,98 @@ class _ProfileIncompleteView extends StatelessWidget {
                 height: 1.4,
               ),
             ),
-            const SizedBox(height: 24),
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: SpyceColors.dark900,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Required Fields (${missing.length} missing):',
-                    style: const TextStyle(
-                      color: SpyceColors.feedFlameSoft,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 13,
-                    ),
+            if (!isOnlyPaused) ...[
+              const SizedBox(height: 24),
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: SpyceColors.dark900,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.08),
                   ),
-                  const SizedBox(height: 12),
-                  for (final item in missing)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: Row(
-                        children: [
-                          const Icon(
-                            Icons.error_outline,
-                            color: SpyceColors.gold,
-                            size: 18,
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              item,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ),
-                        ],
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Required Fields (${missing.length} missing):',
+                      style: const TextStyle(
+                        color: SpyceColors.feedFlameSoft,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13,
                       ),
                     ),
-                ],
+                    const SizedBox(height: 12),
+                    for (final item in missing)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.error_outline,
+                              color: SpyceColors.gold,
+                              size: 18,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                item,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
               ),
-            ),
+            ],
             const SizedBox(height: 28),
-            SpycePrimaryButton(
-              label: 'Complete Profile',
-              onPressed: () {
-                context.go('/app/profile');
-              },
-            ),
-            const SizedBox(height: 10),
-            TextButton(
-              onPressed: onRefresh,
-              child: const Text(
-                'Check Again / Refresh',
-                style: TextStyle(color: SpyceColors.dark100),
+            if (isOnlyPaused) ...[
+              SpycePrimaryButton(
+                label: _resuming ? 'Resuming…' : 'Resume Profile',
+                loading: _resuming,
+                onPressed: _resuming ? null : _resumeProfile,
               ),
-            ),
+              const SizedBox(height: 10),
+              TextButton(
+                onPressed: () => context.push('/app/settings'),
+                child: const Text(
+                  'Open Settings',
+                  style: TextStyle(color: SpyceColors.dark100),
+                ),
+              ),
+            ] else ...[
+              SpycePrimaryButton(
+                label: 'Complete Profile',
+                onPressed: () {
+                  context.go('/app/profile');
+                },
+              ),
+              if (isPaused) ...[
+                const SizedBox(height: 8),
+                TextButton(
+                  onPressed: () => context.push('/app/settings'),
+                  child: const Text(
+                    'Open Settings to Resume',
+                    style: TextStyle(color: SpyceColors.feedFlameSoft),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 6),
+              TextButton(
+                onPressed: widget.onRefresh,
+                child: const Text(
+                  'Check Again / Refresh',
+                  style: TextStyle(color: SpyceColors.dark100),
+                ),
+              ),
+            ],
           ],
         ),
       ),

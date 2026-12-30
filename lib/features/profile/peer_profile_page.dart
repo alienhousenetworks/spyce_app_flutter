@@ -352,10 +352,10 @@ class _PeerProfilePageState extends ConsumerState<PeerProfilePage> {
                                     profile: feed,
                                     liked: liked,
                                     showLikeButton: widget.showLikeButton,
-                                    onLike: () {
+                                    onLike: () async {
                                       if (widget.allowLikeBack) {
-                                        _likeBack();
-                                        return;
+                                        await _likeBack();
+                                        return null;
                                       }
                                       ScaffoldMessenger.of(context)
                                           .showSnackBar(
@@ -366,6 +366,7 @@ class _PeerProfilePageState extends ConsumerState<PeerProfilePage> {
                                           duration: Duration(seconds: 2),
                                         ),
                                       );
+                                      return null;
                                     },
                                     onMessage: feed.canDirectMessage
                                         ? () => _message(feed)

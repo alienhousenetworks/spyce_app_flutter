@@ -25,6 +25,8 @@ import '../../../shared/widgets/spyce_widgets.dart';
 import '../../../shared/widgets/turn_on_stickers.dart';
 import '../../auth/auth_controller.dart';
 
+enum FeedLikeFeedback { liked, alreadyLiked }
+
 /// Horizontal multi-page feed card matching SPYCE design screenshots:
 /// Hero · Photos (if any) · Details + hot takes · Turn-ons (stickers)
 class FeedProfileCard extends ConsumerStatefulWidget {
@@ -41,7 +43,7 @@ class FeedProfileCard extends ConsumerStatefulWidget {
   });
 
   final FeedProfile profile;
-  final VoidCallback onLike;
+  final Future<FeedLikeFeedback?> Function() onLike;
 
   /// Shown beside like when gender+sexuality DM matrix allows messaging.
   final VoidCallback? onMessage;
@@ -352,7 +354,7 @@ class _HeroPage extends StatefulWidget {
   final bool liked;
   final bool messaged;
   final bool showLikeButton;
-  final VoidCallback onLike;
+  final Future<FeedLikeFeedback?> Function() onLike;
   final VoidCallback? onMessage;
 
   /// Logged-in viewer username for anti-leak watermark (not the profile owner).
@@ -376,8 +378,10 @@ class _HeroPageState extends State<_HeroPage>
     reverseCurve: Curves.easeInOutCubic,
   );
   bool _bioExpanded = false;
-  bool _showAlreadyLiked = false;
-  Timer? _alreadyLikedTimer;
+  FeedLikeFeedback? _likeFeedback;
+  Timer? _likeFeedbackTimer;
+  bool _likePending = false;
+  int _likeRequestGeneration = 0;
 
   void _setBioExpanded(bool expanded) {
     if (_bioExpanded == expanded) return;
@@ -393,28 +397,39 @@ class _HeroPageState extends State<_HeroPage>
   void didUpdateWidget(covariant _HeroPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.profile.id != widget.profile.id) {
-      _alreadyLikedTimer?.cancel();
-      _showAlreadyLiked = false;
+      _likeFeedbackTimer?.cancel();
+      _likeFeedback = null;
+      _likePending = false;
+      _likeRequestGeneration++;
       _bioExpanded = false;
       _bioCtrl.value = 0;
       if (_scrollCtrl.hasClients) _scrollCtrl.jumpTo(0);
-    } else if (!oldWidget.liked && widget.liked) {
-      _flashAlreadyLiked();
     }
   }
 
-  void _flashAlreadyLiked() {
-    _alreadyLikedTimer?.cancel();
-    if (!mounted) return;
-    setState(() => _showAlreadyLiked = true);
-    _alreadyLikedTimer = Timer(const Duration(milliseconds: 2500), () {
-      if (mounted) setState(() => _showAlreadyLiked = false);
-    });
+  Future<void> _handleLike() async {
+    if (_likePending) return;
+    _likePending = true;
+    final generation = ++_likeRequestGeneration;
+    _likeFeedbackTimer?.cancel();
+    setState(() => _likeFeedback = null);
+    try {
+      final feedback = await widget.onLike();
+      if (!mounted || generation != _likeRequestGeneration || feedback == null) {
+        return;
+      }
+      setState(() => _likeFeedback = feedback);
+      _likeFeedbackTimer = Timer(const Duration(milliseconds: 2500), () {
+        if (mounted) setState(() => _likeFeedback = null);
+      });
+    } finally {
+      if (generation == _likeRequestGeneration) _likePending = false;
+    }
   }
 
   @override
   void dispose() {
-    _alreadyLikedTimer?.cancel();
+    _likeFeedbackTimer?.cancel();
     _bioCtrl.dispose();
     _scrollCtrl.dispose();
     super.dispose();
@@ -679,7 +694,7 @@ class _HeroPageState extends State<_HeroPage>
                   20,
                   10,
                   20,
-                  _showAlreadyLiked ? 132 : 108,
+                  _likeFeedback != null ? 132 : 108,
                 ),
                 child: ConstrainedBox(
                   constraints: BoxConstraints(
@@ -780,11 +795,13 @@ class _HeroPageState extends State<_HeroPage>
               children: [
                 AnimatedSwitcher(
                   duration: const Duration(milliseconds: 220),
-                  child: widget.showLikeButton && _showAlreadyLiked
-                      ? const Padding(
-                          key: ValueKey('already-liked-pill'),
-                          padding: EdgeInsets.only(bottom: 8),
-                          child: IgnorePointer(child: _AlreadyLikedPill()),
+                  child: widget.showLikeButton && _likeFeedback != null
+                      ? Padding(
+                          key: ValueKey(_likeFeedback),
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: IgnorePointer(
+                            child: _LikeFeedbackPill(feedback: _likeFeedback!),
+                          ),
                         )
                       : const SizedBox.shrink(key: ValueKey('no-pill')),
                 ),
@@ -802,12 +819,7 @@ class _HeroPageState extends State<_HeroPage>
                     if (widget.showLikeButton)
                       _LikeButton(
                         liked: widget.liked,
-                        onTap: () {
-                          widget.onLike();
-                          if (widget.liked) {
-                            _flashAlreadyLiked();
-                          }
-                        },
+                        onTap: _handleLike,
                       ),
                   ],
                 ),
@@ -906,8 +918,10 @@ class _GlassBox extends StatelessWidget {
   }
 }
 
-class _AlreadyLikedPill extends StatelessWidget {
-  const _AlreadyLikedPill();
+class _LikeFeedbackPill extends StatelessWidget {
+  const _LikeFeedbackPill({required this.feedback});
+
+  final FeedLikeFeedback feedback;
 
   @override
   Widget build(BuildContext context) {
@@ -921,7 +935,7 @@ class _AlreadyLikedPill extends StatelessWidget {
         ),
       ),
       child: Text(
-        'Already liked',
+        feedback == FeedLikeFeedback.liked ? 'Liked' : 'Already liked',
         style: GoogleFonts.dmSans(
           color: Colors.white,
           fontSize: 12,
@@ -1124,6 +1138,7 @@ class _LikeButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
+      key: const ValueKey('feed-like-button'),
       behavior: HitTestBehavior.translucent,
       onTap: onTap,
       child: AnimatedScale(
