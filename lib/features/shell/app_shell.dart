@@ -17,6 +17,9 @@ import '../../core/theme/spyce_colors.dart';
 import '../auth/auth_controller.dart';
 import '../call/call_controller.dart';
 import '../chat/chat_page.dart';
+import '../confessions/confessions_page.dart';
+import '../discover/discover_page.dart';
+import '../profile/profile_page.dart';
 
 /// Bottom nav: Discover · Confessions · Chat · Profile
 class AppShell extends ConsumerStatefulWidget {
@@ -30,6 +33,9 @@ class AppShell extends ConsumerStatefulWidget {
 
 class _AppShellState extends ConsumerState<AppShell>
     with WidgetsBindingObserver {
+  static const _tabStaleAfter = Duration(minutes: 3);
+  final Map<int, DateTime> _tabLeftAt = {};
+  DateTime? _appPausedAt;
   int? _previousTab;
   DateTime? _lastBackPressAt;
 
@@ -64,12 +70,58 @@ class _AppShellState extends ConsumerState<AppShell>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
+    if (state == AppLifecycleState.paused) {
+      _appPausedAt = DateTime.now();
+    } else if (state == AppLifecycleState.resumed) {
       ref
           .read(callControllerProvider.notifier)
           .ensureListening(forceReconnect: true);
       ref.read(pushNotificationServiceProvider).ensureTokenSynced();
+      final pausedAt = _appPausedAt;
+      _appPausedAt = null;
+      if (pausedAt != null &&
+          DateTime.now().difference(pausedAt) >= _tabStaleAfter) {
+        final current = widget.navigationShell.currentIndex;
+        _refreshTab(current);
+        for (var t = 0; t < 4; t++) {
+          if (t != current) _tabLeftAt[t] = pausedAt;
+        }
+      }
     }
+  }
+
+  void _refreshTab(int index) {
+    switch (index) {
+      case 0:
+        ref.read(discoverTabRefreshProvider.notifier).state++;
+      case 1:
+        ref.read(confessionsTabRefreshProvider.notifier).state++;
+      case 2:
+        ref.read(chatListRefreshProvider.notifier).state++;
+      case 3:
+        ref.read(profileTabRefreshProvider.notifier).state++;
+    }
+  }
+
+  void _switchToTab(int index, {required bool resetBranch}) {
+    final current = widget.navigationShell.currentIndex;
+    final now = DateTime.now();
+    var refreshedByStale = false;
+    if (index != current) {
+      _tabLeftAt[current] = now;
+      final leftAt = _tabLeftAt.remove(index);
+      if (leftAt != null && now.difference(leftAt) >= _tabStaleAfter) {
+        _refreshTab(index);
+        refreshedByStale = true;
+      }
+    }
+    if (index == 2 && !refreshedByStale) {
+      ref.read(chatListRefreshProvider.notifier).state++;
+    }
+    widget.navigationShell.goBranch(
+      index,
+      initialLocation: resetBranch,
+    );
   }
 
   /// At most once a day, not on every start.
@@ -181,13 +233,7 @@ class _AppShellState extends ConsumerState<AppShell>
       _previousTab = current;
       _lastBackPressAt = null;
     }
-    if (index == 2) {
-      ref.read(chatListRefreshProvider.notifier).state++;
-    }
-    widget.navigationShell.goBranch(
-      index,
-      initialLocation: index == current,
-    );
+    _switchToTab(index, resetBranch: index == current);
   }
 
   void _handleBackPressed() {
@@ -206,10 +252,7 @@ class _AppShellState extends ConsumerState<AppShell>
       final prev = _previousTab!;
       _previousTab = null;
       _lastBackPressAt = now;
-      if (prev == 2) {
-        ref.read(chatListRefreshProvider.notifier).state++;
-      }
-      widget.navigationShell.goBranch(prev);
+      _switchToTab(prev, resetBranch: false);
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(

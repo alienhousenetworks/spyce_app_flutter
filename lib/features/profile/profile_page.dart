@@ -38,6 +38,10 @@ import '../discover/discover_page.dart';
 import '../premium/subscription_provider.dart';
 import '../auth/auth_controller.dart';
 
+/// Bumped by [AppShell] when returning to Profile after 3+ minutes away
+/// so the profile refreshes with fresh data.
+final profileTabRefreshProvider = StateProvider<int>((ref) => 0);
+
 /// Max photo slots on profile (matches product: 1–5).
 const int kMaxProfilePhotoSlots = 5;
 
@@ -2483,6 +2487,12 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<int>(profileTabRefreshProvider, (prev, next) {
+      if (prev != next && mounted) {
+        unawaited(_load());
+        unawaited(_loadPremiumStatus());
+      }
+    });
     final user = ref.watch(authControllerProvider).user;
     final p = profile;
     final bg = FeedBackgrounds.resolve(
@@ -2599,7 +2609,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                                                     ?.trim()
                                                     .isNotEmpty ??
                                                 false))
-                                        ? 1.26
+                                        ? 1.12
                                         : 1.0,
                                     alignment: const Alignment(-0.15, 0.25),
                                     child: NetworkAvatar(

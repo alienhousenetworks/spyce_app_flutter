@@ -27,6 +27,10 @@ import 'confession_notes_inbox.dart';
 import 'confession_themes.dart';
 import 'confession_validation.dart';
 
+/// Bumped by [AppShell] when returning to Confessions after 3+ minutes away
+/// so the screen resets to the main feed and refreshes.
+final confessionsTabRefreshProvider = StateProvider<int>((ref) => 0);
+
 /// Tumblr-style anonymous confessions.
 /// - Feed: others only — like / plain repost (no quote note) / chat note
 /// - Reposts show reposter strip + nested original author meta
@@ -1177,6 +1181,18 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<int>(confessionsTabRefreshProvider, (prev, next) {
+      if (prev != next && mounted) {
+        if (showMine) {
+          setState(() => showMine = false);
+        }
+        if (_pageController.hasClients) {
+          _pageController.jumpToPage(0);
+        }
+        unawaited(_load());
+        unawaited(_loadIncomingCount());
+      }
+    });
     return Scaffold(
       backgroundColor: SpyceColors.dark950,
       body: Stack(

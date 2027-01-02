@@ -28,6 +28,10 @@ import 'widgets/discovery_page_physics.dart';
 final discoverySettingsSyncProvider = StateProvider<
     ({int minAge, int maxAge, int distanceKm, int seq})?>((ref) => null);
 
+/// Bumped by [AppShell] when returning to Discover after 3+ minutes away
+/// so the feed refreshes and resets cards back to their first page.
+final discoverTabRefreshProvider = StateProvider<int>((ref) => 0);
+
 class DiscoverPage extends ConsumerStatefulWidget {
   const DiscoverPage({super.key});
 
@@ -102,6 +106,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
 
   /// Every full reload gets a number; answers of older reloads are ignored.
   int _loadSeq = 0;
+  int _cardResetSeq = 0;
   int _thinPages = 0;
   int _warmingTries = 0;
   int _appendFailures = 0;
@@ -1677,6 +1682,20 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<int>(discoverTabRefreshProvider, (prev, next) {
+      if (prev != next && mounted) {
+        setState(() {
+          _varietyMode = false;
+          _showVarietyBridge = false;
+          _bridgePageIndex = 0;
+          _cardResetSeq++;
+        });
+        if (_pageCtrl.hasClients) {
+          _pageCtrl.jumpToPage(0);
+        }
+        unawaited(_load(0, refresh: true));
+      }
+    });
     ref.listen<int>(chatListRefreshProvider, (prev, next) {
       if (prev != next && mounted) {
         unawaited(_refreshMatchedUsers(pruneCurrent: true));
@@ -1910,6 +1929,9 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                               return Padding(
                                 padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
                                 child: FeedProfileCard(
+                                  key: ValueKey(
+                                    'feed-card-${p.id}-$_cardResetSeq',
+                                  ),
                                   profile: p,
                                   liked: _isLiked(p),
                                   inProfileFeed: true,
