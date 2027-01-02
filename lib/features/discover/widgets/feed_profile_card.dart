@@ -1126,38 +1126,117 @@ class _PresenceStatusChip extends StatelessWidget {
   }
 }
 
-class _LikeButton extends StatelessWidget {
+class _LikeButton extends StatefulWidget {
   const _LikeButton({required this.liked, required this.onTap});
 
   final bool liked;
   final VoidCallback onTap;
 
   @override
+  State<_LikeButton> createState() => _LikeButtonState();
+}
+
+class _LikeButtonState extends State<_LikeButton>
+    with SingleTickerProviderStateMixin {
+  static const List<String> _frames = [
+    'assets/animations/like/l1.png',
+    'assets/animations/like/l2.png',
+    'assets/animations/like/l3.png',
+    'assets/animations/like/l4.png',
+  ];
+
+  late final AnimationController _controller;
+  bool _precached = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 520),
+    );
+    if (widget.liked) {
+      _controller.value = 1.0;
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_precached) {
+      _precached = true;
+      for (final path in _frames) {
+        precacheImage(AssetImage(path), context);
+      }
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _LikeButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!oldWidget.liked && widget.liked) {
+      if (!_controller.isAnimating && _controller.value < 1.0) {
+        _controller.forward(from: 0);
+      }
+    } else if (oldWidget.liked && !widget.liked) {
+      _controller.reset();
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _handleTap() {
+    if (!widget.liked) {
+      _controller.forward(from: 0);
+    }
+    widget.onTap();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return GestureDetector(
       key: const ValueKey('feed-like-button'),
       behavior: HitTestBehavior.translucent,
-      onTap: onTap,
+      onTap: _handleTap,
       child: AnimatedScale(
-        scale: liked ? 1.08 : 1.0,
+        scale: widget.liked ? 1.08 : 1.0,
         duration: const Duration(milliseconds: 220),
         curve: Curves.easeOutBack,
         child: SizedBox(
           width: 82,
           height: 82,
-          child: Transform.scale(
-            scale: 1.38,
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 200),
-              child: SvgPicture.asset(
-                liked
-                    ? 'assets/icons/like_active.svg'
-                    : 'assets/icons/like_default.svg',
-                key: ValueKey(liked),
-                width: 82,
-                height: 82,
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Positioned(
+                left: -5,
+                bottom: -1,
+                width: 92,
+                height: 126,
+                child: AnimatedBuilder(
+                  animation: _controller,
+                  builder: (context, _) {
+                    final frameIndex = widget.liked && _controller.isCompleted
+                        ? _frames.length - 1
+                        : (_controller.value * (_frames.length - 1))
+                            .ceil()
+                            .clamp(0, _frames.length - 1);
+                    return Image.asset(
+                      _frames[frameIndex],
+                      width: 92,
+                      height: 126,
+                      fit: BoxFit.contain,
+                      gaplessPlayback: true,
+                      filterQuality: FilterQuality.high,
+                    );
+                  },
+                ),
               ),
-            ),
+            ],
           ),
         ),
       ),
