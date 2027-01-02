@@ -74,18 +74,17 @@ class _MatchAnimationOverlay extends ConsumerStatefulWidget {
   final String? conversationId;
 
   static const Color matchOrange = Color(0xFFD83A14);
-  static const String finalBgAsset = 'assets/animations/match/m_characters.png';
+  static const String finalBgAsset = 'assets/animations/match/m4.png';
 
   static const List<String> introFrames = [
     'assets/animations/match/m1.png',
     'assets/animations/match/m2.png',
     'assets/animations/match/m3.png',
     'assets/animations/match/m4.png',
-    'assets/animations/match/m5.png',
   ];
 
-  // Steady, seamless build-up (m1-m5), then smoothly reveal the final screen.
-  static const List<int> frameDurationsMs = [520, 520, 560, 600, 720];
+  // Steady, seamless build-up (m1-m4), then smoothly reveal the final screen (m6).
+  static const List<int> frameDurationsMs = [520, 520, 560, 680];
 
   @override
   ConsumerState<_MatchAnimationOverlay> createState() =>
