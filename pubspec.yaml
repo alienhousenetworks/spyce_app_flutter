@@ -72,6 +72,7 @@ flutter:
     - assets/images/spyce_logo.png
     - assets/animations/flame/
     - assets/animations/match/
+    - assets/animations/like/
     - assets/icons/
     - assets/icons/turn_ons/
 
