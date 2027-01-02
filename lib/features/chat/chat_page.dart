@@ -33,7 +33,6 @@ import '../../core/utils/chat_display_name.dart';
 import '../../core/utils/chat_message_merge.dart';
 import '../../shared/widgets/match_animation_overlay.dart';
 import '../../core/utils/media_url.dart';
-import '../premium/subscription_provider.dart';
 import '../../core/utils/presence_labels.dart';
 import '../../data/models/user_models.dart';
 import '../../data/repositories/api_repositories.dart';
@@ -3241,12 +3240,10 @@ class _ChatThreadPageState extends ConsumerState<ChatThreadPage>
       _showPausedSnackBar('make calls');
       return;
     }
-    final access = ref.read(subscriptionAccessProvider);
-    final hasPremium = access.canMakeCalls
-        ? true
-        : (await ref.read(subscriptionAccessProvider.notifier).refresh())
-              .canMakeCalls;
-    if (!hasPremium) {
+    final hasAccess = await ref
+        .read(callControllerProvider.notifier)
+        .hasCallAccess();
+    if (!hasAccess) {
       if (!mounted) return;
       _snack('SPYCE Premium is required for voice and video calls.');
       context.push('/app/premium');

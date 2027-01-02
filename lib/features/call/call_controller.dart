@@ -274,11 +274,15 @@ class CallController extends StateNotifier<CallUiState> {
     }
     final userChanged = _listeningUserId != null && _listeningUserId != uid;
     if (userChanged) {
+      _isFemaleUser = null;
       _pendingEnds.clear();
       _abandonedCallees.clear();
     }
     _listening = true;
     _listeningUserId = uid;
+    if (_isFemaleUser == null) {
+      unawaited(_warmCallGender());
+    }
     final mustReconnect = forceReconnect || userChanged || _ws == null;
     if (!mustReconnect) return;
     try {
@@ -317,6 +321,7 @@ class CallController extends StateNotifier<CallUiState> {
     _pendingEnds.clear();
     _abandonedCallees.clear();
     _listeningUserId = null;
+    _isFemaleUser = null;
     _reconnectAttempts = 0;
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
@@ -391,13 +396,36 @@ class CallController extends StateNotifier<CallUiState> {
     return true;
   }
 
-  Future<bool> _hasCallPremiumAccess() async {
-    final current = _ref.read(subscriptionAccessProvider);
-    if (current.canMakeCalls) return true;
+  /// Cached gender check so female users always have free call access
+  /// (including instant incoming rings over WebSocket).
+  bool? _isFemaleUser;
+
+  static bool isFemaleGender(String? label) {
+    final g = (label ?? '').trim().toLowerCase();
+    return g == 'female' || g == 'woman';
+  }
+
+  /// True if the current user can make/receive voice & video calls:
+  /// either active SPYCE Premium or female gender (free calling).
+  Future<bool> hasCallAccess() async {
+    if (_ref.read(subscriptionAccessProvider).canMakeCalls) return true;
+    if (_isFemaleUser == true) return true;
+    try {
+      final me = await _ref.read(profileRepositoryProvider).getMyProfile();
+      _isFemaleUser = isFemaleGender(me.genderLabel);
+      if (_isFemaleUser == true) return true;
+    } catch (_) {}
     final refreshed = await _ref
         .read(subscriptionAccessProvider.notifier)
         .refresh();
     return refreshed.canMakeCalls;
+  }
+
+  Future<void> _warmCallGender() async {
+    try {
+      final me = await _ref.read(profileRepositoryProvider).getMyProfile();
+      _isFemaleUser = isFemaleGender(me.genderLabel);
+    } catch (_) {}
   }
 
   /// Outbound call from chat.
@@ -408,7 +436,7 @@ class CallController extends StateNotifier<CallUiState> {
     String? conversationId,
   }) async {
     if (state.isLive) return;
-    if (!await _hasCallPremiumAccess()) {
+    if (!await hasCallAccess()) {
       _showFailed('SPYCE Premium is required for voice and video calls.');
       return;
     }
@@ -523,8 +551,8 @@ class CallController extends StateNotifier<CallUiState> {
       debugPrint('[CALL] ignore push incoming while busy');
       return;
     }
-    if (!await _hasCallPremiumAccess()) {
-      debugPrint('[CALL] ignore incoming push (non-premium user)');
+    if (!await hasCallAccess()) {
+      debugPrint('[CALL] ignore incoming push (no call access)');
       await IncomingCallKit.instance.end(callId);
       return;
     }
@@ -571,7 +599,7 @@ class CallController extends StateNotifier<CallUiState> {
       _showFailed('This call is no longer available.');
       return;
     }
-    if (!await _hasCallPremiumAccess()) {
+    if (!await hasCallAccess()) {
       _showFailed('SPYCE Premium is required to answer calls.');
       await hangup();
       return;
@@ -1178,9 +1206,10 @@ class CallController extends StateNotifier<CallUiState> {
             debugPrint('[CALL] ignore incoming while busy');
             return;
           }
-          // Non-premium users cannot receive calls.
-          if (!_ref.read(subscriptionAccessProvider).canMakeCalls) {
-            debugPrint('[CALL] ignore WS incoming (non-premium user)');
+          // Only SPYCE Premium subscribers and female users can receive calls.
+          if (!_ref.read(subscriptionAccessProvider).canMakeCalls &&
+              _isFemaleUser == false) {
+            debugPrint('[CALL] ignore WS incoming (no call access)');
             unawaited(IncomingCallKit.instance.end(inCallId));
             return;
           }
