@@ -24,6 +24,7 @@ class SubscriptionAccessState {
   // to keep active subscribers from seeing the controls as locked.
   bool get canUseIncognito => isPremium;
   bool get canHideAge => isPremium;
+  bool get canMakeCalls => isPremium;
   bool get canSeeWhoLiked => entitlements?.canSeeWhoLiked ?? isPremium;
 
   SubscriptionAccessState copyWith({

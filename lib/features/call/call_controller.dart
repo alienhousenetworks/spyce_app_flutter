@@ -17,6 +17,7 @@ import '../../core/storage/chat_local_store.dart';
 import '../../data/models/user_models.dart';
 import '../../data/repositories/api_repositories.dart';
 import '../auth/auth_controller.dart';
+import '../premium/subscription_provider.dart';
 
 bool get _isAndroid =>
     !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
@@ -390,6 +391,15 @@ class CallController extends StateNotifier<CallUiState> {
     return true;
   }
 
+  Future<bool> _hasCallPremiumAccess() async {
+    final current = _ref.read(subscriptionAccessProvider);
+    if (current.canMakeCalls) return true;
+    final refreshed = await _ref
+        .read(subscriptionAccessProvider.notifier)
+        .refresh();
+    return refreshed.canMakeCalls;
+  }
+
   /// Outbound call from chat.
   Future<void> startCall({
     required String peerUserId,
@@ -398,6 +408,10 @@ class CallController extends StateNotifier<CallUiState> {
     String? conversationId,
   }) async {
     if (state.isLive) return;
+    if (!await _hasCallPremiumAccess()) {
+      _showFailed('SPYCE Premium is required for voice and video calls.');
+      return;
+    }
     final attempt = ++_callAttempt;
     _failedDismissTimer?.cancel();
     final pendingTeardown = _teardownFuture;
@@ -509,6 +523,11 @@ class CallController extends StateNotifier<CallUiState> {
       debugPrint('[CALL] ignore push incoming while busy');
       return;
     }
+    if (!await _hasCallPremiumAccess()) {
+      debugPrint('[CALL] ignore incoming push (non-premium user)');
+      await IncomingCallKit.instance.end(callId);
+      return;
+    }
     _isInitiator = false;
     _callLogRecorded = false;
     state = state.copyWith(
@@ -550,6 +569,11 @@ class CallController extends StateNotifier<CallUiState> {
     final callId = state.callId;
     if (callId == null || callId.isEmpty) {
       _showFailed('This call is no longer available.');
+      return;
+    }
+    if (!await _hasCallPremiumAccess()) {
+      _showFailed('SPYCE Premium is required to answer calls.');
+      await hangup();
       return;
     }
     _cancelRingTimeout();
@@ -1152,6 +1176,12 @@ class CallController extends StateNotifier<CallUiState> {
           // Don't interrupt an active call with a second ring
           if (state.isLive && state.phase != CallPhase.incoming) {
             debugPrint('[CALL] ignore incoming while busy');
+            return;
+          }
+          // Non-premium users cannot receive calls.
+          if (!_ref.read(subscriptionAccessProvider).canMakeCalls) {
+            debugPrint('[CALL] ignore WS incoming (non-premium user)');
+            unawaited(IncomingCallKit.instance.end(inCallId));
             return;
           }
           _isInitiator = false;
