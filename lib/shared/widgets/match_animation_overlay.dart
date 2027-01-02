@@ -73,8 +73,8 @@ class _MatchAnimationOverlay extends ConsumerStatefulWidget {
   final String? peerImage;
   final String? conversationId;
 
-  static const Color matchOrange = Color(0xFFC94F1C);
-  static const Color sendButtonBlue = Color(0xFF0E4B73);
+  static const Color matchOrange = Color(0xFFD83A14);
+  static const String finalBgAsset = 'assets/animations/match/m_characters.png';
 
   static const List<String> introFrames = [
     'assets/animations/match/m1.png',
@@ -127,6 +127,10 @@ class _MatchAnimationOverlayState
       await Future.wait([
         for (final path in _MatchAnimationOverlay.introFrames)
           precacheImage(AssetImage(path), context),
+        precacheImage(
+          const AssetImage(_MatchAnimationOverlay.finalBgAsset),
+          context,
+        ),
       ]);
     } catch (_) {
       // Continue even if a frame precache fails.
@@ -246,9 +250,7 @@ class _MatchAnimationOverlayState
       child: FadeTransition(
         opacity: _fadeCtrl,
         child: Material(
-          color: _showFinalScreen
-              ? _MatchAnimationOverlay.matchOrange
-              : Colors.black,
+          color: const Color(0xFF0A0202),
           child: AnimatedSwitcher(
             duration: const Duration(milliseconds: 480),
             child: !_showFinalScreen
@@ -261,122 +263,123 @@ class _MatchAnimationOverlayState
                     gaplessPlayback: true,
                     filterQuality: FilterQuality.medium,
                   )
-                : SafeArea(
+                : Stack(
                     key: const ValueKey('match-final-screen'),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 28),
-                      child: Column(
-                        children: [
-                          Align(
-                            alignment: Alignment.topRight,
-                            child: Padding(
-                              padding: const EdgeInsets.only(top: 8),
-                              child: IconButton(
-                                onPressed: () => unawaited(_dismiss()),
-                                icon: const Icon(
-                                  Icons.close_rounded,
-                                  color: Colors.white,
-                                  size: 30,
-                                ),
-                                tooltip: 'Close',
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 24),
-                          Text(
-                            "It's a Match",
-                            textAlign: TextAlign.center,
-                            style: GoogleFonts.fredoka(
-                              color: Colors.white,
-                              fontSize: 34,
-                              fontWeight: FontWeight.w600,
-                              letterSpacing: 0.5,
-                            ),
-                          ),
-                          if (handle.isNotEmpty) ...[
-                            const SizedBox(height: 44),
-                            Text(
-                              'With',
-                              textAlign: TextAlign.center,
-                              style: GoogleFonts.fredoka(
-                                color: Colors.white,
-                                fontSize: 22,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                            const Spacer(flex: 2),
-                            Text(
-                              handle,
-                              textAlign: TextAlign.center,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: GoogleFonts.fredoka(
-                                color: Colors.white,
-                                fontSize: 44,
-                                fontWeight: FontWeight.w600,
-                                letterSpacing: 0.4,
-                              ),
-                            ),
-                          ] else
-                            const Spacer(flex: 2),
-                          const Spacer(flex: 3),
-                          SizedBox(
-                            width: double.infinity,
-                            height: 60,
-                            child: ElevatedButton(
-                              onPressed: _openingChat
-                                  ? null
-                                  : () => unawaited(_openMatchedChat()),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor:
-                                    _MatchAnimationOverlay.sendButtonBlue,
-                                disabledBackgroundColor: _MatchAnimationOverlay
-                                    .sendButtonBlue
-                                    .withValues(alpha: 0.75),
-                                foregroundColor: Colors.white,
-                                elevation: 0,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(18),
-                                ),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 24,
-                                ),
-                              ),
-                              child: Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Text(
-                                    'Send Message',
-                                    style: GoogleFonts.dmSans(
+                    fit: StackFit.expand,
+                    children: [
+                      Image.asset(
+                        _MatchAnimationOverlay.finalBgAsset,
+                        fit: BoxFit.cover,
+                        width: double.infinity,
+                        height: double.infinity,
+                      ),
+                      SafeArea(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 28),
+                          child: Column(
+                            children: [
+                              Align(
+                                alignment: Alignment.topRight,
+                                child: Padding(
+                                  padding: const EdgeInsets.only(top: 8),
+                                  child: IconButton(
+                                    onPressed: () => unawaited(_dismiss()),
+                                    icon: const Icon(
+                                      Icons.close_rounded,
                                       color: Colors.white,
-                                      fontSize: 20,
-                                      fontWeight: FontWeight.w700,
+                                      size: 30,
+                                    ),
+                                    tooltip: 'Close',
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 18),
+                              Text(
+                                'New Match!',
+                                textAlign: TextAlign.center,
+                                style: GoogleFonts.fredoka(
+                                  color: Colors.white,
+                                  fontSize: 42,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 0.4,
+                                ),
+                              ),
+                              if (handle.isNotEmpty) ...[
+                                const SizedBox(height: 6),
+                                Text(
+                                  handle,
+                                  textAlign: TextAlign.center,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: GoogleFonts.fredoka(
+                                    color: Colors.white.withValues(alpha: 0.92),
+                                    fontSize: 26,
+                                    fontWeight: FontWeight.w500,
+                                    letterSpacing: 0.3,
+                                  ),
+                                ),
+                              ],
+                              const Spacer(),
+                              SizedBox(
+                                width: double.infinity,
+                                height: 56,
+                                child: ElevatedButton(
+                                  onPressed: _openingChat
+                                      ? null
+                                      : () => unawaited(_openMatchedChat()),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor:
+                                        _MatchAnimationOverlay.matchOrange,
+                                    disabledBackgroundColor:
+                                        _MatchAnimationOverlay.matchOrange
+                                            .withValues(alpha: 0.75),
+                                    foregroundColor: Colors.white,
+                                    elevation: 0,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(18),
+                                    ),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 24,
                                     ),
                                   ),
-                                  if (_openingChat)
-                                    const SizedBox(
-                                      width: 22,
-                                      height: 22,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2.4,
-                                        color: Colors.white,
-                                      ),
-                                    )
-                                  else
-                                    const Icon(
-                                      Icons.arrow_forward_rounded,
-                                      color: Colors.white,
-                                      size: 28,
-                                    ),
-                                ],
+                                  child: Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      if (_openingChat)
+                                        const SizedBox(
+                                          width: 22,
+                                          height: 22,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2.4,
+                                            color: Colors.white,
+                                          ),
+                                        )
+                                      else ...[
+                                        Text(
+                                          'Say hi',
+                                          style: GoogleFonts.dmSans(
+                                            color: Colors.white,
+                                            fontSize: 18,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        const Icon(
+                                          Icons.arrow_forward_rounded,
+                                          color: Colors.white,
+                                          size: 22,
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
                               ),
-                            ),
+                              const SizedBox(height: 36),
+                            ],
                           ),
-                          const SizedBox(height: 56),
-                        ],
+                        ),
                       ),
-                    ),
+                    ],
                   ),
           ),
         ),
