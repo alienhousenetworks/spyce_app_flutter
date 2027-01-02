@@ -111,8 +111,8 @@ class _MatchAnimationOverlay extends ConsumerStatefulWidget {
   static const String rightCharacterAsset =
       'assets/animations/match/match_right.png';
 
-  /// Total duration: 900 ms glide + 200 ms hold + 400 ms fade-in = 1500 ms.
-  static const Duration totalDuration = Duration(milliseconds: 1500);
+  /// Total duration: 1600 ms glide + 300 ms hold + 700 ms fade-in = 2600 ms.
+  static const Duration totalDuration = Duration(milliseconds: 2600);
 
   @override
   ConsumerState<_MatchAnimationOverlay> createState() =>
@@ -138,10 +138,10 @@ class _MatchAnimationOverlayState extends ConsumerState<_MatchAnimationOverlay>
       duration: _MatchAnimationOverlay.totalDuration,
     );
 
-    // 0–900 ms (0.0 → 0.6): both characters glide in together.
+    // 0–1600 ms: both characters glide in slowly together.
     final glideCurve = CurvedAnimation(
       parent: _controller,
-      curve: const Interval(0.0, 900 / 1500, curve: Curves.easeOutCubic),
+      curve: const Interval(0.0, 1600 / 2600, curve: Curves.easeOutCubic),
     );
     _leftSlide = Tween<Offset>(
       begin: const Offset(-0.62, -0.09),
@@ -152,11 +152,11 @@ class _MatchAnimationOverlayState extends ConsumerState<_MatchAnimationOverlay>
       end: Offset.zero,
     ).animate(glideCurve);
 
-    // 900–1100 ms: 200 ms hold.
-    // 1100–1500 ms: text and "Say Hi" button fade in.
+    // 1600–1900 ms: 300 ms hold.
+    // 1900–2600 ms: text and "Say Hi" button fade in gently.
     _contentFade = CurvedAnimation(
       parent: _controller,
-      curve: const Interval(1100 / 1500, 1.0, curve: Curves.easeOut),
+      curve: const Interval(1900 / 2600, 1.0, curve: Curves.easeOut),
     );
   }
 
