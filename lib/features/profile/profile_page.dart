@@ -2584,10 +2584,10 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                                   boxShadow: [
                                     BoxShadow(
                                       color: SpyceColors.pink.withValues(
-                                        alpha: 0.4,
+                                        alpha: 0.18,
                                       ),
-                                      blurRadius: 16,
-                                      spreadRadius: 2,
+                                      blurRadius: 8,
+                                      spreadRadius: 0,
                                     ),
                                   ],
                                 ),

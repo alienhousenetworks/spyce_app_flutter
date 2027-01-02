@@ -1259,8 +1259,8 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
                       onTap: _openNotesInbox,
                       customBorder: const CircleBorder(),
                       child: Ink(
-                        width: 48,
-                        height: 48,
+                        width: 56,
+                        height: 56,
                         decoration: BoxDecoration(
                           color: SpyceColors.dark800,
                           shape: BoxShape.circle,
@@ -1282,7 +1282,7 @@ class _ConfessionsPageState extends ConsumerState<ConfessionsPage> {
                             const Icon(
                               Icons.mail_outline_rounded,
                               color: SpyceColors.teal,
-                              size: 22,
+                              size: 24,
                             ),
                             if (ref.watch(
                                       incomingConfessionNotesCountProvider,
