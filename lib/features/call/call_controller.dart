@@ -1570,25 +1570,30 @@ class CallController extends StateNotifier<CallUiState> {
 
     IceConfig ice;
     try {
-      ice = await _calls.getIceServers(stunOnly: true);
-      _delayedTurnMs = ice.delayedTurnMs;
-      if (!ice.p2pFirst || ice.delayedTurnMs == 0) {
-        ice = await _calls.getIceServers(stunOnly: false);
-        _turnEscalated = true;
-        _delayedTurnMs = 0;
-      }
+      // Load both STUN and TURN up front so long-distance / carrier-NAT calls
+      // can relay immediately in the initial offer/answer without relying on a
+      // mid-call setConfiguration + ICE restart race. WebRTC's ICE agent with
+      // iceTransportPolicy='all' still prefers P2P (host/srflx) automatically.
+      ice = await _calls.getIceServers(stunOnly: false);
+      _turnEscalated = true;
+      _delayedTurnMs = 0;
     } catch (_) {
-      ice = IceConfig(
-        iceServers: [
-          {
-            'urls': [
-              'stun:stun.l.google.com:19302',
-              'stun:stun1.l.google.com:19302',
-            ]
-          },
-        ],
-      );
-      _delayedTurnMs = 3500;
+      try {
+        ice = await _calls.getIceServers(stunOnly: true);
+        _delayedTurnMs = ice.delayedTurnMs;
+      } catch (_) {
+        ice = IceConfig(
+          iceServers: [
+            {
+              'urls': [
+                'stun:stun.l.google.com:19302',
+                'stun:stun1.l.google.com:19302',
+              ]
+            },
+          ],
+        );
+        _delayedTurnMs = 3500;
+      }
     }
 
     if (generation != _setupGeneration) return;
