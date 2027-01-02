@@ -1591,7 +1591,7 @@ class CallController extends StateNotifier<CallUiState> {
           _normalizeIceServers(ice.iceServers, stunOnly: !_turnEscalated),
       'iceTransportPolicy':
           ice.iceTransportPolicy == 'relay' ? 'relay' : 'all',
-      'iceCandidatePoolSize': ice.iceCandidatePoolSize.clamp(0, 8),
+      'iceCandidatePoolSize': ice.iceCandidatePoolSize.clamp(2, 8),
       'sdpSemantics': 'unified-plan',
       'bundlePolicy': 'max-bundle',
       'rtcpMuxPolicy': 'require',
