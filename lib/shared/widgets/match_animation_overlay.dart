@@ -84,8 +84,8 @@ class _MatchAnimationOverlay extends ConsumerStatefulWidget {
     'assets/animations/match/m5.png',
   ];
 
-  // Smooth build-up (m1-m5), then transition to the final match screen.
-  static const List<int> frameDurationsMs = [320, 320, 340, 360, 480];
+  // Steady, seamless build-up (m1-m5), then smoothly reveal the final screen.
+  static const List<int> frameDurationsMs = [520, 520, 560, 600, 720];
 
   @override
   ConsumerState<_MatchAnimationOverlay> createState() =>
@@ -251,16 +251,49 @@ class _MatchAnimationOverlayState
         child: Material(
           color: const Color(0xFF0A0202),
           child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 420),
+            duration: const Duration(milliseconds: 650),
+            layoutBuilder: (currentChild, previousChildren) => Stack(
+              fit: StackFit.expand,
+              children: [
+                ...previousChildren,
+                ?currentChild,
+              ],
+            ),
+            transitionBuilder: (child, animation) => FadeTransition(
+              opacity: CurvedAnimation(
+                parent: animation,
+                curve: Curves.easeOut,
+              ),
+              child: child,
+            ),
             child: !_showFinalScreen
-                ? Image.asset(
-                    _MatchAnimationOverlay.introFrames[_frameIndex],
-                    key: const ValueKey('match-intro-frames'),
-                    fit: BoxFit.cover,
-                    width: double.infinity,
-                    height: double.infinity,
-                    gaplessPlayback: true,
-                    filterQuality: FilterQuality.medium,
+                ? Stack(
+                    key: const ValueKey('match-intro-sequence'),
+                    fit: StackFit.expand,
+                    children: [
+                      for (var i = 0; i <= _frameIndex; i++)
+                        TweenAnimationBuilder<double>(
+                          key: ValueKey('match-frame-$i'),
+                          tween: Tween<double>(
+                            begin: i == 0 ? 1.0 : 0.0,
+                            end: 1.0,
+                          ),
+                          duration: Duration(milliseconds: i == 0 ? 0 : 420),
+                          curve: Curves.easeOut,
+                          builder: (_, value, child) => Opacity(
+                            opacity: value,
+                            child: child,
+                          ),
+                          child: Image.asset(
+                            _MatchAnimationOverlay.introFrames[i],
+                            fit: BoxFit.cover,
+                            width: double.infinity,
+                            height: double.infinity,
+                            gaplessPlayback: true,
+                            filterQuality: FilterQuality.high,
+                          ),
+                        ),
+                    ],
                   )
                 : Stack(
                     key: const ValueKey('match-final-screen'),
