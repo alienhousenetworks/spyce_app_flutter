@@ -2599,8 +2599,9 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                                                     ?.trim()
                                                     .isNotEmpty ??
                                                 false))
-                                        ? 1.14
+                                        ? 1.26
                                         : 1.0,
+                                    alignment: const Alignment(-0.15, 0.25),
                                     child: NetworkAvatar(
                                       url: p?.displayImageUrl,
                                       name: p?.username ?? user?.email,
