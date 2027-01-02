@@ -551,11 +551,6 @@ class CallController extends StateNotifier<CallUiState> {
       debugPrint('[CALL] ignore push incoming while busy');
       return;
     }
-    if (!await hasCallAccess()) {
-      debugPrint('[CALL] ignore incoming push (no call access)');
-      await IncomingCallKit.instance.end(callId);
-      return;
-    }
     _isInitiator = false;
     _callLogRecorded = false;
     state = state.copyWith(
@@ -597,11 +592,6 @@ class CallController extends StateNotifier<CallUiState> {
     final callId = state.callId;
     if (callId == null || callId.isEmpty) {
       _showFailed('This call is no longer available.');
-      return;
-    }
-    if (!await hasCallAccess()) {
-      _showFailed('SPYCE Premium is required to answer calls.');
-      await hangup();
       return;
     }
     _cancelRingTimeout();
@@ -1204,13 +1194,6 @@ class CallController extends StateNotifier<CallUiState> {
           // Don't interrupt an active call with a second ring
           if (state.isLive && state.phase != CallPhase.incoming) {
             debugPrint('[CALL] ignore incoming while busy');
-            return;
-          }
-          // Only SPYCE Premium subscribers and female users can receive calls.
-          if (!_ref.read(subscriptionAccessProvider).canMakeCalls &&
-              _isFemaleUser == false) {
-            debugPrint('[CALL] ignore WS incoming (no call access)');
-            unawaited(IncomingCallKit.instance.end(inCallId));
             return;
           }
           _isInitiator = false;
