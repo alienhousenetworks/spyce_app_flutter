@@ -1575,8 +1575,13 @@ class CallController extends StateNotifier<CallUiState> {
       // mid-call setConfiguration + ICE restart race. WebRTC's ICE agent with
       // iceTransportPolicy='all' still prefers P2P (host/srflx) automatically.
       ice = await _calls.getIceServers(stunOnly: false);
-      _turnEscalated = true;
-      _delayedTurnMs = 0;
+      final hasTurn = _hasTurnServer(ice.iceServers);
+      _turnEscalated = hasTurn;
+      _delayedTurnMs = hasTurn ? 0 : ice.delayedTurnMs;
+      debugPrint(
+        '[CALL][ICE] initial getIceServers(stunOnly=false) '
+        'servers=${ice.iceServers.length} hasTurn=$hasTurn',
+      );
     } catch (_) {
       try {
         ice = await _calls.getIceServers(stunOnly: true);
@@ -2357,6 +2362,25 @@ class CallController extends StateNotifier<CallUiState> {
     } catch (e) {
       debugPrint('[CALL] metrics submit failed: $e');
     }
+  }
+
+  bool _hasTurnServer(List<Map<String, dynamic>> raw) {
+    for (final s in raw) {
+      final urlsRaw = s['urls'] ?? s['url'];
+      if (urlsRaw is List) {
+        if (urlsRaw.any(
+          (e) =>
+              e.toString().startsWith('turn:') ||
+              e.toString().startsWith('turns:'),
+        )) {
+          return true;
+        }
+      } else if (urlsRaw != null) {
+        final u = urlsRaw.toString();
+        if (u.startsWith('turn:') || u.startsWith('turns:')) return true;
+      }
+    }
+    return false;
   }
 
   List<Map<String, dynamic>> _normalizeIceServers(
