@@ -82,11 +82,10 @@ class _MatchAnimationOverlay extends ConsumerStatefulWidget {
     'assets/animations/match/m3.png',
     'assets/animations/match/m4.png',
     'assets/animations/match/m5.png',
-    'assets/animations/match/m6.png',
   ];
 
-  // Smooth heart build-up (m1-m5), beat on "It's a Match" (m6), then stop on final screen.
-  static const List<int> frameDurationsMs = [320, 320, 340, 360, 420, 850];
+  // Smooth build-up (m1-m5), then transition to the final match screen.
+  static const List<int> frameDurationsMs = [320, 320, 340, 360, 480];
 
   @override
   ConsumerState<_MatchAnimationOverlay> createState() =>
@@ -252,7 +251,7 @@ class _MatchAnimationOverlayState
         child: Material(
           color: const Color(0xFF0A0202),
           child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 480),
+            duration: const Duration(milliseconds: 420),
             child: !_showFinalScreen
                 ? Image.asset(
                     _MatchAnimationOverlay.introFrames[_frameIndex],
@@ -275,33 +274,33 @@ class _MatchAnimationOverlayState
                       ),
                       SafeArea(
                         child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 28),
+                          padding: const EdgeInsets.symmetric(horizontal: 32),
                           child: Column(
                             children: [
                               Align(
                                 alignment: Alignment.topRight,
                                 child: Padding(
-                                  padding: const EdgeInsets.only(top: 8),
+                                  padding: const EdgeInsets.only(top: 6),
                                   child: IconButton(
                                     onPressed: () => unawaited(_dismiss()),
                                     icon: const Icon(
                                       Icons.close_rounded,
                                       color: Colors.white,
-                                      size: 30,
+                                      size: 28,
                                     ),
                                     tooltip: 'Close',
                                   ),
                                 ),
                               ),
-                              const SizedBox(height: 18),
+                              const SizedBox(height: 36),
                               Text(
                                 'New Match!',
                                 textAlign: TextAlign.center,
-                                style: GoogleFonts.fredoka(
+                                style: GoogleFonts.dmSans(
                                   color: Colors.white,
                                   fontSize: 42,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: 0.4,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: -0.5,
                                 ),
                               ),
                               if (handle.isNotEmpty) ...[
@@ -311,18 +310,17 @@ class _MatchAnimationOverlayState
                                   textAlign: TextAlign.center,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: GoogleFonts.fredoka(
+                                  style: GoogleFonts.dmSans(
                                     color: Colors.white.withValues(alpha: 0.92),
-                                    fontSize: 26,
+                                    fontSize: 22,
                                     fontWeight: FontWeight.w500,
-                                    letterSpacing: 0.3,
                                   ),
                                 ),
                               ],
                               const Spacer(),
                               SizedBox(
                                 width: double.infinity,
-                                height: 56,
+                                height: 54,
                                 child: ElevatedButton(
                                   onPressed: _openingChat
                                       ? null
@@ -336,17 +334,11 @@ class _MatchAnimationOverlayState
                                     foregroundColor: Colors.white,
                                     elevation: 0,
                                     shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(18),
-                                    ),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 24,
+                                      borderRadius: BorderRadius.circular(999),
                                     ),
                                   ),
-                                  child: Row(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      if (_openingChat)
-                                        const SizedBox(
+                                  child: _openingChat
+                                      ? const SizedBox(
                                           width: 22,
                                           height: 22,
                                           child: CircularProgressIndicator(
@@ -354,27 +346,17 @@ class _MatchAnimationOverlayState
                                             color: Colors.white,
                                           ),
                                         )
-                                      else ...[
-                                        Text(
-                                          'Say hi',
+                                      : Text(
+                                          'Say Hi',
                                           style: GoogleFonts.dmSans(
                                             color: Colors.white,
                                             fontSize: 18,
                                             fontWeight: FontWeight.w700,
                                           ),
                                         ),
-                                        const SizedBox(width: 8),
-                                        const Icon(
-                                          Icons.arrow_forward_rounded,
-                                          color: Colors.white,
-                                          size: 22,
-                                        ),
-                                      ],
-                                    ],
-                                  ),
                                 ),
                               ),
-                              const SizedBox(height: 36),
+                              const SizedBox(height: 44),
                             ],
                           ),
                         ),

@@ -28,7 +28,6 @@ void main() {
             onBack: () {},
             onSwitchMode: () {},
             onSendOtp: (_, _) async => true,
-            onGoogle: (_) async => true,
             keyboardVisible: true,
           ),
         ),
@@ -40,7 +39,7 @@ void main() {
 
     final titleRect = tester.getRect(find.text('Welcome back'));
     final subtitleRect = tester.getRect(
-      find.text('Sign in with an email code or Google.'),
+      find.text('Sign in with an email code.'),
     );
     final hintRect = tester.getRect(
       find.text("We'll send a 6-digit code to this email."),
