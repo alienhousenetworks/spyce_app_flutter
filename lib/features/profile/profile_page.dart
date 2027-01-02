@@ -2599,7 +2599,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                                                     ?.trim()
                                                     .isNotEmpty ??
                                                 false))
-                                        ? 1.32
+                                        ? 1.14
                                         : 1.0,
                                     child: NetworkAvatar(
                                       url: p?.displayImageUrl,
