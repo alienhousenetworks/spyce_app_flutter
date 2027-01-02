@@ -2591,10 +2591,22 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                                     ),
                                   ],
                                 ),
-                                child: NetworkAvatar(
-                                  url: p?.displayImageUrl,
-                                  name: p?.username ?? user?.email,
-                                  size: 84,
+                                child: ClipOval(
+                                  child: Transform.scale(
+                                    scale: (p != null &&
+                                            !p.hasUserPhotos &&
+                                            (p.displayImageUrl
+                                                    ?.trim()
+                                                    .isNotEmpty ??
+                                                false))
+                                        ? 1.32
+                                        : 1.0,
+                                    child: NetworkAvatar(
+                                      url: p?.displayImageUrl,
+                                      name: p?.username ?? user?.email,
+                                      size: 84,
+                                    ),
+                                  ),
                                 ),
                               ),
                               Positioned(
