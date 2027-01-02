@@ -1820,45 +1820,18 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                       },
                     )
                   : profiles.isEmpty && !_showVarietyBridge
-                  ? EmptyState(
-                      icon: Icons.explore_outlined,
-                      title: (filters['city']?.toString().isNotEmpty == true)
-                          ? 'No one in ${filters['city']} yet'
-                          : 'No more people right now',
-                      subtitle:
-                          error ??
-                          locationBanner ??
-                          'Pull to refresh or adjust filters — new people show up as they come online.',
-                      action: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          TextButton(
-                            onPressed: () {
-                              setState(() {
-                                _varietyMode = false;
-                                _showVarietyBridge = false;
-                                filters.remove('include_liked');
-                              });
-                              _load(0);
-                            },
-                            child: const Text(
-                              'Refresh',
-                              style: TextStyle(
-                                color: SpyceColors.feedFlameSoft,
-                              ),
-                            ),
-                          ),
-                          TextButton(
-                            onPressed: _openFilters,
-                            child: const Text(
-                              'Adjust filters',
-                              style: TextStyle(
-                                color: SpyceColors.feedFlameSoft,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
+                  ? _OutOfSpyceView(
+                      cityName: filters['city']?.toString().trim(),
+                      subtitle: error ?? locationBanner,
+                      onEditFilters: _openFilters,
+                      onRefresh: () {
+                        setState(() {
+                          _varietyMode = false;
+                          _showVarietyBridge = false;
+                          filters.remove('include_liked');
+                        });
+                        _load(0);
+                      },
                     )
                   : Stack(
                       children: [
@@ -1918,8 +1891,17 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                               }
                               final profIdx = _profileIndexForPage(index);
                               if (profIdx == null) {
-                                // Compact two-line bridge — not a full empty screen
-                                return const _VarietyBridgePage();
+                                return _VarietyBridgePage(
+                                  onEditFilters: _openFilters,
+                                  onRefresh: () {
+                                    setState(() {
+                                      _varietyMode = false;
+                                      _showVarietyBridge = false;
+                                      filters.remove('include_liked');
+                                    });
+                                    _load(0);
+                                  },
+                                );
                               }
                               if (profIdx < 0 || profIdx >= profiles.length) {
                                 return const SizedBox.shrink();
@@ -2273,55 +2255,186 @@ class _FeedEndLoadingPage extends StatelessWidget {
   }
 }
 
-/// Thin interstitial: two playful lines, then swipe to next profile.
-class _VarietyBridgePage extends StatelessWidget {
-  const _VarietyBridgePage();
+/// Empty Discover feed state matching the "We're out of the spyce you want..."
+/// design.
+class _OutOfSpyceView extends StatelessWidget {
+  const _OutOfSpyceView({
+    this.cityName,
+    this.subtitle,
+    required this.onEditFilters,
+    required this.onRefresh,
+  });
+
+  final String? cityName;
+  final String? subtitle;
+  final VoidCallback onEditFilters;
+  final VoidCallback onRefresh;
 
   @override
   Widget build(BuildContext context) {
+    final hasCity = cityName != null && cityName!.isNotEmpty;
+    final titleText = hasCity
+        ? 'No one in $cityName yet'
+        : 'We’re out of the\nspyce you want...';
+    final bodyText =
+        subtitle ??
+        'Your current search has run out of faces. Expand your preferences to discover more people.';
+
     return Padding(
-      padding: const EdgeInsets.fromLTRB(28, 0, 28, 24),
-      child: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              "We're out of the Spyce you want…",
-              textAlign: TextAlign.center,
-              style: GoogleFonts.cookie(
-                fontSize: 28,
-                fontWeight: FontWeight.w800,
-                color: Colors.white,
-                height: 1.25,
-              ),
+      padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
+      child: Column(
+        children: [
+          const Spacer(flex: 3),
+          ShaderMask(
+            blendMode: BlendMode.srcIn,
+            shaderCallback: (bounds) => const LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                Color(0xFFEB7930),
+                Color(0xFFE6682B),
+                Color(0xFFB1380B),
+                Color(0xFF781F00),
+              ],
+              stops: [0.0, 0.38, 0.76, 1.0],
+            ).createShader(bounds),
+            child: Image.asset(
+              'assets/animations/flame/f6.png',
+              width: 108,
+              height: 148,
+              fit: BoxFit.contain,
             ),
-            const SizedBox(height: 12),
-            Text(
-              'but here are many more to try ✨',
+          ),
+          const SizedBox(height: 28),
+          Text(
+            titleText,
+            textAlign: TextAlign.center,
+            style: GoogleFonts.dmSans(
+              color: SpyceColors.white,
+              fontSize: 30,
+              fontWeight: FontWeight.w500,
+              height: 1.16,
+              letterSpacing: -0.6,
+            ),
+          ),
+          const SizedBox(height: 16),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 320),
+            child: Text(
+              bodyText,
               textAlign: TextAlign.center,
               style: GoogleFonts.dmSans(
-                fontSize: 16,
-                fontWeight: FontWeight.w500,
-                color: SpyceColors.feedFlameSoft,
-                height: 1.35,
+                color: SpyceColors.white.withValues(alpha: 0.6),
+                fontSize: 15,
+                height: 1.45,
               ),
             ),
-            const SizedBox(height: 28),
-            Icon(
-              Icons.keyboard_arrow_up_rounded,
-              color: Colors.white.withValues(alpha: 0.35),
-              size: 28,
+          ),
+          const Spacer(flex: 4),
+          Text(
+            'Adjust your distance or preferences',
+            textAlign: TextAlign.center,
+            style: GoogleFonts.dmSans(
+              color: SpyceColors.white.withValues(alpha: 0.6),
+              fontSize: 13.5,
+              fontWeight: FontWeight.w500,
             ),
-            Text(
-              'swipe for more',
-              style: GoogleFonts.dmSans(
-                fontSize: 12,
-                color: Colors.white.withValues(alpha: 0.4),
+          ),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              Expanded(
+                child: _OutOfSpyceButton(
+                  icon: Icons.tune_rounded,
+                  label: 'Edit filters',
+                  onTap: onEditFilters,
+                ),
               ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: _OutOfSpyceButton(
+                  icon: Icons.sync_rounded,
+                  label: 'Refresh profiles',
+                  onTap: onRefresh,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _OutOfSpyceButton extends StatelessWidget {
+  const _OutOfSpyceButton({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: SpyceColors.dark950,
+      borderRadius: BorderRadius.circular(999),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(999),
+        child: Container(
+          height: 50,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: 0.28),
+              width: 1,
             ),
-          ],
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: 19, color: SpyceColors.white),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.dmSans(
+                    color: SpyceColors.white,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
+    );
+  }
+}
+
+/// Interstitial shown when filtered profiles run out before variety profiles.
+class _VarietyBridgePage extends StatelessWidget {
+  const _VarietyBridgePage({
+    required this.onEditFilters,
+    required this.onRefresh,
+  });
+
+  final VoidCallback onEditFilters;
+  final VoidCallback onRefresh;
+
+  @override
+  Widget build(BuildContext context) {
+    return _OutOfSpyceView(
+      onEditFilters: onEditFilters,
+      onRefresh: onRefresh,
     );
   }
 }
